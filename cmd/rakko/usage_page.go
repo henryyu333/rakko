@@ -29,6 +29,7 @@ import (
 // local usage chart is one series and uses the ordinary accent.
 var (
 	usageWeekly  = success                      // 外圈：每周；费用数值同色
+	usageMonthly = ui.Hex("#5AC8FA")            // 本月：三环最外圈
 	usageFive    = warning                      // 内圈：5 小时；节奏告警同色
 	usageClaude  = ui.Hex("#D97757")            // Claude Code 的标志色
 	usageCodex   = ui.Hex("#B8B8C0")            // Codex 的灰度
@@ -62,8 +63,8 @@ const usageLocalSheetW = usageRightW + 24
 // https://anthropic.com/press-kit — both scaled only, per
 // resources/THIRD_PARTY_NOTICES.txt.
 var (
-	refreshSymbol = symbol(`<path d="M20 12a8 8 0 1 1-2.34-5.66M20 3.5v4.5h-4.5"/>`)
-	gaugeSymbol   = symbol(`<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5"/><circle cx="12" cy="17" r="1.6"/>`)
+	refreshSymbol   = symbol(`<path d="M20 12a8 8 0 1 1-2.34-5.66M20 3.5v4.5h-4.5"/>`)
+	gaugeSymbol     = symbol(`<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5"/><circle cx="12" cy="17" r="1.6"/>`)
 	codexLogo       = ui.MustParseSVG([]byte(`<svg viewBox="0 0 716 716" xmlns="http://www.w3.org/2000/svg"><path fill="white" d="M508.749 317.399C516.777 287.314 508.991 253.884 485.389 230.282C461.788 206.681 428.36 198.895 398.273 206.923C376.231 184.928 343.39 174.956 311.148 183.596C278.906 192.234 255.45 217.292 247.36 247.361C217.291 255.451 192.233 278.91 183.595 311.149C174.957 343.391 184.927 376.232 206.924 398.274C198.896 428.359 206.683 461.789 230.284 485.391C253.885 508.992 287.313 516.779 317.401 508.75C339.442 530.745 372.286 540.717 404.525 532.079C436.767 523.441 460.223 498.384 468.313 468.315C498.383 460.224 523.44 436.766 532.078 404.526C540.716 372.285 530.747 339.443 508.749 317.402V317.399ZM470.899 244.776C486.892 260.77 493.488 282.601 490.687 303.412L415.577 260.046C412.411 258.218 408.509 258.218 405.345 260.046L317.401 310.82V277.526C317.401 275.191 318.652 273.005 320.676 271.837L387.644 233.174C414.178 218.353 448.346 222.223 470.901 244.776H470.899ZM357.837 311.144L398.275 334.491V381.185L357.837 404.532L317.398 381.185V334.491L357.837 311.144ZM264.776 269.693C265.207 239.305 285.644 211.649 316.453 203.393C338.3 197.54 360.505 202.744 377.127 215.573L302.014 258.937C298.848 260.764 296.898 264.144 296.898 267.798V369.346L268.065 352.699C266.043 351.531 264.776 349.353 264.776 347.017V269.691V269.693ZM203.391 316.454C209.244 294.608 224.854 277.978 244.276 269.999V356.73C244.276 360.384 246.226 363.763 249.392 365.591L337.337 416.365L308.503 433.013C306.481 434.181 303.961 434.188 301.939 433.02L234.971 394.357C208.868 378.789 195.138 347.261 203.391 316.454ZM244.775 470.9C228.781 454.906 222.186 433.075 224.986 412.264L300.096 455.63C303.263 457.457 307.164 457.457 310.328 455.63L398.273 404.856V438.149C398.273 440.485 397.022 442.671 394.997 443.839L328.029 482.502C301.495 497.322 267.327 493.452 244.772 470.9H244.775ZM450.897 445.982C450.466 476.371 430.029 504.027 399.22 512.283C377.373 518.136 355.168 512.932 338.547 500.102L413.659 456.738C416.826 454.911 418.775 451.532 418.775 447.877V346.329L447.609 362.977C449.631 364.145 450.897 366.323 450.897 368.659V445.985V445.982ZM512.282 399.221C506.429 421.068 490.819 437.697 471.397 445.676V358.946C471.397 355.292 469.448 351.912 466.281 350.085L378.336 299.311L407.17 282.663C409.192 281.495 411.712 281.487 413.734 282.655L480.702 321.318C506.805 336.887 520.536 368.415 512.282 399.221Z"/></svg>`))
 	claudeLogo      = ui.MustParseSVG([]byte(`<svg viewBox="0 0 94 94" xmlns="http://www.w3.org/2000/svg"><path fill="#D97757" d="M18.7657 62.4437L37.1822 52.1167L37.4857 51.2122L37.1822 50.7085H36.2715L33.1852 50.5208L22.6615 50.2391L13.5545 49.8636L4.70044 49.3942L2.47428 48.9248L0.399902 46.1553L0.602281 44.794L2.47428 43.5266L5.15579 43.7613L11.0754 44.1837L19.98 44.794L26.4055 45.1695L35.9679 46.1553H37.4857L37.6881 45.545L37.1822 45.1695L36.7774 44.794L27.5692 38.5508L17.6021 31.9791L12.3908 28.1769L9.60812 26.2524L8.19147 24.4686L7.58433 20.5256L10.1141 17.7091L13.5545 17.9438L14.4146 18.1785L17.9056 20.8542L25.343 26.6279L35.0572 33.7629L36.4739 34.9364L37.0443 34.5514L37.1316 34.2792L36.4739 33.1996L31.212 23.6706L25.596 13.9539L23.0663 9.91695L22.4086 7.52296C22.1538 6.51831 22.0038 5.68714 22.0038 4.65957L24.8877 0.716544L26.5067 0.200195L30.4025 0.716544L32.0215 2.12477L34.4501 7.66379L38.3458 16.3478L44.4172 28.1769L46.188 31.6975L47.1493 34.9364L47.5035 35.9222H48.1106V35.3589L48.6166 28.6933L49.5273 20.5256L50.438 10.0108L50.7415 7.05356L52.2088 3.48605L55.1433 1.56148L57.42 2.64112L59.292 5.31674L59.039 7.05356L57.926 14.2824L55.7504 25.5952L54.3337 33.1996H55.1433L56.1046 32.2138L59.9497 27.1442L66.3752 19.0704L69.2085 15.8784L72.5478 12.3579L74.6728 10.668H78.7203L81.6548 15.0804L80.3394 19.6337L76.1906 24.8911L72.7502 29.3504L67.8172 35.9595L64.7562 41.2734L65.0307 41.7118L65.7681 41.6489L76.8989 39.255L82.9197 38.1753L90.1041 36.9549L93.3422 38.457L93.6963 40.006L92.4315 43.151L84.7411 45.0287L75.7353 46.8594L62.3244 50.0164L62.1759 50.1358L62.3512 50.3958L68.399 50.9432L70.9794 51.084H77.3037L89.0922 51.9759L92.1785 53.9944L93.9999 56.4822L93.6963 58.4068L88.9404 60.8008L82.5655 59.2987L67.6401 55.7312L62.5301 54.4638H61.8217V54.8862L66.0717 59.064L73.9139 66.1051L83.6786 75.2116L84.1845 77.4648L82.9197 79.2485L81.6042 79.0608L73.0032 72.5829L69.6639 69.6726L62.1759 63.3356H61.67V63.9928L63.3902 66.5276L72.5478 80.2812L73.0032 84.5059L72.3454 85.8672L69.9675 86.7121L67.3871 86.2427L61.9735 78.6852L56.4587 70.2359L52.0064 62.6315L51.4687 62.971L48.8189 91.2654L47.6047 92.7206L44.7714 93.8002L42.3934 92.0164L41.1286 89.1061L42.3934 83.3324L43.9113 75.8219L45.1255 69.8604L46.2386 62.4437L46.9184 59.9661L46.8583 59.8003L46.3153 59.8916L40.7238 67.5603L32.2239 79.0608L25.4948 86.2427L23.8758 86.8999L21.0931 85.4447L21.3461 82.863L22.9145 80.5629L32.2239 68.7338L37.8399 61.3641L41.4594 57.1337L41.4242 56.5218L41.2244 56.5048L16.489 72.6299L12.0873 73.1932L10.1647 71.4094L10.4176 68.4991L11.3283 67.5603L18.7657 62.4437Z"/></svg>`))
 	glmLogo         = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="white" fill-rule="evenodd" d="M11.991 23.503a.24.24 0 00-.244.248.24.24 0 00.244.249.24.24 0 00.245-.249.24.24 0 00-.22-.247l-.025-.001zM9.671 5.365a1.697 1.697 0 011.099 2.132l-.071.172-.016.04-.018.054c-.07.16-.104.32-.104.498-.035.71.47 1.279 1.186 1.314h.366c1.309.053 2.338 1.173 2.286 2.523-.052 1.332-1.152 2.38-2.478 2.327h-.174c-.715.018-1.274.64-1.239 1.368 0 .124.018.23.053.337.209.373.54.658.96.8.75.23 1.517-.125 1.9-.782l.018-.035c.402-.64 1.17-.96 1.92-.711.854.284 1.378 1.226 1.099 2.167a1.661 1.661 0 01-2.077 1.102 1.711 1.711 0 01-.907-.711l-.017-.035c-.2-.323-.463-.58-.851-.711l-.056-.018a1.646 1.646 0 00-1.954.746 1.66 1.66 0 01-1.065.764 1.677 1.677 0 01-1.989-1.279c-.209-.906.332-1.83 1.257-2.043a1.51 1.51 0 01.296-.035h.018c.68-.071 1.151-.622 1.116-1.333a1.307 1.307 0 00-.227-.693 2.515 2.515 0 01-.366-1.403 2.39 2.39 0 01.366-1.208c.14-.195.21-.444.227-.693.018-.71-.506-1.261-1.186-1.332l-.07-.018a1.43 1.43 0 01-.299-.07l-.05-.019a1.7 1.7 0 01-1.047-2.114 1.68 1.68 0 012.094-1.101zm-5.575 10.11c.26-.264.639-.367.994-.27.355.096.633.379.728.74.095.362-.007.748-.267 1.013-.402.41-1.053.41-1.455 0a1.062 1.062 0 010-1.482zm14.845-.294c.359-.09.738.024.992.297.254.274.344.665.237 1.025-.107.36-.396.634-.756.718-.551.128-1.1-.22-1.23-.781a1.05 1.05 0 01.757-1.26zm-.064-4.39c.314.32.49.753.49 1.206 0 .452-.176.886-.49 1.206-.315.32-.74.5-1.185.5-.444 0-.87-.18-1.184-.5a1.727 1.727 0 010-2.412 1.654 1.654 0 012.369 0zm-11.243.163c.364.484.447 1.128.218 1.691a1.665 1.665 0 01-2.188.923c-.855-.36-1.26-1.358-.907-2.228a1.68 1.68 0 011.33-1.038c.593-.08 1.183.169 1.547.652zm11.545-4.221c.368 0 .708.2.892.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.892.524c-.568 0-1.03-.47-1.03-1.048 0-.579.462-1.048 1.03-1.048zm-14.358 0c.368 0 .707.2.891.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.891.524c-.569 0-1.03-.47-1.03-1.048 0-.579.461-1.048 1.03-1.048zm10.031-1.475c.925 0 1.675.764 1.675 1.706s-.75 1.705-1.675 1.705-1.674-.763-1.674-1.705c0-.942.75-1.706 1.674-1.706zm-2.626-.684c.362-.082.653-.356.761-.718a1.062 1.062 0 00-.238-1.028 1.017 1.017 0 00-.996-.294c-.547.14-.881.7-.752 1.257.13.558.675.907 1.225.783zm0 16.876c.359-.087.644-.36.75-.72a1.062 1.062 0 00-.237-1.019 1.018 1.018 0 00-.985-.301 1.037 1.037 0 00-.762.717c-.108.361-.017.754.239 1.028.245.263.606.377.953.305l.043-.01zM17.19 3.5a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64a.631.631 0 00-.628.64c0 .355.28.64.628.64zm-10.38 0a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64a.631.631 0 00-.628.64c0 .355.279.64.628.64zm-5.182 7.852a.631.631 0 00-.628.64c0 .354.28.639.628.639a.63.63 0 00.627-.606l.001-.034a.62.62 0 00-.628-.64zm5.182 9.13a.631.631 0 00-.628.64c0 .355.279.64.628.64a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm10.38.018a.631.631 0 00-.628.64c0 .355.28.64.628.64a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64zm5.182-9.148a.631.631 0 00-.628.64c0 .354.279.639.628.639a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm-.384-4.992a.24.24 0 00.244-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249c0 .142.122.249.244.249zM11.991.497a.24.24 0 00.245-.248A.24.24 0 0011.99 0a.24.24 0 00-.244.249c0 .133.108.236.223.247l.021.001zM2.011 6.36a.24.24 0 00.245-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249.24.24 0 00.244.249zm0 11.263a.24.24 0 00-.243.248.24.24 0 00.244.249.24.24 0 00.244-.249.252.252 0 00-.244-.248zm19.995-.018a.24.24 0 00-.245.248.24.24 0 00.245.25.24.24 0 00.244-.25.252.252 0 00-.244-.248z"/></svg>`))
@@ -282,6 +283,16 @@ func windowLabel(l locales.Messages, w aiusage.Window) string {
 	return l.UsageWindowFive()
 }
 
+// windowLabelTriple names a window on a three-cycle card. The unscoped
+// week reads 本周 there, the word the three-row design uses; 2-window cards
+// keep their 每周 / Week label.
+func windowLabelTriple(l locales.Messages, w aiusage.Window) string {
+	if w.Model == "" && w.Length >= 6*24*time.Hour && !monthlyWindow(w) {
+		return l.UsageThisWeek()
+	}
+	return windowLabel(l, w)
+}
+
 // windowShown is the share a meter fills: how much is used by default, how
 // much is left when the setting asks for it.
 func (f *usageFeature) windowShown(w aiusage.Window) float64 {
@@ -309,11 +320,68 @@ func quotaPctText(v float64) string {
 	return fmt.Sprintf("%.1f%%", v)
 }
 
+// monthlyWindow reports whether a window is a monthly allowance: OpenCode
+// Go's Month, Cursor's billing month and API pool, or any unscoped window
+// a month long. The scoped weekly windows Claude Code adds stay weekly.
+func monthlyWindow(w aiusage.Window) bool {
+	if w.Model != "" {
+		return false
+	}
+	if w.Name == "Month" || w.Name == "API" {
+		return true
+	}
+	return w.Length >= 25*24*time.Hour
+}
+
+// threeCycleWindows recognizes a plan that shows all three cycles at once:
+// the 5-hour session, the unscoped week and a monthly allowance. Only that
+// shape gets the third ring and the third card row; 2-window plans keep
+// their double ring, and Claude's per-model weeks are not a third cycle.
+func threeCycleWindows(ws []aiusage.Window) (five, week, month *aiusage.Window, ok bool) {
+	for i := range ws {
+		w := &ws[i]
+		if w.Model != "" {
+			continue
+		}
+		switch {
+		case w.Length < 6*24*time.Hour:
+			if five == nil {
+				five = w
+			}
+		case !monthlyWindow(*w):
+			if week == nil {
+				week = w
+			}
+		default:
+			if month == nil {
+				month = w
+			}
+		}
+	}
+	if five == nil || week == nil || month == nil {
+		return nil, nil, nil, false
+	}
+	return five, week, month, true
+}
+
+// lowestLeft is the tightest remaining share across every window, the
+// number the card's 快用完了 tag watches.
+func lowestLeft(ws []aiusage.Window) float64 {
+	lowest := 101.0
+	for _, w := range ws {
+		lowest = min(lowest, w.LeftPct())
+	}
+	return lowest
+}
+
 // windowColor is a window's dot and arc colour; a window at or above 90%
 // used is red whichever way the number is shown, as Magpie marks it.
 func windowColor(w aiusage.Window) ui.Color {
 	if max(0, min(100, w.UsedPct)) >= 90 {
 		return danger
+	}
+	if monthlyWindow(w) {
+		return usageMonthly
 	}
 	if w.Length >= 6*24*time.Hour {
 		return usageWeekly
@@ -555,7 +623,7 @@ func (f *usageFeature) quotaCard(c *ui.Context, tool aiusage.Tool, width float32
 	card.Children(func() {
 		f.quotaRing(c, tool, shown, stale)
 		ui.Column(c.Key("info")).Grow(1).MinWidth(0).Children(func() {
-			f.quotaInfo(c, tool, st, shown, stale)
+			f.quotaInfo(c, tool, st, shown, stale, width)
 		})
 	})
 	return card
@@ -567,14 +635,6 @@ func (f *usageFeature) quotaCard(c *ui.Context, tool aiusage.Tool, width float32
 func (f *usageFeature) quotaCompactCard(c *ui.Context, tool aiusage.Tool, width float32) ui.Element {
 	st := f.quotaState(tool)
 	shown, stale := f.quotaShown(tool)
-	card := ui.Row(c.Key("quota-c-"+string(tool))).Width(width).Height(usageCompactRowH).MinWidth(0).
-		Radius(10).Padding(0, 8, 0, 8).AlignItems(ui.Center).Gap(7)
-	if _, _, over := card.PointerPosition(); over {
-		card.Background(fill2)
-		f.hoverTool = tool
-	} else {
-		card.Background(fill1)
-	}
 	showNumbers := false
 	switch {
 	case st.latest.FetchedAt.IsZero():
@@ -584,10 +644,23 @@ func (f *usageFeature) quotaCompactCard(c *ui.Context, tool aiusage.Tool, width 
 		showNumbers = stale
 	}
 	name := toolName(tool)
+	_, three := compactWindows(shown.Windows)
+	gap := float32(7)
+	if three {
+		gap = 6 // three metrics need the room; the name still prints whole
+	}
+	card := ui.Row(c.Key("quota-c-"+string(tool))).Width(width).Height(usageCompactRowH).MinWidth(0).
+		Radius(10).Padding(0, 8, 0, 8).AlignItems(ui.Center).Gap(gap)
+	if _, _, over := card.PointerPosition(); over {
+		card.Background(fill2)
+		f.hoverTool = tool
+	} else {
+		card.Background(fill1)
+	}
 	// Measure right-side metrics width so the full name scales down to fit
 	// without wrapping or ellipsis.
 	metricsW := f.compactMetricsWidth(c, tool, st, shown, showNumbers)
-	availNameW := max(float32(40), width-16-usageCompactRingSize-7-6-metricsW)
+	availNameW := max(float32(40), width-16-usageCompactRingSize-gap-6-metricsW)
 	nameSize := fitTextSize(c, name, availNameW, 600, []float32{11.5, 11, 10.5, 10, 9.5, 9, 8.5})
 
 	card.Children(func() {
@@ -640,6 +713,20 @@ func (f *usageFeature) compactStatusText(c *ui.Context, tool aiusage.Tool, st *u
 	}
 }
 
+// compactWindows are the windows a compact row prints, with whether the
+// row is the three-cycle shape. Two-window plans keep their old pair;
+// three-cycle plans show 5 小时 / 本周 / 本月 instead of dropping the month.
+func compactWindows(ws []aiusage.Window) ([]aiusage.Window, bool) {
+	if five, week, month, ok := threeCycleWindows(ws); ok {
+		return []aiusage.Window{*five, *week, *month}, true
+	}
+	ordered := orderedWindows(ws)
+	if len(ordered) > 2 {
+		ordered = ordered[:2]
+	}
+	return ordered, false
+}
+
 func (f *usageFeature) compactMetricsWidth(c *ui.Context, tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, showNumbers bool) float32 {
 	if !showNumbers {
 		txt := f.compactStatusText(c, tool, st)
@@ -650,18 +737,19 @@ func (f *usageFeature) compactMetricsWidth(c *ui.Context, tool aiusage.Tool, st 
 		mw, _ := c.MeasureText(0, ui.Span{Text: q.Balance.Text, Size: 11, Weight: 600})
 		return mw + 2
 	}
-	ordered := orderedWindows(q.Windows)
-	if len(ordered) > 2 {
-		ordered = ordered[:2]
+	ordered, three := compactWindows(q.Windows)
+	size, dot, itemGap, gap := float32(10.5), float32(5), float32(3), float32(6)
+	if three {
+		size, dot, itemGap, gap = 9.5, 4, 1.5, 3.5
 	}
 	var total float32
 	for i, w := range ordered {
 		if i > 0 {
-			total += 6
+			total += gap
 		}
 		pct := fmt.Sprintf("%.0f%%", f.windowShown(w))
-		mw, _ := c.MeasureText(0, ui.Span{Text: pct, Size: 10.5, Weight: 600})
-		total += 5 + 3 + mw
+		mw, _ := c.MeasureText(0, ui.Span{Text: pct, Size: size, Weight: 600})
+		total += dot + itemGap + mw
 	}
 	return total + 2
 }
@@ -680,11 +768,12 @@ func (f *usageFeature) compactMetrics(c *ui.Context, tool aiusage.Tool, st *usag
 		panelLabel(c, nil, q.Balance.Text, 11, 600).TextColor(col)
 		return
 	}
-	ordered := orderedWindows(q.Windows)
-	if len(ordered) > 2 {
-		ordered = ordered[:2]
+	ordered, three := compactWindows(q.Windows)
+	size, dot, itemGap, gap := float32(10.5), float32(5), float32(3), float32(6)
+	if three {
+		size, dot, itemGap, gap = 9.5, 4, 1.5, 3.5
 	}
-	ui.Row(c.Key("cm")).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
+	ui.Row(c.Key("cm")).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
 		for _, w := range ordered {
 			col := windowColor(w)
 			pctCol := ink
@@ -695,23 +784,16 @@ func (f *usageFeature) compactMetrics(c *ui.Context, tool aiusage.Tool, st *usag
 				col = col.Alpha(0.45)
 				pctCol = ink3
 			}
-			ui.Row(c.Key("cw-"+windowLabel(tloc(c), w))).AlignItems(ui.Center).Gap(3).Children(func() {
-				ui.Box(c).Size(5, 5).Radius(2.5).Background(col)
-				panelLabel(c, nil, fmt.Sprintf("%.0f%%", f.windowShown(w)), 10.5, 600).TextColor(pctCol)
+			ui.Row(c.Key("cw-" + windowLabel(tloc(c), w))).AlignItems(ui.Center).Gap(itemGap).Children(func() {
+				ui.Box(c).Size(dot, dot).Radius(dot / 2).Background(col)
+				panelLabel(c, nil, fmt.Sprintf("%.0f%%", f.windowShown(w)), size, 600).TextColor(pctCol)
 			})
 		}
 	})
 }
 
-func (f *usageFeature) quotaInfo(c *ui.Context, tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, stale bool) {
+func (f *usageFeature) quotaInfo(c *ui.Context, tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, stale bool, cardW float32) {
 	now := f.deps.now()
-	ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(5).Children(func() {
-		panelLabel(c, nil, toolName(tool), 12, 600).TextColor(ink)
-		if q.Plan != "" {
-			panelLabel(c, nil, q.Plan, 9.5, 600).TextColor(ink2).
-				Background(fill2).Radius(5).Padding(1, 5, 1, 5)
-		}
-	})
 	showNumbers := false
 	switch {
 	case st.latest.FetchedAt.IsZero():
@@ -721,9 +803,22 @@ func (f *usageFeature) quotaInfo(c *ui.Context, tool aiusage.Tool, st *usageQuot
 	case st.latest.Status.Transient():
 		showNumbers = stale // last good numbers stay, dimmed
 	}
+	five, week, month, three := threeCycleWindows(q.Windows)
+	three = three && showNumbers && q.Balance == nil
+	if three {
+		f.tripleTitle(c, tool, q, stale, lowestLeft(q.Windows) < 10, now, cardW)
+	} else {
+		f.cardTitle(c, tool, q)
+	}
 	if showNumbers {
 		if q.Balance != nil {
 			f.balanceInfo(c, q.Balance, stale)
+			return
+		}
+		if three {
+			for _, w := range []aiusage.Window{*five, *week, *month} {
+				f.windowLineTriple(c, w, stale, now)
+			}
 			return
 		}
 		ordered := orderedWindows(q.Windows)
@@ -749,6 +844,109 @@ func (f *usageFeature) quotaInfo(c *ui.Context, tool aiusage.Tool, st *usageQuot
 		return
 	}
 	f.quotaMessage(c, tool, st.latest, now)
+}
+
+// cardTitle is the usual name + plan row.
+func (f *usageFeature) cardTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota) {
+	ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(5).Children(func() {
+		panelLabel(c, nil, toolName(tool), 12, 600).TextColor(ink)
+		if q.Plan != "" {
+			panelLabel(c, nil, q.Plan, 9.5, 600).TextColor(ink2).
+				Background(fill2).Radius(5).Padding(1, 5, 1, 5)
+		}
+	})
+}
+
+// tripleTitle is the three-cycle card's first row: name and plan on the
+// left, and on the right the 快用完了 warning or the stale age. Normal data
+// draws no tag at all — the old 正常 line is gone, the three rows below
+// carry the whole story inside 84pt.
+func (f *usageFeature) tripleTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota, stale, low bool, now time.Time, cardW float32) {
+	l := tloc(c)
+	name := toolName(tool)
+	tag, tagCol, tagWeight := "", ink3, 500
+	switch {
+	case stale:
+		tag = usageAgo(l, q.FetchedAt, now)
+	case low:
+		tag, tagCol, tagWeight = l.UsageRunningLow(), danger, 600
+	}
+	plan := q.Plan
+	nameSize, planSize, tagSize := float32(12), float32(9.5), float32(9.5)
+	measure := func(s string, size float32, weight int) float32 {
+		mw, _ := c.MeasureText(0, ui.Span{Text: s, Size: size, Weight: weight})
+		return mw
+	}
+	// The 213pt grid card leaves 134pt for this column (padding 10+10, the
+	// 50pt ring, the 9pt gap). The one-card layout has no such bound.
+	avail := float32(0)
+	if cardW > 0 {
+		avail = cardW - 2*10 - usageRingSize - 9
+	}
+	if avail > 0 {
+		width := func() float32 {
+			gaps := float32(1) // the trailing spacer always takes a gap
+			total := measure(name, nameSize, 600)
+			if plan != "" {
+				total += measure(plan, planSize, 600) + 10
+				gaps++
+			}
+			if tag != "" {
+				total += measure(tag, tagSize, tagWeight)
+				gaps++
+			}
+			return total + gaps*5
+		}
+		for width() > avail && nameSize > 9.5 {
+			nameSize -= 0.5
+		}
+		for width() > avail && tagSize > 8.5 {
+			tagSize -= 0.5
+		}
+		for width() > avail && planSize > 8.5 {
+			planSize -= 0.5
+		}
+		if width() > avail {
+			plan = "" // the redundant pill yields before a label gets cut
+		}
+	}
+	ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(5).Children(func() {
+		panelLabel(c, nil, name, nameSize, 600).TextColor(ink).SingleLine()
+		if plan != "" {
+			panelLabel(c, nil, plan, planSize, 600).TextColor(ink2).
+				Background(fill2).Radius(5).Padding(1, 5, 1, 5).SingleLine()
+		}
+		ui.Box(c).Grow(1)
+		if tag != "" {
+			panelLabel(c, nil, tag, tagSize, tagWeight).TextColor(tagCol).SingleLine()
+		}
+	})
+}
+
+// windowLineTriple is one of the three-cycle card's rows: colour dot,
+// window name, the shown share (used, or left when the setting asks) and
+// its reset time, right-aligned.
+func (f *usageFeature) windowLineTriple(c *ui.Context, w aiusage.Window, stale bool, now time.Time) {
+	l := tloc(c)
+	name := windowLabelTriple(l, w)
+	col := windowColor(w)
+	pctCol := ink
+	if col == danger {
+		pctCol = danger
+	}
+	if stale {
+		col = col.Alpha(0.45)
+		pctCol = ink3
+	}
+	ui.Row(c.Key("wl-"+name)).FillWidth().AlignItems(ui.Center).Gap(3).Margin(2.5, 0, 0, 0).Children(func() {
+		ui.Box(c).Size(4.5, 4.5).Radius(2.25).Background(col).Shrink(0)
+		panelLabel(c, nil, name, 10, 0).TextColor(ink2).Width(31)
+		panelLabel(c, nil, f.shownShort(l, w), 10, 600).TextColor(pctCol).MinWidth(26)
+		ui.Box(c).Grow(1)
+		if !w.ResetsAt.IsZero() {
+			panelLabel(c, nil, usageResetShort(l, w.ResetsAt, now), 9.5, 0).TextColor(ink3)
+		}
+	})
 }
 
 func (f *usageFeature) balanceInfo(c *ui.Context, bal *aiusage.BalanceInfo, stale bool) {
@@ -989,9 +1187,17 @@ func (f *usageFeature) quotaRingSized(c *ui.Context, tool aiusage.Tool, q aiusag
 	}
 	k := ring / 64
 	e := ui.Box(c.Key("ring")).Size(ring, ring).Center()
-	five, week := ringWindows(q.Windows)
+	five, week, month, three := threeCycleWindows(q.Windows)
 	has := len(q.Windows) > 0
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
+		if three {
+			// Design scheme A: month outside, week between, 5 hours inside.
+			const lw = 3.6
+			f.drawWindowRing(p, r, 29.5*k, lw*k, month, usageMonthly, stale, true)
+			f.drawWindowRing(p, r, 23.5*k, lw*k, week, usageWeekly, stale, true)
+			f.drawWindowRing(p, r, 17.5*k, lw*k, five, usageFive, stale, true)
+			return
+		}
 		f.drawWindowRing(p, r, 28*k, 5*k, week, usageWeekly, stale, true)
 		f.drawWindowRing(p, r, 20*k, 5*k, five, usageFive, stale, true)
 	})
@@ -1109,8 +1315,14 @@ func (f *usageFeature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool)
 			panelLabel(c, nil, q.Plan, 12, 500).TextColor(ink2)
 		}
 	})
-	five, week := ringWindows(q.Windows)
+	five, week, month, three := threeCycleWindows(q.Windows)
 	ui.Row(c.Key("leg")).Gap(14).Margin(6, 0, 0, 0).Children(func() {
+		if three {
+			popLegend(c, usageMonthly, tloc(c).UsageMonthLabel())
+			popLegend(c, usageWeekly, tloc(c).UsageThisWeek())
+			popLegend(c, usageFive, tloc(c).UsageWindowFive())
+			return
+		}
 		if week != nil {
 			popLegend(c, usageWeekly, tloc(c).UsageLegendWeekly())
 		}
@@ -1119,6 +1331,9 @@ func (f *usageFeature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool)
 		}
 	})
 	ordered := orderedWindows(q.Windows)
+	if three {
+		ordered = []aiusage.Window{*five, *week, *month}
+	}
 	if len(ordered) == 0 {
 		if q.Balance != nil {
 			f.balanceInfo(c, q.Balance, false)
@@ -1136,7 +1351,7 @@ func (f *usageFeature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool)
 		// More windows than the card holds (a plan with per-model weeks), or
 		// Codex with reset credits: compact meters keep the popover within 174pt.
 		for _, w := range ordered {
-			f.popCompact(c, w, now, stale)
+			f.popCompact(c, w, now, stale, three)
 		}
 	} else {
 		for _, w := range ordered {
@@ -1220,9 +1435,12 @@ func (f *usageFeature) popWindow(c *ui.Context, w aiusage.Window, now time.Time,
 
 // popCompact is one line plus a thin meter: the shape a plan with more
 // than two windows uses so every window stays visible in the sheet.
-func (f *usageFeature) popCompact(c *ui.Context, w aiusage.Window, now time.Time, stale bool) {
+func (f *usageFeature) popCompact(c *ui.Context, w aiusage.Window, now time.Time, stale bool, triple bool) {
 	l := tloc(c)
 	name := windowLabel(l, w)
+	if triple {
+		name = windowLabelTriple(l, w)
+	}
 	shown := f.windowShown(w)
 	col := windowColor(w)
 	numCol := ink2
@@ -1242,6 +1460,14 @@ func (f *usageFeature) popCompact(c *ui.Context, w aiusage.Window, now time.Time
 		p.Fill(r, fill3, r.H/2)
 		if wf := float32(shown) / 100; wf > 0 {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * wf, H: r.H}, col, r.H/2)
+		}
+		if pi, ok := f.paceOf(&w, now); ok {
+			tick := ui.RGB(255, 255, 255)
+			if !pi.LastsUntilReset {
+				tick = danger
+			}
+			x := r.X + r.W*float32(f.paceTickFraction(pi))
+			p.Fill(ui.Rect{X: x - 1, Y: r.Y - 2, W: 2, H: 7}, tick, 1)
 		}
 	})
 }

@@ -3181,6 +3181,16 @@ func (msgs Messages) UsageWindowWeekly() string {
 	return Catalog.Format(msgs.locale, "usageWindowWeekly", nil)
 }
 
+// UsageThisWeek says "本周"
+// in the language the app shows.
+func UsageThisWeek() string { return In(i18n.Locale()).UsageThisWeek() }
+
+// UsageThisWeek says "本周"
+// in the language of msgs.
+func (msgs Messages) UsageThisWeek() string {
+	return Catalog.Format(msgs.locale, "usageThisWeek", nil)
+}
+
 // UsageWindowFive says "5 小时"
 // in the language the app shows.
 func UsageWindowFive() string { return In(i18n.Locale()).UsageWindowFive() }

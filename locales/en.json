@@ -310,6 +310,7 @@
   "usageShownUsed": "{pct} used",
   "usageShownLeft": "{pct} left",
   "usageWindowWeekly": "Week",
+  "usageThisWeek": "Week",
   "usageWindowFive": "5h",
   "usageWindowScoped": "Weekly · {scope}",
   "usageResetsSoon": "Resets soon",

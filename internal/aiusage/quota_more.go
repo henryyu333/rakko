@@ -422,7 +422,7 @@ func FetchOpenCodeGo(ctx context.Context, env Env) Quota {
 			UsedPct: max(0, min(100, *w.Percent)),
 			Length:  spec.span,
 		}
-		if *w.Percent > 0 && w.ResetsAt != "" {
+		if w.ResetsAt != "" {
 			if t, err := time.Parse(time.RFC3339, w.ResetsAt); err == nil {
 				win.ResetsAt = t
 			}

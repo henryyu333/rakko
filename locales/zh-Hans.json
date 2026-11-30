@@ -310,6 +310,7 @@
   "usageShownUsed": "{pct} 已用",
   "usageShownLeft": "{pct} 剩余",
   "usageWindowWeekly": "每周",
+  "usageThisWeek": "本周",
   "usageWindowFive": "5 小时",
   "usageWindowScoped": "每周 · {scope}",
   "usageResetsSoon": "即将重置",

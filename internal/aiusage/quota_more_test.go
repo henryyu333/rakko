@@ -255,6 +255,48 @@ func TestFetchOpenCodeGoAndCommandCodeStatuses(t *testing.T) {
 	}
 }
 
+func TestFetchOpenCodeGoThreeWindowsKeepZeroPercentResets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"usage":{
+			"rolling":{"status":"ok","percent":0,"resetsAt":"2026-11-19T18:00:00Z"},
+			"weekly":{"status":"ok","percent":52,"resetsAt":"2026-11-25T00:00:00Z"},
+			"monthly":{"status":"ok","percent":0,"resetsAt":"2026-12-19T00:00:00Z"}
+		}}`))
+	}))
+	defer srv.Close()
+
+	env := testEnv(t.TempDir())
+	env.OpenCodeGoURL = srv.URL
+	ocDir := filepath.Join(env.Home, ".local", "share", "opencode")
+	if err := os.MkdirAll(ocDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ocDir, "auth.json"), []byte(`{"opencode-go":{"type":"api","key":"oc-key"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	q := FetchOpenCodeGo(context.Background(), env)
+	if q.Status != QuotaOK || len(q.Windows) != 3 {
+		t.Fatalf("opencode = %+v, want three windows", q)
+	}
+	want := []struct {
+		name   string
+		used   float64
+		length time.Duration
+		reset  time.Time
+	}{
+		{"5 hours", 0, 5 * time.Hour, time.Date(2026, 11, 19, 18, 0, 0, 0, time.UTC)},
+		{"7 days", 52, 7 * 24 * time.Hour, time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)},
+		{"Month", 0, 30 * 24 * time.Hour, time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)},
+	}
+	for i, w := range want {
+		got := q.Windows[i]
+		if got.Name != w.name || got.UsedPct != w.used || got.Length != w.length || !got.ResetsAt.Equal(w.reset) {
+			t.Fatalf("window %d = %+v, want %+v", i, got, w)
+		}
+	}
+}
+
 func TestFetchDeepSeekBalanceAndLastQuotas(t *testing.T) {
 	var mode string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
