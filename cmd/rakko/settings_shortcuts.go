@@ -231,6 +231,9 @@ func (a *shelf) registerShortcuts() {
 	}
 	l := a.appLoc()
 	for k := shortcutToggle; k < shortcutKindCount; k++ {
+		if k == shortcutClipboard && !a.settings.ClipboardOn() {
+			continue
+		}
 		acc := a.shortcutAcc(k)
 		if acc == "" {
 			continue
@@ -283,6 +286,9 @@ func (a *shelf) restoreShortcuts() {
 		a.shortcutBusy = map[shortcutKind]bool{}
 	}
 	for k := shortcutToggle; k < shortcutKindCount; k++ {
+		if k == shortcutClipboard && !a.settings.ClipboardOn() {
+			continue
+		}
 		acc := a.shortcutAcc(k)
 		if acc == "" || a.shortcutHeld(k) == acc {
 			continue
@@ -296,6 +302,41 @@ func (a *shelf) restoreShortcuts() {
 		// — a refused launch registration, a failed restore — is over.
 		delete(a.shortcutBusy, k)
 	}
+}
+
+// releaseClipboardShortcut gives the clipboard hotkey back to the system
+// when 设置 → 剪贴板 is switched off, so another clipboard tool can claim
+// it. The saved combination stays in settings.json.
+func (a *shelf) releaseClipboardShortcut() {
+	acc := a.shortcutHeld(shortcutClipboard)
+	if acc == "" {
+		return
+	}
+	unregisterKey(acc)
+	a.heldShortcut(shortcutClipboard, "")
+	delete(a.shortcutBusy, shortcutClipboard)
+}
+
+// claimClipboardShortcut registers the saved clipboard hotkey again when
+// the switch returns, keeping a refusal on the 快捷键 row like the launch
+// registration does.
+func (a *shelf) claimClipboardShortcut() {
+	if !a.settings.ClipboardOn() {
+		return
+	}
+	acc := a.shortcutAcc(shortcutClipboard)
+	if acc == "" || a.shortcutHeld(shortcutClipboard) == acc {
+		return
+	}
+	if a.shortcutBusy == nil {
+		a.shortcutBusy = map[shortcutKind]bool{}
+	}
+	if err := registerKey(acc, a.shortcutAction(shortcutClipboard)); err != nil {
+		a.shortcutBusy[shortcutClipboard] = true
+		return
+	}
+	a.heldShortcut(shortcutClipboard, acc)
+	delete(a.shortcutBusy, shortcutClipboard)
 }
 
 // clearShortcut unbinds the kind's shortcut from its row's ×: the keys are

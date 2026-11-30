@@ -557,14 +557,57 @@ func (a *shelf) applySettings(next settings.Settings) bool {
 	return true
 }
 
-// applyClipboardHistory starts the recorder once for this session. Recording
-// is always enabled; settings still control retention and excluded apps.
+// applyClipboardHistory starts the recorder when 设置 → 剪贴板 is on. With
+// the switch off no module exists, so nothing reads the pasteboard and no
+// app-switch observer is installed at launch.
 func (a *shelf) applyClipboardHistory() {
-	if a.clip != nil {
+	if a.clip != nil || !a.settings.ClipboardOn() {
 		return
 	}
 	a.clip = newClipboardModule(a)
 	a.modules = append(a.modules, a.clip)
+}
+
+// setClipboardEnabled is 设置 → 剪贴板's master switch. Turning it off
+// stops the poller and the app-switch observer, drops an unread change and
+// releases the clipboard shortcut; turning it back on resumes from the
+// live pasteboard without backfilling copies made while off. The stored
+// limit, excluded apps and history are untouched either way.
+func (a *shelf) setClipboardEnabled(on bool) {
+	if a.settings.ClipboardOn() == on {
+		return
+	}
+	next := a.settings
+	v := on
+	next.ClipboardEnabled = &v
+	if !a.applySettings(next) {
+		return
+	}
+	if on {
+		if a.clip == nil {
+			a.clip = newClipboardModule(a)
+			a.modules = append(a.modules, a.clip)
+			if a.monitorStarted.Load() {
+				a.clip.startBackground()
+			}
+		} else {
+			a.clip.resume()
+		}
+		a.claimClipboardShortcut()
+	} else {
+		if a.clip != nil {
+			a.clip.pause()
+		}
+		a.releaseClipboardShortcut()
+		if a.tab == pageClipboard {
+			if a.visible {
+				a.setTab(pageTray)
+			} else {
+				a.normalizeTab()
+			}
+		}
+	}
+	a.repaintSettings()
 }
 
 // setClipboardLimit saves the new clipboard text limit and applies it to
@@ -613,6 +656,9 @@ func (a *shelf) shouldRestoreApp(exit hideExit) bool {
 // keyboard flow activates the app; hover, drag, tray and service opens keep
 // their ShowInactive behaviour.
 func (a *shelf) openClipboardSearch() {
+	if !a.settings.ClipboardOn() {
+		return
+	}
 	// This open takes the panel over: a queued services flash or a
 	// drag-edge auto-collapse must never hide the search underneath.
 	a.takeServiceOwnership()

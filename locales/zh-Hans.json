@@ -35,6 +35,7 @@
   "settingsLiveHeadphones": "耳机连接提示",
   "settingsLiveDownloads": "下载进度",
   "settingsClipboardSection": "剪贴板",
+  "settingsClipboardEnableRow": "启用剪贴板",
   "settingsClipboardLimitRow": "保留条数",
   "settingsClipboardExcludedRow": "不记录这些应用",
   "settingsClipboardExcludedNone": "无",

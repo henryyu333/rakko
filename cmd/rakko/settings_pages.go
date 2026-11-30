@@ -293,17 +293,26 @@ func (a *shelf) settingsTrayPage(c *ui.Context) {
 	})
 }
 
-// settingsClipboardPage: 记录 (retention limit) and 不记录这些应用.
+// settingsClipboardPage: the recorder switch, 记录 (retention limit) and
+// 不记录这些应用. Switching off disables the two groups below but never
+// deletes their values or the recorded history.
 func (a *shelf) settingsClipboardPage(c *ui.Context) {
 	l := loc(c)
+	on := a.settings.ClipboardOn()
 	settingsFirstGroupRows(c, "record", l.SettingsClipGroup(), "", a.settingsBroken, func() {
+		settingsToggleRow(c, "clipboard", l.SettingsClipboardEnableRow(), "", on, a.setClipboardEnabled)
+		settingsSep(c, "clipboard")
 		limit := a.settings.ClipboardLimit
 		if limit < 1 {
 			limit = settings.Default().ClipboardLimit
 		}
 		labels, values, selected := choiceSegments(limit, clipboardLimitChoices, strconv.Itoa)
 		settingsRow(c, "limit", l.SettingsClipboardLimitRow(), "", func() {
-			if sg := settingsSegmented(c, "limit", l.SettingsClipboardLimitRow(), &selected, labels...); sg.Changed() {
+			sg := settingsSegmented(c, "limit", l.SettingsClipboardLimitRow(), &selected, labels...)
+			if !on {
+				sg.Disabled(true)
+			}
+			if sg.Changed() {
 				a.setClipboardLimit(values[selected])
 			}
 		})
@@ -336,7 +345,7 @@ func (a *shelf) settingsClipboardPage(c *ui.Context) {
 			})
 		}
 	}
-	settingsGroupRows(c, "excluded", l.SettingsClipboardExcludedRow(), "", a.settingsBroken, rows)
+	settingsGroupRows(c, "excluded", l.SettingsClipboardExcludedRow(), "", a.settingsBroken || !on, rows)
 }
 
 // settingsAIUsagePage: 显示, 套餐额度, Agent 完成提醒, Agent 审批, and footnote.

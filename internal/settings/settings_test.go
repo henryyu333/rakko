@@ -37,8 +37,53 @@ func TestMissingKeyKeepsDefault(t *testing.T) {
 	if s.ClipboardLimit != 30 {
 		t.Fatalf("missing clipboardLimit = %d, want 30", s.ClipboardLimit)
 	}
+	if !s.ClipboardOn() {
+		t.Fatal("a missing clipboardEnabled must keep the recorder on")
+	}
 	if len(s.ExcludedApps) != 0 {
 		t.Fatalf("missing excludedApps = %v, want empty", s.ExcludedApps)
+	}
+}
+
+// The clipboard master switch is on for every older file and every
+// zero-value Settings a test builds, and an explicit false survives a
+// round-trip.
+func TestClipboardEnabledLoadAndRoundTrip(t *testing.T) {
+	if !(Settings{}).ClipboardOn() {
+		t.Fatal("zero-value Settings must mean the recorder is on")
+	}
+	if !Default().ClipboardOn() {
+		t.Fatal("fresh defaults must turn the recorder on")
+	}
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{}`, true},
+		{`{"clipboardEnabled": true}`, true},
+		{`{"clipboardEnabled": false}`, false},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(tc.raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.ClipboardOn(); got != tc.want {
+			t.Fatalf("%s: ClipboardOn = %v, want %v", tc.raw, got, tc.want)
+		}
+		if err := Save(dir, s); err != nil {
+			t.Fatal(err)
+		}
+		again, err := Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := again.ClipboardOn(); got != tc.want {
+			t.Fatalf("%s: round-trip ClipboardOn = %v, want %v", tc.raw, got, tc.want)
+		}
 	}
 }
 
@@ -197,7 +242,8 @@ func TestSaveRoundTrips(t *testing.T) {
 	// The pet's size and sysMon are normalized on load, so the literal spells
 	// out their normalized defaults rather than empty/zero values.
 	want := Settings{RetentionDays: 7, ClipboardLimit: 12, ExcludedApps: []string{"com.example.one", "com.example.two"},
-		ShellStyle: ShellStyleIsland, SearchMode: SearchModeApps,
+		ClipboardEnabled: Default().ClipboardEnabled,
+		ShellStyle:       ShellStyleIsland, SearchMode: SearchModeApps,
 		Pet: PetSettings{Size: PetSizeMedium}, Lyrics: Default().Lyrics,
 		SysMon: SysMonSettings{
 			PrimaryMetric: SysMonMetricCPU,
@@ -850,15 +896,15 @@ func TestDisplaySettingLoadAndNormalize(t *testing.T) {
 
 	// Normalization handles symbolic values, display IDs, and garbage.
 	for in, want := range map[string]string{
-		"":            DisplayFollow,
-		"   ":         DisplayFollow,
-		"main":        DisplayMain,
-		" main ":      DisplayMain,
-		"69733248":    "69733248",
-		" 69733248 ":  "69733248",
-		"0":           DisplayFollow,
-		"-42":         DisplayFollow,
-		"not-an-id":   DisplayFollow,
+		"":           DisplayFollow,
+		"   ":        DisplayFollow,
+		"main":       DisplayMain,
+		" main ":     DisplayMain,
+		"69733248":   "69733248",
+		" 69733248 ": "69733248",
+		"0":          DisplayFollow,
+		"-42":        DisplayFollow,
+		"not-an-id":  DisplayFollow,
 	} {
 		if got := NormalizeDisplay(in); got != want {
 			t.Errorf("NormalizeDisplay(%q) = %q, want %q", in, got, want)

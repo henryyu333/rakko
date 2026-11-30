@@ -310,7 +310,7 @@ func (p *clipboardPage) labelIn(l locales.Messages) string { return l.PageClipbo
 func (p *clipboardPage) icon(c *ui.Context, _ bool) ui.Element {
 	return ui.Icon(c, clipNavSymbol)
 }
-func (p *clipboardPage) enabled() bool { return true }
+func (p *clipboardPage) enabled() bool { return p.host.settings.ClipboardOn() }
 
 // items is the page's list: clipboard captures matching the (already
 // trimmed) search text; pinned first. Captures removed from this page

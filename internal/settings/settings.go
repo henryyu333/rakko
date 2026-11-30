@@ -33,6 +33,9 @@ type Settings struct {
 	// ClipboardLimit caps how many unpinned clipboard texts are kept;
 	// values below 1 load as the default.
 	ClipboardLimit int `json:"clipboardLimit"`
+	// ClipboardEnabled runs the clipboard recorder. A settings.json
+	// written before the switch existed has no value and means on.
+	ClipboardEnabled *bool `json:"clipboardEnabled,omitempty"`
 	// ExcludedApps lists bundle identifiers whose copies are never
 	// recorded into the shelf.
 	ExcludedApps []string `json:"excludedApps"`
@@ -614,10 +617,16 @@ func (a *AIUsageSettings) MoveQuotaTool(from, to int) {
 // install uses.
 const defaultClipboardLimit = 30
 
+// ClipboardOn reports whether the recorder should run. The switch is a
+// pointer so a file written before it existed keeps its old behaviour.
+func (s Settings) ClipboardOn() bool { return s.ClipboardEnabled == nil || *s.ClipboardEnabled }
+
 // Default is what a fresh install uses.
 func Default() Settings {
+	clipboardOn := true
 	return Settings{
 		ClipboardLimit:   defaultClipboardLimit,
+		ClipboardEnabled: &clipboardOn,
 		AutoCheckUpdates: true,
 		RemoveAfterDrag:  false,
 		SnapWindows:      true,

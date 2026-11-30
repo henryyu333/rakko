@@ -35,6 +35,7 @@
   "settingsLiveHeadphones": "Headphone Connection",
   "settingsLiveDownloads": "Download Progress",
   "settingsClipboardSection": "Clipboard",
+  "settingsClipboardEnableRow": "Enable Clipboard",
   "settingsClipboardLimitRow": "Items Kept",
   "settingsClipboardExcludedRow": "Ignored Apps",
   "settingsClipboardExcludedNone": "None",

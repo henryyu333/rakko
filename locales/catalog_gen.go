@@ -385,6 +385,16 @@ func (msgs Messages) SettingsClipboardSection() string {
 	return Catalog.Format(msgs.locale, "settingsClipboardSection", nil)
 }
 
+// SettingsClipboardEnableRow says "启用剪贴板"
+// in the language the app shows.
+func SettingsClipboardEnableRow() string { return In(i18n.Locale()).SettingsClipboardEnableRow() }
+
+// SettingsClipboardEnableRow says "启用剪贴板"
+// in the language of msgs.
+func (msgs Messages) SettingsClipboardEnableRow() string {
+	return Catalog.Format(msgs.locale, "settingsClipboardEnableRow", nil)
+}
+
 // SettingsClipboardLimitRow says "保留条数"
 // in the language the app shows.
 func SettingsClipboardLimitRow() string { return In(i18n.Locale()).SettingsClipboardLimitRow() }

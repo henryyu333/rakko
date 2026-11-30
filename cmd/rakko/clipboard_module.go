@@ -82,10 +82,14 @@ type clipboardModule struct {
 	// background is set when the app's poller goroutine owns changeCount;
 	// tests drive tick directly and keep the every-call semantics.
 	background bool
+	bgStop     chan struct{}
 	bgMu       sync.Mutex
 	bgCount    int64
 	bgAt       time.Time
 	bgPending  bool
+	// halted is the 设置 → 剪贴板 switch being off: the module neither
+	// polls nor reads the pasteboard until resume resets its baseline.
+	halted bool
 	// tracked is true when the activation observer installed. Without it
 	// (headless shelves, tests) the source is read at each copy.
 	tracked bool
@@ -106,21 +110,77 @@ func newClipboardModule(host *shelf) *clipboardModule {
 		host: host, board: board, count: board.changeCount(),
 		lastPoll: now, bgCount: board.changeCount(),
 	}
-	if host.win != nil {
-		m.tracked = true
-		m.front = board.sourceApp()
-		m.stopObserve = platform.ObserveActiveApp(func() { m.noteActivation(time.Now()) })
+	if host.settings.ClipboardOn() {
+		m.beginTracking()
+	} else {
+		m.halted = true
 	}
 	return m
 }
 
-// stop ends the module's system observer. Called once as the app quits.
-func (m *clipboardModule) stop() {
+// beginTracking installs the app-switch observer, which is how a copy is
+// attributed to the app it came from. Without a window (tests, headless
+// shelves) the source is read directly at each copy instead.
+func (m *clipboardModule) beginTracking() {
+	if m.stopObserve != nil || m.host.win == nil {
+		return
+	}
+	m.tracked = true
+	m.front = m.board.sourceApp()
+	m.stopObserve = platform.ObserveActiveApp(func() { m.noteActivation(time.Now()) })
+}
+
+// endTracking removes the app-switch observer; the next resume installs it
+// again.
+func (m *clipboardModule) endTracking() {
 	if m.stopObserve != nil {
 		m.stopObserve()
 		m.stopObserve = nil
 	}
+	m.tracked = false
 }
+
+// pause is 设置 → 剪贴板 switched off: the poller and the observer stop,
+// and any change seen but not yet read is dropped. The module stays
+// allocated so switching back on needs no new registration.
+func (m *clipboardModule) pause() {
+	if m.halted {
+		return
+	}
+	m.halted = true
+	m.stopBackground()
+	m.endTracking()
+	m.pending = nil
+	m.active = nil
+	m.bgMu.Lock()
+	m.bgPending = false
+	m.bgMu.Unlock()
+}
+
+// resume is the switch turned back on. The baseline moves to the live
+// pasteboard: copies made while off are never backfilled.
+func (m *clipboardModule) resume() {
+	if m.host == nil {
+		return
+	}
+	m.halted = false
+	count := m.board.changeCount()
+	now := time.Now()
+	m.count, m.lastPoll = count, now
+	m.pending = nil
+	m.active = nil
+	m.bgMu.Lock()
+	m.bgCount, m.bgAt, m.bgPending = count, now, false
+	m.bgMu.Unlock()
+	m.beginTracking()
+	if m.host.monitorStarted.Load() {
+		m.startBackground()
+	}
+}
+
+// stop ends the module's system observer and poller. Called as the app
+// quits and when the settings switch turns the recorder off.
+func (m *clipboardModule) stop() { m.pause() }
 
 // noteActivation records one app switch with the app that was frontmost
 // before it. Runs on the main thread from NSWorkspace's notification.
@@ -175,6 +235,9 @@ func (m *clipboardModule) advancePoll(now time.Time) {
 // nextTick is a pending change's retry deadline. With the background poller
 // there is no main-thread poll clock at all.
 func (m *clipboardModule) nextTick(now time.Time) time.Time {
+	if m.halted {
+		return time.Time{}
+	}
 	if p := m.pending; p != nil {
 		return p.seen.Add(clipPollInterval)
 	}
@@ -185,18 +248,24 @@ func (m *clipboardModule) nextTick(now time.Time) time.Time {
 // pasteboard's change counter is read off the main thread; types, text,
 // images and source attribution are still handled on the main thread.
 func (m *clipboardModule) startBackground() {
-	if m.background {
+	if m.background || m.halted || m.host == nil {
 		return
 	}
 	m.background = true
-	platform.PrimeClipboardChangeCount()
-	stop := m.host.stop
+	if _, ok := m.board.(systemClipReader); ok {
+		platform.PrimeClipboardChangeCount()
+	}
+	stop := make(chan struct{})
+	m.bgStop = stop
+	quit := m.host.stop
 	go func() {
 		t := time.NewTicker(clipPollInterval)
 		defer t.Stop()
 		for {
 			select {
 			case <-stop:
+				return
+			case <-quit:
 				return
 			case now := <-t.C:
 				count := m.backgroundCount()
@@ -212,6 +281,22 @@ func (m *clipboardModule) startBackground() {
 			}
 		}
 	}()
+}
+
+// stopBackground ends the poller goroutine and drops an observation it had
+// not handed over yet. The main thread starts and stops it.
+func (m *clipboardModule) stopBackground() {
+	if !m.background {
+		return
+	}
+	m.background = false
+	if m.bgStop != nil {
+		close(m.bgStop)
+		m.bgStop = nil
+	}
+	m.bgMu.Lock()
+	m.bgPending = false
+	m.bgMu.Unlock()
 }
 
 // backgroundCount is the worker-thread counter read. The system pasteboard
@@ -246,6 +331,9 @@ func (m *clipboardModule) takeBackground() (int64, time.Time, bool) {
 // bump is still recorded exactly once. A newer change supersedes a pending
 // one and is attributed to the app frontmost at its own bump.
 func (m *clipboardModule) tick(now time.Time) {
+	if m.halted {
+		return
+	}
 	var count int64
 	var changeAt time.Time
 	if m.background {
@@ -350,9 +438,10 @@ func (a *shelf) warmClipApp(bundle string) {
 // A change still pending from before the write is dropped with it, and so is
 // the poller's older observation: otherwise the next tick would take that
 // count, roll m.count back and record the copy Rakko just wrote.
-// Safe on a nil module in shelves that have not started monitoring yet.
+// Safe on a nil module in shelves that have not started monitoring yet, and
+// on a paused one: with the recorder off there is no count to skip.
 func (m *clipboardModule) skipCurrent() {
-	if m == nil {
+	if m == nil || m.halted {
 		return
 	}
 	count := m.board.changeCount()

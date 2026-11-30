@@ -139,7 +139,7 @@ func (a *shelf) computeHomeHits() []homeHit {
 				}
 				it := it
 				switch {
-				case it.Source == store.SourceClipboard && it.Kind == store.KindText && !it.OffClip:
+				case a.settings.ClipboardOn() && it.Source == store.SourceClipboard && it.Kind == store.KindText && !it.OffClip:
 					clip = append(clip, homeHit{group: l.HomeGroupClipboard(), icon: clipNavSymbol, title: title,
 						item: it, hasItem: true,
 						sub: a.clipRowMeta(l, it), run: func() {
