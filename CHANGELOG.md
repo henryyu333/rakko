@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.19.2
+
+- **剪贴板功能开关**：在「设置 → 剪贴板」新增「启用剪贴板」总开关（老用户升级后默认保持开启）。关闭后立即停止后台剪贴板轮询与应用切换监听、隐藏刘海导航中的剪贴板页签与首页剪贴板搜索结果、释放剪贴板全局快捷键并禁用托盘菜单中的保留条数选项，避免与其他剪贴板工具产生冲突；原有历史记录与排除应用列表完整保留，重新开启即可恢复。
+- **AI 用量支持全套餐本月额度展示**：所有提供月度额度的套餐（OpenCode Go、Kimi、Cursor、GLM、Command Code 等）现在都会直接显示本月剩余或已用额度。具备「5 小时 + 本周 + 本月」三周期的套餐采用冰蓝/绿/橙三同心环与三行直出布局，紧凑行与悬停明细浮层同步展示完整三项与图例；单月或含月度外环的套餐自动使用月度配色与图例，超过 7 天的重置时间以月-日（`MM-DD`）展示避免与本周混淆，工具页总览卡片同步纳入月度低余量告警，并修复 OpenCode Go 已用 0% 时缺失重置时间的问题。
+
+### English
+
+- **Clipboard master switch**: added an "Enable Clipboard" toggle at the top of Settings → Clipboard (kept on by default for existing installations). Turning it off immediately stops background pasteboard polling and active-app observation, hides the Clipboard tab from the panel navigation and home search, releases the global clipboard shortcut, and disables the tray limit submenu so Rakko does not conflict with other clipboard managers. Existing history and ignored apps are preserved and resume when switched back on.
+- **Monthly allowances across AI usage plans**: every quota plan that reports a monthly allowance (OpenCode Go, Kimi, Cursor, GLM, Command Code, and more) now displays its monthly remaining/used share directly. Three-cycle plans (5h + Weekly + Monthly) render three concentric rings (ice blue, green, orange) with all three rows visible on standard cards, compact rows, and hover popovers; monthly-outer plans use the monthly color and legend; reset dates more than a week away display as `MM-DD` instead of colliding with weekdays; the tools overview card reflects low monthly headroom; and OpenCode Go now keeps `resetsAt` even at 0% usage.
+
 ## 1.19.1
 
 - **应用内更新下载更稳**：新增 30 秒响应头超时、45 秒断流检测与 HTTP `Range` 断点续传（首次建连或半路断流自动重试），慢速网络只要持续传输就不再被 10 分钟硬上限中断；开始下载时立即同步刷新「设置 → 关于 → 更新」状态，取消下载时清零残留进度并可靠关闭窗口，前台下载失败时直接在更新窗口内显示简明原因与「重试」按钮。
