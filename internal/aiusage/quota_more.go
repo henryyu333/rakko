@@ -243,6 +243,14 @@ func FetchGLM(ctx context.Context, env Env) Quota {
 				Length:   time.Duration(n) * time.Hour,
 				ResetsAt: resets,
 			})
+		case 5:
+			n := max(l.Number, 1)
+			q.Windows = append(q.Windows, Window{
+				Name:     "Month",
+				UsedPct:  used,
+				Length:   time.Duration(n) * 30 * 24 * time.Hour,
+				ResetsAt: resets,
+			})
 		case 6:
 			q.Windows = append(q.Windows, Window{
 				Name:     "7 days",
@@ -446,6 +454,7 @@ func FetchCommandCode(ctx context.Context, env Env) Quota {
 		WindowLimits *struct {
 			FiveHour *cmdWin `json:"fiveHour"`
 			Weekly   *cmdWin `json:"weekly"`
+			Monthly  *cmdWin `json:"monthly"`
 		} `json:"windowLimits"`
 	}
 	q, ok := fetchMoreQuota(ctx, env, ToolCommandCode, &reply, func(*Quota) (string, string, []byte) {
@@ -468,6 +477,7 @@ func FetchCommandCode(ctx context.Context, env Env) Quota {
 		}{
 			{"5 hours", 5 * time.Hour, reply.WindowLimits.FiveHour},
 			{"7 days", 7 * 24 * time.Hour, reply.WindowLimits.Weekly},
+			{"Month", 30 * 24 * time.Hour, reply.WindowLimits.Monthly},
 		} {
 			if spec.w == nil {
 				continue

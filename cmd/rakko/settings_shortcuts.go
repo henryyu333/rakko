@@ -434,7 +434,11 @@ func (a *shelf) applyShortcut(k shortcutKind, acc string) error {
 	}
 	held := a.shortcutHeld(k)
 	alreadyHeld := held == acc
-	if acc != "" && !alreadyHeld {
+	// With the clipboard recorder off its hotkey stays a saved preference:
+	// recording a new combination must not claim it back from other tools.
+	saveOnly := k == shortcutClipboard && !a.settings.ClipboardOn()
+	register := acc != "" && !alreadyHeld && !saveOnly
+	if register {
 		if err := registerKey(acc, a.shortcutAction(k)); err != nil {
 			// The old registration was never released: nothing to undo.
 			return errShortcutBusy
@@ -443,10 +447,17 @@ func (a *shelf) applyShortcut(k shortcutKind, acc string) error {
 	next := a.settings
 	*k.field(&next.Shortcuts) = acc
 	if !a.applySettings(next) {
-		if acc != "" && !alreadyHeld {
+		if register {
 			unregisterKey(acc)
 		}
 		return errors.New("settings.json could not be saved")
+	}
+	if saveOnly {
+		if held != "" {
+			unregisterKey(held)
+		}
+		a.heldShortcut(k, "")
+		return nil
 	}
 	a.heldShortcut(k, acc)
 	if held != "" && held != acc {

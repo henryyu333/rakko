@@ -177,6 +177,42 @@ func TestClipboardSwitchHidesHomeSearch(t *testing.T) {
 	}
 }
 
+func TestClipboardOffDisablesTrayLimitAndDefersShortcut(t *testing.T) {
+	f := installFakeKeys(t)
+	a, _, _ := clipboardSwitchShelf(t)
+	a.setClipboardEnabled(false)
+	for _, it := range a.clipboardMenu() {
+		if !it.Disabled {
+			t.Fatalf("clipboard menu item %q stayed enabled while off", it.Label)
+		}
+	}
+
+	acc := "Ctrl+Alt+K"
+	if err := a.applyShortcut(shortcutClipboard, acc); err != nil {
+		t.Fatalf("saving the clipboard shortcut while off: %v", err)
+	}
+	if f.has(acc) {
+		t.Fatalf("clipboard shortcut %q was registered while off", acc)
+	}
+	if got := a.shortcutAcc(shortcutClipboard); got != acc {
+		t.Fatalf("saved clipboard shortcut = %q, want %q", got, acc)
+	}
+	loaded, err := settings.Load(a.dataDir)
+	if err != nil || loaded.Shortcuts.Clipboard != acc {
+		t.Fatalf("persisted clipboard shortcut = %q, %v; want %q", loaded.Shortcuts.Clipboard, err, acc)
+	}
+
+	a.setClipboardEnabled(true)
+	if !f.has(acc) {
+		t.Fatalf("clipboard shortcut %q was not claimed when switched back on", acc)
+	}
+	for _, it := range a.clipboardMenu() {
+		if it.Disabled {
+			t.Fatalf("clipboard menu item %q stayed disabled after switching on", it.Label)
+		}
+	}
+}
+
 func TestClipboardPauseStopsBackgroundPoller(t *testing.T) {
 	a, m, board := clipboardSwitchShelf(t)
 	a.stop = make(chan struct{})

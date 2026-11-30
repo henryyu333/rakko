@@ -762,8 +762,9 @@ func (a *shelf) clipboardMenu() []*mygo.MenuItem {
 	}
 	for _, n := range clipboardLimitChoices {
 		items = append(items, &mygo.MenuItem{
-			Label: l.ClipMenuKeep(n), Type: mygo.MenuItemRadio, Checked: limit == n, Disabled: a.settingsBroken,
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.setClipboardLimit(n) },
+			Label: l.ClipMenuKeep(n), Type: mygo.MenuItemRadio, Checked: limit == n,
+			Disabled: a.settingsBroken || !a.settings.ClipboardOn(),
+			Click:    func(*mygo.MenuItem, *mygo.Window) { a.setClipboardLimit(n) },
 		})
 	}
 	return items

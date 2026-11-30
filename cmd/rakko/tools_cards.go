@@ -825,18 +825,18 @@ func (a *shelf) awakeChips(c *ui.Context, card ui.Element, m *awakeModule, now t
 // rails are bare and the hero says so.
 func (a *shelf) toolUsageBody(c *ui.Context, card ui.Element, span int, surf toolCardSurface) {
 	card.Children(func() {
-		var five, week *aiusage.Window
+		var five, week, month *aiusage.Window
 		var tool aiusage.Tool
 		stale, ok := false, false
 		if a.usage != nil {
-			five, week, tool, ok = a.usage.leastWindow()
+			five, week, month, tool, ok = a.usage.leastWindow()
 			if ok {
 				_, stale = a.usage.quotaShown(tool)
 			}
 		}
 		if span < 2 {
 			card.Center().Children(func() {
-				a.toolUsageRing(c, tool, five, week, stale, ok)
+				a.toolUsageRing(c, tool, five, week, month, stale, ok)
 			})
 			return
 		}
@@ -867,12 +867,13 @@ func (a *shelf) toolUsageBody(c *ui.Context, card ui.Element, span int, surf too
 // quota ring, which leaves 10pt above and below in the 84pt cell.
 const toolUsageRingSize = 64
 
-// toolUsageRing draws the 1 × 1 card's double ring (28 / 20pt radii, 5pt
-// stroke, white even-pace tick): weekly outside, 5-hour inside. mark puts
-// the selected tool's own mark in the middle; without it — and whenever
-// there is no quota data — the gauge does. A stale fetch dims the arcs as
+// toolUsageRing draws the 1 × 1 card's rings (28 / 20pt radii, 5pt
+// stroke, white even-pace tick): weekly outside, 5-hour inside; a
+// three-cycle plan adds the month ring. mark puts the selected tool's own
+// mark in the middle; without it — and whenever there is no quota data —
+// the gauge does. A stale fetch dims the arcs as
 // the quota card does.
-func (a *shelf) toolUsageRing(c *ui.Context, tool aiusage.Tool, five, week *aiusage.Window, stale, mark bool) {
+func (a *shelf) toolUsageRing(c *ui.Context, tool aiusage.Tool, five, week, month *aiusage.Window, stale, mark bool) {
 	const outer, inner, lw, gauge = float32(28), float32(20), float32(5), float32(20)
 	e := ui.Box(c.Key("tc-ring")).Size(toolUsageRingSize, toolUsageRingSize).Center()
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -882,8 +883,22 @@ func (a *shelf) toolUsageRing(c *ui.Context, tool aiusage.Tool, five, week *aius
 			strokeRingTrack(p, cx, cy, inner, lw)
 			return
 		}
-		a.usage.drawWindowRing(p, r, outer, lw, week, usageWeekly, stale, true)
-		a.usage.drawWindowRing(p, r, inner, lw, five, usageFive, stale, true)
+		if month != nil {
+			// The quota card's three-cycle rings at this card's 64pt.
+			a.usage.drawWindowRing(p, r, 29.5, 3.6, month, usageMonthly, stale, true)
+			a.usage.drawWindowRing(p, r, 23.5, 3.6, week, usageWeekly, stale, true)
+			a.usage.drawWindowRing(p, r, 17.5, 3.6, five, usageFive, stale, true)
+			return
+		}
+		outerCol, innerCol := usageWeekly, usageFive
+		if week != nil {
+			outerCol = windowColor(*week)
+		}
+		if five != nil {
+			innerCol = windowColor(*five)
+		}
+		a.usage.drawWindowRing(p, r, outer, lw, week, outerCol, stale, true)
+		a.usage.drawWindowRing(p, r, inner, lw, five, innerCol, stale, true)
 	})
 	e.Children(func() {
 		if !mark {
@@ -899,7 +914,7 @@ func (a *shelf) usageCardLabelWith(l locales.Messages, fmtWin func(aiusage.Windo
 	if a.usage == nil {
 		return l.AiUsage() + " · " + l.NoData()
 	}
-	five, week, tool, ok := a.usage.leastWindow()
+	five, week, month, tool, ok := a.usage.leastWindow()
 	if !ok {
 		return l.AiUsage() + " · " + l.NoData()
 	}
@@ -909,6 +924,9 @@ func (a *shelf) usageCardLabelWith(l locales.Messages, fmtWin func(aiusage.Windo
 	}
 	if week != nil {
 		parts = append(parts, l.UsageWindowWeekly()+" "+fmtWin(*week))
+	}
+	if month != nil {
+		parts = append(parts, l.UsageMonthLabel()+" "+fmtWin(*month))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -924,14 +942,14 @@ func (a *shelf) usageCardLabel(c *ui.Context) string {
 }
 
 // usageWideShares are the 2 × 1 card's values: the tightest window's
-// remaining share for the hero, and the weekly and 5-hour remaining shares
-// for the two rails. They ignore the usage page's used/left setting by
-// design (v2 §3).
+// remaining share (month included on a three-cycle plan) for the hero, and
+// the weekly and 5-hour remaining shares for the two rails. They ignore
+// the usage page's used/left setting by design (v2 §3).
 func (a *shelf) usageWideShares() (hero, week, five float64, ok bool) {
 	if a.usage == nil {
 		return 0, 0, 0, false
 	}
-	f, w, _, have := a.usage.leastWindow()
+	f, w, m, _, have := a.usage.leastWindow()
 	if !have {
 		return 0, 0, 0, false
 	}
@@ -944,7 +962,10 @@ func (a *shelf) usageWideShares() (hero, week, five float64, ok bool) {
 		week = a.usage.windowLeft(*w)
 		hero = min(hero, week)
 	}
-	if f == nil && w == nil {
+	if m != nil {
+		hero = min(hero, a.usage.windowLeft(*m))
+	}
+	if f == nil && w == nil && m == nil {
 		return 0, 0, 0, false
 	}
 	return hero, week, five, true

@@ -255,6 +255,99 @@ func TestFetchOpenCodeGoAndCommandCodeStatuses(t *testing.T) {
 	}
 }
 
+func TestFetchGLMMonthlyWindow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{"level":"pro","limits":[
+			{"type":"TOKENS_LIMIT","unit":5,"number":1,"percentage":40,"nextResetTime":1795200000000}
+		]}}`))
+	}))
+	defer srv.Close()
+
+	env := testEnv(t.TempDir())
+	env.GLMBaseURL = srv.URL
+	env.Secrets = func(tool Tool) string {
+		if tool == ToolGLM {
+			return "glm-key"
+		}
+		return ""
+	}
+	q := FetchGLM(context.Background(), env)
+	if q.Status != QuotaOK || len(q.Windows) != 1 {
+		t.Fatalf("GLM monthly = %+v", q)
+	}
+	w := q.Windows[0]
+	if w.Name != "Month" || w.UsedPct != 40 || w.Length != 30*24*time.Hour || w.ResetsAt.IsZero() {
+		t.Fatalf("GLM monthly window = %+v", w)
+	}
+}
+
+func TestFetchCommandCodeMonthlyWindow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"credits":{"planId":"individual-pro"},"windowLimits":{
+			"fiveHour":{"used":3,"cap":10,"resetAt":1795096800000},
+			"weekly":{"used":12,"cap":40,"resetAt":1795200000000},
+			"monthly":{"used":40,"cap":100,"resetAt":1796000000000}
+		}}`))
+	}))
+	defer srv.Close()
+
+	env := testEnv(t.TempDir())
+	env.CommandCodeBaseURL = srv.URL
+	env.Secrets = func(tool Tool) string {
+		if tool == ToolCommandCode {
+			return "cc-key"
+		}
+		return ""
+	}
+	q := FetchCommandCode(context.Background(), env)
+	if q.Status != QuotaOK || len(q.Windows) != 3 {
+		t.Fatalf("Command Code monthly = %+v", q)
+	}
+	month := q.Windows[2]
+	if month.Name != "Month" || month.UsedPct != 40 || month.Length != 30*24*time.Hour || month.ResetsAt.IsZero() {
+		t.Fatalf("Command Code monthly window = %+v", month)
+	}
+}
+
+func TestFetchKimiThreeCycles(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"usages":{
+			"limit_5h":{"used_ratio":0.37,"reset_time":"2026-11-19T18:00:00Z"},
+			"limit_7d":{"used_ratio":0.52,"reset_time":"2026-11-25T00:00:00Z"},
+			"limit_month_total":{"used_ratio":0.40,"reset_time":"2026-12-19T00:00:00Z"}
+		}}`))
+	}))
+	defer srv.Close()
+
+	env := testEnv(t.TempDir())
+	env.KimiBaseURL = srv.URL
+	env.Secrets = func(tool Tool) string {
+		if tool == ToolKimi {
+			return "kimi-key"
+		}
+		return ""
+	}
+	q := FetchKimi(context.Background(), env)
+	if q.Status != QuotaOK || len(q.Windows) != 3 {
+		t.Fatalf("Kimi three cycles = %+v", q)
+	}
+	want := []struct {
+		name string
+		used float64
+		span time.Duration
+	}{
+		{"5 hours", 37, 5 * time.Hour},
+		{"7 days", 52, 7 * 24 * time.Hour},
+		{"Month", 40, 30 * 24 * time.Hour},
+	}
+	for i, w := range want {
+		got := q.Windows[i]
+		if got.Name != w.name || got.UsedPct != w.used || got.Length != w.span || got.ResetsAt.IsZero() {
+			t.Fatalf("Kimi window %d = %+v, want %+v", i, got, w)
+		}
+	}
+}
+
 func TestFetchOpenCodeGoThreeWindowsKeepZeroPercentResets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"usage":{

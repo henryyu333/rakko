@@ -166,46 +166,69 @@ func (f *usageFeature) maxSizeWithin(limit float32) (float32, float32) {
 }
 
 // icon is the left-ear's third icon: a miniature of the quota card's
-// double ring showing the tool with the least 5-hour remaining (outer
-// weekly, inner 5h); without any window data it falls back to a plain
-// gauge. The ear recolours ordinary icons for hover, but the rings keep
-// their own colours — the colours are the information.
+// rings showing the tool with the least remaining window (outer weekly,
+// inner 5h; a three-cycle plan adds the monthly ring outside). Without any
+// window data it falls back to a plain gauge. The ear recolours ordinary
+// icons for hover, but the rings keep their own colours — the colours are
+// the information.
 func (f *usageFeature) icon(c *ui.Context, _ bool) ui.Element {
-	if five, week, _, ok := f.leastWindow(); ok {
+	if five, week, month, _, ok := f.leastWindow(); ok {
 		e := ui.Box(c).Size(17, 17)
 		e.Draw(func(p *ui.Painter, r ui.Rect) {
+			if month != nil {
+				lw := r.W * 1.8 / 17
+				f.drawWindowRing(p, r, r.W*7.5/17, lw, month, usageMonthly, false, false)
+				f.drawWindowRing(p, r, r.W*5.5/17, lw, week, usageWeekly, false, false)
+				f.drawWindowRing(p, r, r.W*3.5/17, lw, five, usageFive, false, false)
+				return
+			}
 			lw := r.W * 2 / 17
-			f.drawWindowRing(p, r, r.W*7.5/17, lw, week, usageWeekly, false, false)
-			f.drawWindowRing(p, r, r.W*4/17, lw, five, usageFive, false, false)
+			outerCol, innerCol := usageWeekly, usageFive
+			if week != nil {
+				outerCol = windowColor(*week)
+			}
+			if five != nil {
+				innerCol = windowColor(*five)
+			}
+			f.drawWindowRing(p, r, r.W*7.5/17, lw, week, outerCol, false, false)
+			f.drawWindowRing(p, r, r.W*4/17, lw, five, innerCol, false, false)
 		})
 		return e
 	}
 	return ui.Icon(c, gaugeSymbol)
 }
 
-// leastWindow picks the tool with the least 5-hour remaining for the ear
-// icon and the tools page's AI 用量 card; its weekly window rides along on
-// the outer ring. A tool without a 5-hour window never wins; with no
-// 5-hour data at all, the least weekly remaining shows alone. tool names
-// the card the windows belong to — the winner, or the weekly winner in
-// the fallback.
-func (f *usageFeature) leastWindow() (five, week *aiusage.Window, tool aiusage.Tool, ok bool) {
+// leastWindow picks the tool with the least remaining window for the ear
+// icon and the tools page's AI 用量 card. A three-cycle plan compares all
+// three shares, so a nearly spent month wins; its 5-hour and weekly
+// windows ride along on the inner rings. Other plans keep the old
+// 5-hour-first rule; with no 5-hour data at all, the least weekly
+// remaining shows alone. tool names the card the windows belong to — the
+// winner, or the weekly winner in the fallback.
+func (f *usageFeature) leastWindow() (five, week, month *aiusage.Window, tool aiusage.Tool, ok bool) {
 	best := math.Inf(1)
 	for _, t := range f.quotaTools() {
 		if !f.quotaOn(t) {
 			continue
 		}
 		q, _ := f.quotaShown(t)
+		if fv, wk, mo, three := threeCycleWindows(q.Windows); three {
+			low := min(fv.LeftPct(), min(wk.LeftPct(), mo.LeftPct()))
+			if low < best {
+				best, five, week, month, tool, ok = low, fv, wk, mo, t, true
+			}
+			continue
+		}
 		for i := range q.Windows {
 			w := &q.Windows[i]
 			if w.Length >= 6*24*time.Hour || w.LeftPct() >= best {
 				continue
 			}
-			best, five, week, tool, ok = w.LeftPct(), w, weeklyWindow(q.Windows), t, true
+			best, five, week, month, tool, ok = w.LeftPct(), w, weeklyWindow(q.Windows), nil, t, true
 		}
 	}
 	if ok {
-		return five, week, tool, true
+		return five, week, month, tool, true
 	}
 	best = math.Inf(1)
 	for _, t := range f.quotaTools() {
@@ -217,7 +240,7 @@ func (f *usageFeature) leastWindow() (five, week *aiusage.Window, tool aiusage.T
 			best, week, tool, ok = w.LeftPct(), w, t, true
 		}
 	}
-	return nil, week, tool, ok
+	return nil, week, nil, tool, ok
 }
 
 // weeklyWindow picks the window the outer ring draws: the unscoped weekly
@@ -1187,19 +1210,29 @@ func (f *usageFeature) quotaRingSized(c *ui.Context, tool aiusage.Tool, q aiusag
 	}
 	k := ring / 64
 	e := ui.Box(c.Key("ring")).Size(ring, ring).Center()
-	five, week, month, three := threeCycleWindows(q.Windows)
+	five, week, month, three := quotaRingWindows(q.Windows)
 	has := len(q.Windows) > 0
+	tick := ring >= 40 // 28pt compact rings have no room for a legible tick
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		if three {
 			// Design scheme A: month outside, week between, 5 hours inside.
 			const lw = 3.6
-			f.drawWindowRing(p, r, 29.5*k, lw*k, month, usageMonthly, stale, true)
-			f.drawWindowRing(p, r, 23.5*k, lw*k, week, usageWeekly, stale, true)
-			f.drawWindowRing(p, r, 17.5*k, lw*k, five, usageFive, stale, true)
+			f.drawWindowRing(p, r, 29.5*k, lw*k, month, usageMonthly, stale, tick)
+			f.drawWindowRing(p, r, 23.5*k, lw*k, week, usageWeekly, stale, tick)
+			f.drawWindowRing(p, r, 17.5*k, lw*k, five, usageFive, stale, tick)
 			return
 		}
-		f.drawWindowRing(p, r, 28*k, 5*k, week, usageWeekly, stale, true)
-		f.drawWindowRing(p, r, 20*k, 5*k, five, usageFive, stale, true)
+		// The outer arc takes the colour of the window it actually draws:
+		// a monthly window is ice blue, a weekly one green.
+		outerCol, innerCol := usageWeekly, usageFive
+		if week != nil {
+			outerCol = windowColor(*week)
+		}
+		if five != nil {
+			innerCol = windowColor(*five)
+		}
+		f.drawWindowRing(p, r, 28*k, 5*k, week, outerCol, stale, tick)
+		f.drawWindowRing(p, r, 20*k, 5*k, five, innerCol, stale, tick)
 	})
 	e.Children(func() {
 		logo, col, size := toolLogo(tool)
@@ -1228,6 +1261,18 @@ func ringWindows(ws []aiusage.Window) (five, week *aiusage.Window) {
 	return five, week
 }
 
+// quotaRingWindows is what the quota card's rings draw: the three-cycle
+// shape when the plan has one, otherwise the old double ring's five/week
+// pair. Keeping the fallback here is what makes a 2-window plan render
+// its rings and legend at all.
+func quotaRingWindows(ws []aiusage.Window) (five, week, month *aiusage.Window, three bool) {
+	if f, w, m, ok := threeCycleWindows(ws); ok {
+		return f, w, m, true
+	}
+	five, week = ringWindows(ws)
+	return five, week, nil, false
+}
+
 // drawWindowRing paints one arc of the double ring inside r: the fill3
 // track, the remaining fraction starting at 12 o'clock clockwise (round
 // caps via StrokePath), and the white tick at the even-pace position. A
@@ -1247,7 +1292,14 @@ func (f *usageFeature) drawWindowRing(p *ui.Painter, r ui.Rect, rad, lw float32,
 	strokeRingArc(p, cx, cy, rad, lw, float32(f.windowShown(*w)/100), col)
 	if tick {
 		if pi, ok := f.paceOf(w, f.deps.now()); ok {
-			strokeRingTick(p, cx, cy, rad, lw, float32(f.paceTickFraction(pi)))
+			frac := float32(f.paceTickFraction(pi))
+			if lw <= 3.7 {
+				// The three-cycle rings are thin and close together: a
+				// full-width mark would run into its neighbours.
+				strokeRingTickTight(p, cx, cy, rad, lw, frac)
+			} else {
+				strokeRingTick(p, cx, cy, rad, lw, frac)
+			}
 		}
 	}
 }
@@ -1301,6 +1353,17 @@ func strokeRingTick(p *ui.Painter, cx, cy, rad, lw, frac float32) {
 	p.StrokePath(&tick, 1.5, ui.RGB(255, 255, 255))
 }
 
+// strokeRingTickTight is the three-cycle ring's mark: it stays inside its
+// own stroke band, so three close rings keep three separate ticks.
+func strokeRingTickTight(p *ui.Painter, cx, cy, rad, lw, frac float32) {
+	a := float64(frac)*2*math.Pi - math.Pi/2
+	ca, sa := float32(math.Cos(a)), float32(math.Sin(a))
+	var tick ui.Path
+	tick.MoveTo(cx+(rad-lw/2)*ca, cy+(rad-lw/2)*sa)
+	tick.LineTo(cx+(rad+lw/2)*ca, cy+(rad+lw/2)*sa)
+	p.StrokePath(&tick, 1, ui.RGB(255, 255, 255))
+}
+
 // --- hover detail --------------------------------------------------------
 
 // popoverBody fills the Synara-style detail card: tool + plan, a legend,
@@ -1315,7 +1378,7 @@ func (f *usageFeature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool)
 			panelLabel(c, nil, q.Plan, 12, 500).TextColor(ink2)
 		}
 	})
-	five, week, month, three := threeCycleWindows(q.Windows)
+	five, week, month, three := quotaRingWindows(q.Windows)
 	ui.Row(c.Key("leg")).Gap(14).Margin(6, 0, 0, 0).Children(func() {
 		if three {
 			popLegend(c, usageMonthly, tloc(c).UsageMonthLabel())
@@ -1324,10 +1387,14 @@ func (f *usageFeature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool)
 			return
 		}
 		if week != nil {
-			popLegend(c, usageWeekly, tloc(c).UsageLegendWeekly())
+			col, label := windowColor(*week), tloc(c).UsageLegendWeekly()
+			if monthlyWindow(*week) {
+				label = tloc(c).UsageMonthLabel()
+			}
+			popLegend(c, col, label)
 		}
 		if five != nil {
-			popLegend(c, usageFive, tloc(c).UsageLegendFive())
+			popLegend(c, windowColor(*five), tloc(c).UsageLegendFive())
 		}
 	})
 	ordered := orderedWindows(q.Windows)
@@ -1832,6 +1899,11 @@ func usageResetShort(l locales.Messages, at, now time.Time) string {
 	}
 	if d < 24*time.Hour {
 		return l.UsageResetsInShort(usageClockText(d))
+	}
+	if d >= 7*24*time.Hour {
+		// A month away would name a weekday that collides with the week's
+		// own reset; the date is unambiguous.
+		return at.Local().Format("01-02")
 	}
 	return l.UsageWeekday(at.Local())
 }

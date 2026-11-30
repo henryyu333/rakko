@@ -604,17 +604,20 @@ func (p *homePage) statusLines(c *ui.Context, now time.Time) {
 				l.AwakeLine(l.AwakeTitle(), a.awake.remainTextIn(l, now)))
 		})
 	case a.settings.AIUsage.Enabled && a.usage != nil:
-		five, week, tool, ok := a.usage.leastWindow()
+		five, week, month, tool, ok := a.usage.leastWindow()
 		win := five
 		if win == nil {
 			win = week
+		}
+		if month != nil && (win == nil || month.LeftPct() < win.LeftPct()) {
+			win = month
 		}
 		if ok && win != nil {
 			pct := int(math.Round(win.LeftPct()))
 			rows = append(rows, func() {
 				line("home-quota", func() {
 					ui.Box(c.Key("ring")).Size(13, 13).Draw(func(pt *ui.Painter, r ui.Rect) {
-						a.usage.drawWindowRing(pt, r, r.W/2-1.5, 2.5, win, usageFive, false, false)
+						a.usage.drawWindowRing(pt, r, r.W/2-1.5, 2.5, win, windowColor(*win), false, false)
 					})
 				}, l.HomeQuotaLeft(toolName(tool), strconv.Itoa(pct)))
 			})
