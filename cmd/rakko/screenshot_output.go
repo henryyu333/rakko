@@ -134,9 +134,16 @@ func (s *shotSession) recognize() {
 	a.ocrRunID++
 	runID := a.ocrRunID
 	timer := shotAfter(ocrProgressDelay, func() {
-		if a.ocrRunID == runID {
-			ocrInvalidate(a)
-		}
+		// The timer fires on its own goroutine: the run ID and the window
+		// belong to the main thread, so the check, the repaint and the
+		// wake go through the same dispatch the capture round's result
+		// does. Without the wake the breathing capsule never starts.
+		shotDispatch(func() {
+			if a.ocrRunID == runID {
+				ocrInvalidate(a)
+				a.wakeMonitor()
+			}
+		})
 	})
 	shotWork(func() {
 		defer os.Remove(path)

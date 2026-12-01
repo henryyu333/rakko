@@ -1611,6 +1611,46 @@ func TestShotRecognizeCopiesFromUnannotatedCrop(t *testing.T) {
 	}
 }
 
+// The progress capsule's timer fires off the main thread; its check,
+// repaint and wake must run on the main thread, or the run ID is read while
+// the UI writes it and the breathing capsule never starts.
+func TestShotRecognizeProgressTimerDispatchesTheWake(t *testing.T) {
+	ocrSeams(t)
+	shotSeams(t)
+	var fire func()
+	shotAfter = func(_ time.Duration, fn func()) *time.Timer { fire = fn; return time.NewTimer(time.Hour) }
+	shotWork = func(fn func()) { fn() }
+	var dispatches int
+	shotDispatch = func(fn func()) { dispatches++; fn() }
+	paints := 0
+	ocrInvalidate = func(*shelf) { paints++ }
+	a := &shelf{}
+	a.write = recordClipFunc(func(string) error { return nil })
+	wakes := 0
+	a.monitorStarted.Store(true)
+	a.wakeMainFn = func(fn func()) { fn() }
+	a.monitorRunFn = func() { wakes++ }
+	s := shotTestSession(t, mygo.Rectangle{Width: 40, Height: 30}, 40, 30)
+	s.a = a
+	s.hasSel = true
+	s.sel = mygo.Rectangle{X: 5, Y: 5, Width: 20, Height: 15}
+	s.recognize()
+	if fire == nil {
+		t.Fatal("the round armed no progress timer")
+	}
+	if dispatches != 1 {
+		t.Fatalf("the round dispatched %d results, want 1", dispatches)
+	}
+	paintsBefore, wakesBefore := paints, wakes
+	fire()
+	if dispatches != 2 {
+		t.Fatalf("the timer ran outside the dispatch: %d dispatches", dispatches)
+	}
+	if paints != paintsBefore+1 || wakes != wakesBefore+1 {
+		t.Fatalf("timer paints/wakes = %d/%d, want 1/1", paints-paintsBefore, wakes-wakesBefore)
+	}
+}
+
 func TestShotPinOpensAnnotatedCrop(t *testing.T) {
 	shotSeams(t)
 	var pinned []byte
