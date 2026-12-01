@@ -33,6 +33,9 @@ type packageCounts struct {
 	runs       int
 	assertions int
 	skips      int
+	// testSkips is the skip count of each test function, so a new gated
+	// test may add skips while an existing test may not.
+	testSkips map[string]int
 }
 
 func main() {
@@ -157,11 +160,22 @@ func countFile(path string) (packageCounts, error) {
 		if !ok || fn.Recv != nil {
 			continue
 		}
+		var f packageCounts
 		if strings.HasPrefix(fn.Name.Name, "Test") && fn.Name.Name != "TestMain" {
-			c.tests++
+			f.tests++
 		}
 		if fn.Body != nil {
-			countCalls(fn.Body, paramReceivers(fn.Type), &c)
+			countCalls(fn.Body, paramReceivers(fn.Type), &f)
+		}
+		c.tests += f.tests
+		c.runs += f.runs
+		c.assertions += f.assertions
+		c.skips += f.skips
+		if f.skips != 0 {
+			if c.testSkips == nil {
+				c.testSkips = map[string]int{}
+			}
+			c.testSkips[fn.Name.Name] = f.skips
 		}
 	}
 	return c, nil
@@ -245,6 +259,20 @@ func countCalls(body *ast.BlockStmt, receivers map[string]bool, c *packageCounts
 	})
 }
 
+// addedSkips lists the tests that existed in the base and now skip more:
+// a new gated test may start skipped, but weakening an existing one is the
+// regression this tool exists to catch.
+func addedSkips(base, head map[string]int) []string {
+	var out []string
+	for name, was := range base {
+		if now := head[name]; now > was {
+			out = append(out, fmt.Sprintf("%s: %d -> %d skips", name, was, now))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func compare(base, head string, baseCounts, headCounts map[string]packageCounts) {
 	pkgs := map[string]bool{}
 	for pkg := range baseCounts {
@@ -261,6 +289,7 @@ func compare(base, head string, baseCounts, headCounts map[string]packageCounts)
 
 	var baseTests, headTests, baseRuns, headRuns int
 	var baseAsserts, headAsserts, baseSkips, headSkips int
+	baseTestSkips, headTestSkips := map[string]int{}, map[string]int{}
 	for _, pkg := range names {
 		before, after := baseCounts[pkg], headCounts[pkg]
 		baseTests += before.tests
@@ -271,6 +300,12 @@ func compare(base, head string, baseCounts, headCounts map[string]packageCounts)
 		headAsserts += after.assertions
 		baseSkips += before.skips
 		headSkips += after.skips
+		for name, n := range before.testSkips {
+			baseTestSkips[name] += n
+		}
+		for name, n := range after.testSkips {
+			headTestSkips[name] += n
+		}
 	}
 	fmt.Printf("%-58s %6s %6s %11s %6s\n", "package", "tests", "runs", "assertions", "skips")
 	for _, pkg := range names {
@@ -299,8 +334,11 @@ func compare(base, head string, baseCounts, headCounts map[string]packageCounts)
 			baseTests, headTests, baseRuns, headRuns, baseAsserts, headAsserts)
 		fail = true
 	}
-	if headSkips > baseSkips {
-		fmt.Printf("the head added skips: %d -> %d\n", baseSkips, headSkips)
+	if added := addedSkips(baseTestSkips, headTestSkips); len(added) != 0 {
+		fmt.Println("existing tests gained skips:")
+		for _, line := range added {
+			fmt.Printf("  %s\n", line)
+		}
 		fail = true
 	}
 	if fail {

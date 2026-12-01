@@ -79,3 +79,17 @@ func tempDirs(t *testing.T) int {
 	}
 	return n
 }
+
+// TestAddedSkipsOnlyFlagsExistingTests: a new gated test may start with a
+// skip; an existing test that turns into a skip is the regression.
+func TestAddedSkipsOnlyFlagsExistingTests(t *testing.T) {
+	base := map[string]int{"TestExisting": 1, "TestRemoved": 0}
+	head := map[string]int{"TestExisting": 2, "TestNewGated": 1}
+	got := addedSkips(base, head)
+	if len(got) != 1 || !strings.Contains(got[0], "TestExisting") {
+		t.Fatalf("added skips = %v, want only TestExisting", got)
+	}
+	if got := addedSkips(base, map[string]int{"TestExisting": 1, "TestNewGated": 1}); len(got) != 0 {
+		t.Fatalf("a new gated test was reported: %v", got)
+	}
+}
