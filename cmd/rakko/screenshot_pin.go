@@ -17,10 +17,18 @@ import (
 	"rakko/internal/platform"
 )
 
+// pinWindow is the window a pin owns. Production uses *mygo.Window; tests
+// substitute a fake to watch the destroy/repaint order.
+type pinWindow interface {
+	Invalidate()
+	Destroy()
+	NativeHandle() uintptr
+}
+
 // shotPin is one pinned screenshot window.
 type shotPin struct {
 	a      *shelf
-	win    *mygo.Window
+	win    pinWindow
 	png    []byte
 	bitmap *ui.Bitmap
 	pixW   int
@@ -64,18 +72,14 @@ func (a *shelf) openShotPin(png []byte, frame mygo.Rectangle, scale float64) {
 	platform.DisableWindowAnimation(hnd)
 	platform.SetWindowLayer(hnd, platform.LayerFloating)
 	platform.SetWindowFrame(hnd, frame.X, frame.Y, frame.Width, frame.Height)
-	win.OnClose(func(*mygo.CloseEvent) { a.removeShotPin(p) })
+	win.OnClose(func(*mygo.CloseEvent) { p.windowClosed() })
 	win.ShowInactive()
 	a.shotPins = append(a.shotPins, p)
 	// The first frame can reach the screen before the picture's texture is
 	// uploaded; one repaint a moment after showing keeps the pin from
 	// opening as an empty frame.
 	shotAfter(30*time.Millisecond, func() {
-		mygo.RunOnMain(func() {
-			if p.win != nil {
-				p.win.Invalidate()
-			}
-		})
+		mygo.RunOnMain(p.repaintIfAlive)
 	})
 }
 
@@ -89,10 +93,28 @@ func (a *shelf) removeShotPin(p *shotPin) {
 	}
 }
 
-// close destroys the pin. Idempotent.
-func (p *shotPin) close() {
+// windowClosed is the window's own close: the pin forgets it at once, so
+// the delayed repaint cannot touch a window that is already going away.
+func (p *shotPin) windowClosed() {
+	p.win = nil
+	p.a.removeShotPin(p)
+}
+
+// repaintIfAlive runs the delayed first repaint; a pin closed in the
+// meantime has forgotten its window and is skipped.
+func (p *shotPin) repaintIfAlive() {
 	if p.win != nil {
-		p.win.Destroy()
+		p.win.Invalidate()
+	}
+}
+
+// close destroys the pin. Idempotent: the window is forgotten first, so a
+// second close, or the 30ms repaint, never touches a destroyed window.
+func (p *shotPin) close() {
+	w := p.win
+	p.win = nil
+	if w != nil {
+		w.Destroy()
 	}
 	p.a.removeShotPin(p)
 }
