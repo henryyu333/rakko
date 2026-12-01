@@ -501,6 +501,7 @@ func TestPressClassification(t *testing.T) {
 // HTTRANSPARENT over its client area and WindowFromPoint skips it.
 func testHitWindow(t *testing.T) uintptr {
 	t.Helper()
+	requireWindowsDesktop(t)
 	class, _ := windows.UTF16PtrFromString("BUTTON")
 	title, _ := windows.UTF16PtrFromString("rakko-hit-test")
 	h, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)),

@@ -134,7 +134,7 @@ func makeWinVerifyPNG(w, h int) []byte {
 }
 
 func TestMain(m *testing.M) {
-	if os.Getenv("RAKKO_WIN_LIVE") != "1" {
+	if !windowsDesktop() {
 		disableNoteWatch()
 		os.Exit(m.Run())
 	}
@@ -157,7 +157,7 @@ func TestMain(m *testing.M) {
 }
 
 // TestBoardAndNoteWinLive runs inside an interactive Windows desktop session
-// (RAKKO_WIN_LIVE=1) using a temp data directory, opening real DWM-framed
+// (RAKKO_WIN_DESKTOP=1) using a temp data directory, opening real DWM-framed
 // whiteboard and sticky-note windows to verify:
 // 1. DWM rounded dark window setup and theme switching;
 // 2. Real Win32 mouse wheel panning and Ctrl+wheel zooming;
@@ -165,9 +165,7 @@ func TestMain(m *testing.M) {
 // 4. Whiteboard PNG + SVG export;
 // 5. Sticky note rich-text + image asset insertion and disk persistence.
 func TestBoardAndNoteWinLive(t *testing.T) {
-	if os.Getenv("RAKKO_WIN_LIVE") != "1" {
-		t.Skip("set RAKKO_WIN_LIVE=1 on interactive Windows desktop")
-	}
+	requireWindowsDesktop(t)
 	shotDir := os.Getenv("RAKKO_WIN_SHOT_DIR")
 	if shotDir == "" {
 		shotDir = filepath.Join(os.TempDir(), "rakko-win-shots")

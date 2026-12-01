@@ -23,6 +23,7 @@ import (
 // tests read the immediate result. The lock lives until the test ends.
 func testSnapWindow(t *testing.T) uintptr {
 	t.Helper()
+	requireWindowsDesktop(t)
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
 	class, _ := windows.UTF16PtrFromString("STATIC")
