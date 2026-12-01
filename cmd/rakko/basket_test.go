@@ -52,6 +52,9 @@ func TestMain(m *testing.M) {
 		disableNoteWatch()
 		os.Exit(m.Run())
 	}
+	// A group narrows the run before the app loop starts; with no group the
+	// whole suite runs as before.
+	applySmokeGroup()
 	dir, err := os.MkdirTemp("", "shelf-fix-smoke-")
 	if err != nil {
 		panic(err)
