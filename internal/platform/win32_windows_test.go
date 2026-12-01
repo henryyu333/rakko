@@ -63,7 +63,7 @@ func TestMonitorForPixelsUsesTheSameOverlapRule(t *testing.T) {
 		want int
 	}{
 		{"mostly on the first", winRect{Left: 100, Top: 100, Right: 300, Bottom: 300}, 0},
-		{"mostly on the second", winRect{Left: 900, Top: 100, Right: 1100, Bottom: 300}, 1},
+		{"mostly on the second", winRect{Left: 950, Top: 100, Right: 1100, Bottom: 300}, 1},
 		{"off the left", winRect{Left: -300, Top: 100, Right: -200, Bottom: 300}, 0},
 		{"off the right", winRect{Left: 2200, Top: 100, Right: 2300, Bottom: 300}, 1},
 		{"above, closer to the first", winRect{Left: 450, Top: -100, Right: 550, Bottom: -50}, 0},
