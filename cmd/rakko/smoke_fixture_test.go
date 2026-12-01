@@ -35,11 +35,6 @@ func resetSmokeShelf(t *testing.T) *shelf {
 	if a.win == nil {
 		t.Fatal("no notch window")
 	}
-	// Esc/Space registration would bind global keys from the test process.
-	origReg, origUnreg := registerKey, unregisterKey
-	registerKey = func(string, func()) error { return nil }
-	unregisterKey = func(string) {}
-	t.Cleanup(func() { registerKey, unregisterKey = origReg, origUnreg })
 	var residue []string
 	onMain(func() {
 		// A leak has to name itself before the reset hides it: a test that

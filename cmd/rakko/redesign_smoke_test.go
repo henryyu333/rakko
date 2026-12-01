@@ -134,6 +134,11 @@ func peekShelf(a *shelf) {
 func redesignShelf(t *testing.T) *shelf {
 	t.Helper()
 	a := resetSmokeShelf(t)
+	// Esc/Space registration would bind global keys from the test process.
+	origReg, origUnreg := registerKey, unregisterKey
+	registerKey = func(string, func()) error { return nil }
+	unregisterKey = func(string) {}
+	t.Cleanup(func() { registerKey, unregisterKey = origReg, origUnreg })
 	onMain(func() {
 		a.search, a.focusMode = "", false
 		a.setTab(pageTray)
