@@ -638,3 +638,43 @@ func TestOCRIdleSkipsHistoryUntilWoken(t *testing.T) {
 	}
 	_ = it
 }
+
+// TestOCRIdleIndexStillRunsQueuedMenuRequests: an index that went idle
+// after a full scan must still run a menu request queued behind another
+// one. The menu path starts its own worker without the background tick, so
+// the queued second request used to sit in pending forever and kept the
+// menu entry grey.
+func TestOCRIdleIndexStillRunsQueuedMenuRequests(t *testing.T) {
+	a, o, _ := testOCRShelf(t)
+	o.tick(time.Now())
+	if !o.idle {
+		t.Fatal("an empty scan did not go idle")
+	}
+	first := addClipImage(t, a, 30)
+	second := addClipImage(t, a, 60)
+	var workers []func()
+	o.run = func(f func()) { workers = append(workers, f) }
+	o.recognize = func(string) ([]string, error) { return []string{"字"}, nil }
+	var copied []string
+	if !o.recognizeNow(first, func(text string, err error) { copied = append(copied, text) }) {
+		t.Fatal("the first menu request was not accepted")
+	}
+	if !o.recognizeNow(second, func(text string, err error) { copied = append(copied, text) }) {
+		t.Fatal("the second menu request was not accepted")
+	}
+	if len(workers) != 1 {
+		t.Fatalf("the second request must queue behind the running worker, got %d launches", len(workers))
+	}
+	if at := o.nextTick(time.Now()); at.IsZero() {
+		t.Fatal("a queued request left the index with no deadline; the monitor will never tick it")
+	}
+	workers[0]()
+	o.tick(time.Now())
+	if len(workers) != 2 {
+		t.Fatalf("the queued request never got a worker: %d launches", len(workers))
+	}
+	workers[1]()
+	if len(copied) != 2 {
+		t.Fatalf("both menu requests must copy, got %v", copied)
+	}
+}

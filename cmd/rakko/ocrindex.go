@@ -83,9 +83,13 @@ func (o *ocrIndex) nowTime() time.Time {
 // the main thread from the monitoring loop like every module.
 func (o *ocrIndex) tick(time.Time) {
 	a := o.host
-	if a.quitting || a.store == nil || o.idle {
+	if a.quitting || a.store == nil {
 		return
 	}
+	// A menu request may queue after the background scan went idle (the
+	// menu path starts its worker without a tick). Pending work is checked
+	// before idle, or that request would wait forever.
+
 	if len(o.pending) > 0 && len(o.inflight) == 0 {
 		r := o.pending[0]
 		o.pending = o.pending[1:]
@@ -97,6 +101,9 @@ func (o *ocrIndex) tick(time.Time) {
 		} else if r.cb != nil {
 			r.cb("", errItemGone)
 		}
+		return
+	}
+	if o.idle {
 		return
 	}
 	// One image at a time: a running worker owns the recognizer until it
@@ -284,6 +291,10 @@ func (o *ocrIndex) recognizeNow(it store.Item, cb func(text string, err error)) 
 	}
 	if o.anyBusy() {
 		o.pending = append(o.pending, ocrRequest{item: it, cb: cb})
+		// The background scan may have gone idle; without this wake the
+		// monitor has no deadline for the queued request and never runs it.
+		o.idle = false
+		o.host.wakeMonitor()
 		return true
 	}
 	o.start(it, cb)
@@ -392,14 +403,14 @@ func ocrFold(s string) string {
 // worker reports the next image's turn (finish sets nextAt) and wakes the
 // loop when it lands; idle means no deadline at all.
 func (o *ocrIndex) nextTick(now time.Time) time.Time {
+	if len(o.pending) > 0 && len(o.inflight) == 0 {
+		return now
+	}
 	if o.idle {
 		return time.Time{}
 	}
 	if len(o.inflight) > 0 && len(o.pending) == 0 {
 		return time.Time{}
-	}
-	if len(o.pending) > 0 && len(o.inflight) == 0 {
-		return now
 	}
 	if now.Before(o.nextAt) {
 		return o.nextAt
