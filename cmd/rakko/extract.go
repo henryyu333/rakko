@@ -325,7 +325,7 @@ func extractZipFiles(l locales.Messages, files []*zip.File, stage string, job *c
 // since an unreadable archive fails here before anything is staged — and
 // rejects unsafe names. Its errors are worded in the language of l.
 func listArchiveIn(l locales.Messages, src string, job *convertJob) (total int64, err error) {
-	out, err := bsdtarRun(job, "-tf", src)
+	out, err := bsdtarRun(job, "", "-tf", src)
 	if err != nil {
 		return 0, archiveErr(l, src, err)
 	}
@@ -343,7 +343,7 @@ func listArchiveIn(l locales.Messages, src string, job *convertJob) (total int64
 
 // untarFiles extracts a non-zip archive into stage with bsdtar.
 func untarFiles(l locales.Messages, src, stage string, job *convertJob) error {
-	if _, err := bsdtarRun(job, "-xf", src, "-C", stage); err != nil {
+	if _, err := bsdtarRun(job, stage, "-xf", src, "-C", stage); err != nil {
 		return archiveErr(l, src, err)
 	}
 	return nil
@@ -514,14 +514,19 @@ func uniqueDir(dir, name string, taken map[string]bool) string {
 	}
 }
 
+// extractSystemTool is the platform archive runner; tests substitute a
+// stalled tool to prove the staging folder is removed on failure.
+var extractSystemTool = platform.ExtractWithSystemTool
+
 // runBsdtar runs the platform's archive tool, mapping a cancellation to
-// the extractor's own error.
-func runBsdtar(job *convertJob, args ...string) ([]byte, error) {
+// the extractor's own error. stage is the extraction's staging folder ("" for
+// a listing), whose growth the watchdog counts as progress.
+func runBsdtar(job *convertJob, stage string, args ...string) ([]byte, error) {
 	var canceled func() bool
 	if job != nil {
 		canceled = job.cancel.Load
 	}
-	out, err := platform.ExtractWithSystemTool(args, canceled)
+	out, err := extractSystemTool(args, stage, canceled)
 	if job != nil && job.cancel.Load() {
 		return out, errConvertCanceled
 	}

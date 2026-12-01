@@ -21,10 +21,10 @@ func TestExtractWithSystemTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := filepath.Join(dir, "a.tar")
-	if out, err := ExtractWithSystemTool([]string{"-cf", archive, "-C", dir, "hello.txt"}, nil); err != nil {
+	if out, err := ExtractWithSystemTool([]string{"-cf", archive, "-C", dir, "hello.txt"}, "", nil); err != nil {
 		t.Fatalf("create: %v (%s)", err, out)
 	}
-	out, err := ExtractWithSystemTool([]string{"-tf", archive}, nil)
+	out, err := ExtractWithSystemTool([]string{"-tf", archive}, "", nil)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestExtractWithSystemTool(t *testing.T) {
 	if err := os.Mkdir(stage, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ExtractWithSystemTool([]string{"-xf", archive, "-C", stage}, nil); err != nil {
+	if _, err := ExtractWithSystemTool([]string{"-xf", archive, "-C", stage}, stage, nil); err != nil {
 		t.Fatalf("extract: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(stage, "hello.txt"))
@@ -49,7 +49,7 @@ func TestExtractWithSystemTool(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("not an archive at all"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err = ExtractWithSystemTool([]string{"-tf", bad}, nil)
+	out, err = ExtractWithSystemTool([]string{"-tf", bad}, "", nil)
 	if err == nil {
 		t.Fatal("listing a corrupted archive succeeded")
 	}
