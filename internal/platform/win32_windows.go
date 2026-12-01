@@ -921,46 +921,14 @@ func scaleRound(v float64, num, den int) int {
 }
 
 // dipOverlapOrder lists the displays from the one r overlaps the most in
-// DIPs to the nearest, as mygo's byOverlap does: an empty rectangle is a
-// point, an overlap outranks a distance, and ties keep the system's order.
+// DIPs to the nearest, using the same overlapOrder rule as mygo's byOverlap:
+// an empty rectangle is a point, an overlap outranks a distance, and ties
+// keep the system's order.
 func dipOverlapOrder(ms []screenMonitor, r Rect) []int {
-	n := len(ms)
-	if n == 0 {
-		return nil
-	}
-	w0, h0 := max(r.Width, 1), max(r.Height, 1)
-	type rank struct {
-		i              int
-		area, distance float64
-	}
-	ranks := make([]rank, n)
-	for i := range ms {
-		ox, oy, w, h := dipBoundsIn(ms, i)
-		ow := math.Min(r.X+w0, float64(ox+w)) - math.Max(r.X, float64(ox))
-		oh := math.Min(r.Y+h0, float64(oy+h)) - math.Max(r.Y, float64(oy))
-		k := rank{i: i}
-		if ow > 0 && oh > 0 {
-			k.area = ow * oh
-		} else {
-			dx, dy := math.Max(0, -ow), math.Max(0, -oh)
-			k.distance = dx*dx + dy*dy
-		}
-		ranks[i] = k
-	}
-	for i := 1; i < n; i++ {
-		for j := i; j > 0; j-- {
-			a, b := ranks[j-1], ranks[j]
-			if a.area > b.area || a.area == b.area && a.distance <= b.distance {
-				break
-			}
-			ranks[j-1], ranks[j] = b, a
-		}
-	}
-	order := make([]int, n)
-	for i, k := range ranks {
-		order[i] = k.i
-	}
-	return order
+	return overlapOrder(r, len(ms), func(i int) Rect {
+		x, y, w, h := dipBoundsIn(ms, i)
+		return Rect{X: float64(x), Y: float64(y), Width: float64(w), Height: float64(h)}
+	})
 }
 
 // pixelPointToDIP converts a pixel of the screen, such as the cursor's, to
@@ -1024,44 +992,25 @@ func abs32(v int32) int32 {
 
 // monitorForPixels picks the display a physical rectangle belongs to: the
 // one it overlaps most, as MonitorFromRect and mygo's pixelDisplay do, else
-// the nearest to its centre. The rectangle is that of the window itself,
-// never its top-left corner alone: a window that starts on one display and
-// lies mostly on the next is scaled by the next one, as Windows scales it.
+// the nearest by the gap between the edges (overlapOrder, the same rule as
+// mygo's byOverlap). The rectangle is that of the window itself, never its
+// top-left corner alone: a window that starts on one display and lies
+// mostly on the next is scaled by the next one, as Windows scales it.
 func monitorForPixels(ms []screenMonitor, r winRect) int {
 	if len(ms) == 0 {
 		return -1
 	}
-	best, bestArea := -1, int64(0)
-	for i, m := range ms {
-		if a := overlapArea(m.bounds, r); a > bestArea {
-			best, bestArea = i, a
-		}
+	order := overlapOrder(Rect{
+		X: float64(r.Left), Y: float64(r.Top),
+		Width: float64(r.width()), Height: float64(r.height()),
+	}, len(ms), func(i int) Rect {
+		b := ms[i].bounds
+		return Rect{X: float64(b.Left), Y: float64(b.Top), Width: float64(b.width()), Height: float64(b.height())}
+	})
+	if len(order) == 0 {
+		return -1
 	}
-	if best >= 0 {
-		return best
-	}
-	// Off every display (a window dragged past the edge of the desktop):
-	// the nearest one decides the scale.
-	best, bestD := 0, int64(1)<<62
-	cx := (int64(r.Left) + int64(r.Right)) / 2
-	cy := (int64(r.Top) + int64(r.Bottom)) / 2
-	for i, m := range ms {
-		dx, dy := int64(0), int64(0)
-		if cx < int64(m.bounds.Left) {
-			dx = int64(m.bounds.Left) - cx
-		} else if cx > int64(m.bounds.Right) {
-			dx = cx - int64(m.bounds.Right)
-		}
-		if cy < int64(m.bounds.Top) {
-			dy = int64(m.bounds.Top) - cy
-		} else if cy > int64(m.bounds.Bottom) {
-			dy = cy - int64(m.bounds.Bottom)
-		}
-		if d := dx*dx + dy*dy; d < bestD {
-			best, bestD = i, d
-		}
-	}
-	return best
+	return order[0]
 }
 
 // overlapArea is the area two rectangles share, 0 when they do not meet.
