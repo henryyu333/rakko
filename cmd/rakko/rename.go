@@ -325,7 +325,8 @@ func (r *renameUI) undo() {
 	if _, err := r.host.store.UpdatePaths(d.paths); err != nil {
 		// The names are back but the tray could not record it: rename
 		// forward again so tray and disk agree, and keep 撤销 available.
-		r.setErr(saveErr(l, err, renameRestore(l, d.ops)))
+		// fail puts it in the panel's error pill when the window is gone.
+		r.fail(saveErr(l, err, renameRestore(l, d.ops)))
 		return
 	}
 	for id := range d.paths {
