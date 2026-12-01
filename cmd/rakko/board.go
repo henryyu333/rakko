@@ -588,11 +588,13 @@ func (b *boardUI) ensureSaver() {
 		return
 	}
 	b.saveCh = make(chan boardSaveJob, 1)
-	go b.saveLoop()
+	// The channel is passed in: shutdown closes and clears the field, and a
+	// goroutine that read it afterwards would race with that write.
+	go b.saveLoop(b.saveCh)
 }
 
-func (b *boardUI) saveLoop() {
-	for job := range b.saveCh {
+func (b *boardUI) saveLoop(ch chan boardSaveJob) {
+	for job := range ch {
 		var err error
 		if job.d != nil {
 			err = b.store.WriteFor(job.id, job.d)
