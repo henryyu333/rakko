@@ -38,6 +38,7 @@ func shotSeams(t *testing.T) {
 	settle := shotPanelSettle
 	after := shotAfter
 	openPin := shotOpenPin
+	decode := shotDecodePNG
 	t.Cleanup(func() {
 		shotDisplays, shotCursorPoint, shotCaptureDisplay, shotNormalWindow = displays, cursor, capture, windows
 		shotDispatch, shotWork, shotClock = dispatch, work, clock
@@ -48,6 +49,7 @@ func shotSeams(t *testing.T) {
 		shotCleanTemp = clean
 		shotPanelSettle = settle
 		shotAfter, shotOpenPin = after, openPin
+		shotDecodePNG = decode
 	})
 	shotDispatch = func(fn func()) { fn() }
 	shotWork = func(fn func()) { fn() }
@@ -1724,5 +1726,48 @@ func TestShotCtrlYRedoes(t *testing.T) {
 	}
 	if len(s.hist.annots) != 2 || s.hist.annots[1].text != "two" {
 		t.Fatalf("Ctrl+Y redid to %+v, want two marks", s.hist.annots)
+	}
+}
+
+// TestShotFreezeDoesNotCaptureAfterCancel: the wait for the panel to fold
+// gives the user time to cancel; a cancelled session must not capture or
+// decode any display behind the overlay.
+func TestShotFreezeDoesNotCaptureAfterCancel(t *testing.T) {
+	shotSeams(t)
+	captures, decodes := 0, 0
+	shotCaptureDisplay = func(int, string) error { captures++; return nil }
+	shotDecodePNG = func(string) (*image.RGBA, error) {
+		decodes++
+		return image.NewRGBA(image.Rect(0, 0, 4, 4)), nil
+	}
+	s := shotTestSession(t, mygo.Rectangle{Width: 40, Height: 30}, 40, 30)
+	s.cancel = make(chan struct{})
+	s.close(false)
+	s.freeze([]shotTarget{{ID: 1, Bounds: mygo.Rectangle{Width: 40, Height: 30}}})
+	if captures != 0 || decodes != 0 {
+		t.Fatalf("a cancelled session captured %d and decoded %d display(s)", captures, decodes)
+	}
+}
+
+// TestShotFreezeStopsBeforeDecodingWhenCancelled: a cancel that lands
+// while the capture is running skips the decode.
+func TestShotFreezeStopsBeforeDecodingWhenCancelled(t *testing.T) {
+	shotSeams(t)
+	captures, decodes := 0, 0
+	s := shotTestSession(t, mygo.Rectangle{Width: 40, Height: 30}, 40, 30)
+	s.cancel = make(chan struct{})
+	shotDispatch = func(fn func()) { s.closed = true; fn() }
+	shotCaptureDisplay = func(int, string) error {
+		captures++
+		close(s.cancel)
+		return nil
+	}
+	shotDecodePNG = func(string) (*image.RGBA, error) {
+		decodes++
+		return image.NewRGBA(image.Rect(0, 0, 4, 4)), nil
+	}
+	s.freeze([]shotTarget{{ID: 1, Bounds: mygo.Rectangle{Width: 40, Height: 30}}})
+	if captures != 1 || decodes != 0 {
+		t.Fatalf("capture=%d decode=%d, want one capture and no decode", captures, decodes)
 	}
 }

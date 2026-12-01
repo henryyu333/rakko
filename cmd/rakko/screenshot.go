@@ -53,6 +53,7 @@ var (
 	shotReadSaveDir    = platform.ScreenshotFolder
 	shotWriteFile      = os.WriteFile
 	shotAfter          = time.AfterFunc
+	shotDecodePNG      = decodeShotPNG
 	shotOpenWindow     func(s *shotSession, di int)
 	shotCleanTemp      = cleanShotTempDir
 	shotPanelSettle    = durClose + 80*time.Millisecond
@@ -174,6 +175,10 @@ type shotSession struct {
 	captureMS    int64
 	installed    bool
 	closed       bool
+	// cancel is closed when the session ends: the off-main freeze workers
+	// check it instead of reading closed or the window from their own
+	// goroutines.
+	cancel chan struct{}
 }
 
 func (a *shelf) startScreenshot() {
@@ -218,7 +223,7 @@ func (a *shelf) startScreenshotOnMain() {
 	s := &shotSession{
 		a: a, owner: -1, cursorDpy: -1,
 		color: shotAnnotationColors[0], width: shotAnnotationWidths[1],
-		nextNum: 1,
+		nextNum: 1, cancel: make(chan struct{}),
 	}
 	s.prevPID = shotFrontPID()
 	if s.prevPID == platform.OwnPID() && a.prevAppPID > 0 {
@@ -270,11 +275,22 @@ func (s *shotSession) freeze(targets []shotTarget) {
 		wg.Add(1)
 		go func(i int, t shotTarget) {
 			defer wg.Done()
+			if s.stopped() {
+				results[i] = shotCapture{index: i, target: t}
+				return
+			}
 			path := filepath.Join(shotTempDir(), fmt.Sprintf("freeze-%d-%d.png", os.Getpid(), i))
 			err := shotCaptureDisplay(i+1, path)
+			if s.stopped() {
+				// Cancelled between the capture and the decode: drop the
+				// file instead of decoding pixels nothing will show.
+				os.Remove(path)
+				results[i] = shotCapture{index: i, target: t}
+				return
+			}
 			var img *image.RGBA
 			if err == nil {
-				img, err = decodeShotPNG(path)
+				img, err = shotDecodePNG(path)
 			}
 			os.Remove(path)
 			results[i] = shotCapture{index: i, target: t, img: img, err: err}
@@ -531,6 +547,28 @@ func (s *shotSession) invalidate() {
 
 // close tears the overlays down and clears the session. restore hands the
 // keyboard back to the app the user came from.
+// stopWorkers ends the off-main freeze workers: a later check sees the
+// closed channel even after the session's own fields are gone.
+func (s *shotSession) stopWorkers() {
+	if s.cancel != nil {
+		close(s.cancel)
+		s.cancel = nil
+	}
+}
+
+// stopped reports whether the session ended while this worker ran.
+func (s *shotSession) stopped() bool {
+	if s.cancel == nil {
+		return s.closed
+	}
+	select {
+	case <-s.cancel:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *shotSession) close(restore bool) {
 	if s.closed {
 		return
@@ -539,6 +577,7 @@ func (s *shotSession) close(restore bool) {
 	// capture band, even when it closes from under an editing box.
 	s.restoreTextLevel()
 	s.closed = true
+	s.stopWorkers()
 	for _, d := range s.displays {
 		if d.win != nil {
 			d.win.Destroy()
