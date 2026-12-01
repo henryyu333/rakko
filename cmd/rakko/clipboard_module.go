@@ -268,8 +268,12 @@ func (m *clipboardModule) startBackground() {
 			case <-quit:
 				return
 			case now := <-t.C:
-				count := m.backgroundCount()
+				// The read is inside the lock: skipCurrent sets the same
+				// fields after Rakko writes the pasteboard, and an older
+				// read taken outside could land afterwards and roll the
+				// count back, recording Rakko's own copy on the next tick.
 				m.bgMu.Lock()
+				count := m.backgroundCount()
 				changed := count != m.bgCount
 				if changed {
 					m.bgCount, m.bgAt, m.bgPending = count, now, true
@@ -444,12 +448,16 @@ func (m *clipboardModule) skipCurrent() {
 	if m == nil || m.halted {
 		return
 	}
-	count := m.board.changeCount()
-	m.count = count
 	m.pending = nil
 	if m.background {
+		// Read and publish the baseline under the same lock the poller
+		// holds across its read, so a stale observation can never be
+		// written after this skip.
 		m.bgMu.Lock()
-		m.bgCount, m.bgPending = count, false
+		m.count = m.board.changeCount()
+		m.bgCount, m.bgPending = m.count, false
 		m.bgMu.Unlock()
+		return
 	}
+	m.count = m.board.changeCount()
 }

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -779,5 +780,89 @@ func TestClipboardSkipCurrentClearsPending(t *testing.T) {
 	m.tick(now.Add(30 * time.Millisecond))
 	if len(a.store.Items) != 0 {
 		t.Fatalf("a skipped change was recorded: %+v", a.store.Items)
+	}
+}
+
+// staleBackgroundBoard is a clipboard whose worker-side changeCount read
+// can be held: the poller captures a value, then the main thread writes and
+// skips, then the poller delivers its stale observation.
+type staleBackgroundBoard struct {
+	serial    atomic.Int64
+	firstRead atomic.Bool
+	entered   chan struct{}
+	release   chan struct{}
+	formats   []string
+	value     string
+}
+
+// changeCount blocks the poller's first read only: skipCurrent's later read
+// must not join that wait, or the two would wake together and hide the
+// order the test is about.
+func (b *staleBackgroundBoard) changeCount() int64 {
+	n := b.serial.Load()
+	if b.firstRead.CompareAndSwap(false, true) {
+		select {
+		case b.entered <- struct{}{}:
+		default:
+		}
+		<-b.release
+	}
+	return n
+}
+func (b *staleBackgroundBoard) sourceApp() string { return "com.example.Source" }
+func (b *staleBackgroundBoard) types() []string   { return b.formats }
+func (b *staleBackgroundBoard) text() string      { return b.value }
+func (b *staleBackgroundBoard) image() []byte     { return nil }
+
+// TestClipboardSkipCurrentBeatsThePollersStaleRead: the poller reads the
+// change counter before taking bgMu, so its older value can arrive after
+// Rakko wrote the pasteboard and skipCurrent marked it handled. The next
+// tick must not roll the count back and record Rakko's own copy.
+func TestClipboardSkipCurrentBeatsThePollersStaleRead(t *testing.T) {
+	a, m, _ := clipModuleShelf(t)
+	board := &staleBackgroundBoard{entered: make(chan struct{}, 1), release: make(chan struct{}),
+		formats: []string{"public.utf8-plain-text"}, value: "written by Rakko"}
+	board.serial.Store(1)
+	m.board = board
+	m.count, m.bgCount = 1, 1
+	m.startBackground()
+	t.Cleanup(m.stopBackground)
+	select {
+	case <-board.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the background poller never read the clipboard")
+	}
+	// Stop the ticker after this read: a later poll would read the new
+	// count and hide the stale observation this test is about.
+	close(m.bgStop)
+	m.bgStop = nil
+
+	// Rakko writes the pasteboard itself and marks the result handled.
+	board.serial.Store(2)
+	done := make(chan struct{})
+	go func() {
+		m.skipCurrent()
+		close(done)
+	}()
+	// Let skipCurrent try to take bgMu; with the fix the poller holds it
+	// across the read, so skipCurrent waits and lands last.
+	time.Sleep(50 * time.Millisecond)
+	close(board.release)
+	<-done
+	// The older poller may still be between its read and its lock without
+	// the fix; wait for its stale write to show up before ticking.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		m.bgMu.Lock()
+		stale := m.bgPending && m.bgCount == 1
+		m.bgMu.Unlock()
+		if stale {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	m.tick(time.Now().Add(30 * time.Millisecond))
+	if len(a.store.Items) != 0 {
+		t.Fatalf("Rakko's own write was recorded: %+v", a.store.Items)
 	}
 }
