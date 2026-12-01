@@ -555,6 +555,7 @@ func motionScenarios(a *shelf, m *motionMeter) []motionScenario {
 // refreshes and content opacity that moves frame by frame.
 func TestMotionMetricSmoke(t *testing.T) {
 	a := redesignShelf(t)
+	t.Cleanup(func() { clearHomeQuery(a) })
 	dir := os.Getenv("MOTION_METRIC_DIR")
 	if dir == "" {
 		dir = "/tmp/Rakko-anim-fix/metrics"

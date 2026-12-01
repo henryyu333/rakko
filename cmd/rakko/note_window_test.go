@@ -29,7 +29,7 @@ func TestNoteWindowKeepsOnTop(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to open a real note window")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	onMainCheck(t, func() string {
 		a.note = nil
 		n := a.noteSession()

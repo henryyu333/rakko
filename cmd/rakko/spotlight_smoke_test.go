@@ -113,6 +113,7 @@ func TestSmokeHomeSpotlight(t *testing.T) {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native window smoke test")
 	}
 	a := redesignShelf(t)
+	t.Cleanup(func() { clearHomeQuery(a) })
 	// Production warms the index at launch; the harness has no launch path
 	// of its own, so it does the same and lets the query finish before the
 	// bar opens.

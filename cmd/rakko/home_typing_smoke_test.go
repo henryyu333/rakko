@@ -246,6 +246,7 @@ func TestSmokeHomeTypingMotion(t *testing.T) {
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	a := redesignShelf(t)
+	t.Cleanup(func() { clearHomeQuery(a) })
 	// Production warms the index at launch; the harness does the same.
 	platform.WarmSearch()
 	time.Sleep(1200 * time.Millisecond)

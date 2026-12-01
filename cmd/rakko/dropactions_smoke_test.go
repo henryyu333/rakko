@@ -33,37 +33,16 @@ func dropShotDir(t *testing.T) string { return smokeShotDir(t, "drop-zone") }
 // wires it, minus the observers a screenshot pass does not need.
 func dropSmokeShelf(t *testing.T) *shelf {
 	t.Helper()
-	a := smokeShelf
-	if a == nil {
-		t.Fatal("smoke shelf missing")
-	}
+	a := resetSmokeShelf(t)
+	// The drop-zone snapshot holds the file set of the last drag that drew
+	// cells (shotDropZone feeds it through RAKKO_DEBUG_DROP_FILES), and
+	// runDropAction prefers it over the data actually dropped — a leftover
+	// set would convert the previous test's deleted tempdir instead of this
+	// test's files. a.drop is cleared by the reset.
 	if a.conv == nil {
 		a.conv = &converter{host: a}
 		a.modules = append(a.modules, a.conv)
 	}
-	if a.win == nil {
-		onMain(func() { a.newNotchWindow() })
-	}
-	if a.win == nil {
-		t.Fatal("no notch window")
-	}
-	onMain(func() {
-		// Each smoke test gets an empty slate: the drop-zone snapshot
-		// holds the file set of the last drag that drew cells (shotDropZone
-		// feeds it through RAKKO_DEBUG_DROP_FILES), and runDropAction
-		// prefers it over the data actually dropped — a leftover set would
-		// convert the previous test's deleted tempdir instead of this
-		// test's files. Converted outputs likewise stay in the shared tray
-		// and would confuse findConverted.
-		a.drop = dropZoneState{}
-		for _, it := range a.store.Items {
-			if it.Pinned {
-				_ = a.store.SetPinned(it.ID, false)
-			}
-		}
-		_ = a.store.Clear()
-		a.selection.clear()
-	})
 	return a
 }
 

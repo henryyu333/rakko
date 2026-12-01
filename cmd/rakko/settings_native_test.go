@@ -30,7 +30,7 @@ func TestSettingsWindowAnswersClicksAndScroll(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native window smoke test")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	// A writable data dir with the real defaults, so the window shows what a
 	// user sees (the zero value would render every switch off).
 	a.dataDir = t.TempDir()
@@ -195,7 +195,7 @@ func TestSettingsWindowBlurEndsRecording(t *testing.T) {
 	}
 	stubSettingsSeams(t, false, nil, nil)
 	f := installFakeKeys(t)
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	a.dataDir = t.TempDir()
 	a.settings, _ = settings.Load(a.dataDir)
 	a.appNames = map[string]string{}

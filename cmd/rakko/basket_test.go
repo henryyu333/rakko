@@ -56,6 +56,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	smokeDataDir = dir
 	s, err := store.Open(dir)
 	if err != nil {
 		panic(err)
@@ -81,6 +82,10 @@ func TestMain(m *testing.M) {
 
 var smokeShelf *shelf
 
+// smokeDataDir is the harness's temporary data directory; a test that saves
+// settings or layout must not leave the fixture pointing at another one.
+var smokeDataDir string
+
 // onMain runs fn on the app's main thread and waits for it. Only reachable
 // in the smoke harness where the app loop is up.
 func onMain(fn func()) {
@@ -99,7 +104,7 @@ func TestBasketWindowShownAndPlaced(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native window smoke test")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	cursor := mygo.Screen.CursorScreenPoint()
 	onMain(func() {
 		// Place near the cursor the way a shake at that point would.

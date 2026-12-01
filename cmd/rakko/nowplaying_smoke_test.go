@@ -27,7 +27,7 @@ func TestNowPlayingPeekSmokeScreenshot(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native now-playing smoke test")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	if a.win == nil {
 		onMain(func() { a.newNotchWindow() })
 	}

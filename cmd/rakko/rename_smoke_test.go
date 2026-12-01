@@ -170,7 +170,7 @@ func TestRenameSmoke(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native rename smoke test")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	// Esc/Space must not bind real global keys from the test process.
 	origReg, origUnreg := registerKey, unregisterKey
 	registerKey = func(string, func()) error { return nil }

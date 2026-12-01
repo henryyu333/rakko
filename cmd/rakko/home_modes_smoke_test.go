@@ -93,6 +93,7 @@ func TestSmokeHomeModes(t *testing.T) {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native window smoke test")
 	}
 	a := redesignShelf(t)
+	t.Cleanup(func() { clearHomeQuery(a) })
 	platform.WarmSearch()
 	time.Sleep(1200 * time.Millisecond)
 	var def platform.SearchScope

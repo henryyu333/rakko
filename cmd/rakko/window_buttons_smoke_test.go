@@ -98,7 +98,7 @@ func TestWindowButtonsMacSmokeAndScreenshots(t *testing.T) {
 		seg2WarpCursor(float64(origCursor.X), float64(origCursor.Y))
 	})
 
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	work := mygo.Screen.DisplayNearestPoint(origCursor).WorkArea
 
 	// 1. Sticky note: traffic lights, green button hover menu (Move & Resize / Fill & Arrange), red close saves draft.

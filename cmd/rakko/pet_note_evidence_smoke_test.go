@@ -120,7 +120,7 @@ func TestSmokePetDesktop(t *testing.T) {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to capture the desktop otter")
 	}
 	smokeArt(t)
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	onMain(func() {
 		if a.win != nil {
 			a.hide(hideExplicit)
@@ -299,7 +299,7 @@ func TestSmokePetSettings(t *testing.T) {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to capture the desktop otter's settings")
 	}
 	smokeArt(t)
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	var oldDir string
 	onMain(func() {
 		oldDir = a.dataDir

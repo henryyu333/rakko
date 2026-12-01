@@ -645,7 +645,7 @@ func TestSettingsWindowSmoke(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native settings window smoke test")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	// Give the smoke instance a writable data dir and real settings.
 	dir := t.TempDir()
 	a.dataDir = dir
@@ -915,7 +915,7 @@ func TestSettingsResizeAndRememberSmoke(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native settings resize smoke test")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	a.dataDir = t.TempDir()
 	flushToolsLayoutOnCleanup(t, a)
 	a.settings, _ = settings.Load(a.dataDir)

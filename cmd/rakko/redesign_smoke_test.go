@@ -133,32 +133,8 @@ func peekShelf(a *shelf) {
 // emptied (pinned items included), now-playing off, tabs at tray.
 func redesignShelf(t *testing.T) *shelf {
 	t.Helper()
-	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
-		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the redesign smoke tests")
-	}
-	a := smokeShelf
-	if a.win == nil {
-		onMain(func() { a.newNotchWindow() })
-	}
-	if a.win == nil {
-		t.Fatal("no notch window")
-	}
-	// Esc/Space registration would bind global keys from the test process.
-	origReg, origUnreg := registerKey, unregisterKey
-	registerKey = func(string, func()) error { return nil }
-	unregisterKey = func(string) {}
-	t.Cleanup(func() { registerKey, unregisterKey = origReg, origUnreg })
+	a := resetSmokeShelf(t)
 	onMain(func() {
-		// Clear() keeps pinned items; unpin everything first so each shot
-		// starts from an empty shelf.
-		for _, it := range a.store.Items {
-			if it.Pinned {
-				_ = a.store.SetPinned(it.ID, false)
-			}
-		}
-		_ = a.store.Clear()
-		a.dropStaleThumbnails()
-		a.modules, a.np = nil, nil
 		a.search, a.focusMode = "", false
 		a.setTab(pageTray)
 		// Each shot starts from the closed panel; a previous test may have

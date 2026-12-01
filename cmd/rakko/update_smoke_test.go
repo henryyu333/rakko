@@ -46,7 +46,7 @@ func TestUpdateWindowShots(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run the native window smoke test")
 	}
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	if a == nil {
 		t.Fatal("smoke shelf missing")
 	}

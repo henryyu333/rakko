@@ -37,7 +37,7 @@ func pinSmokeEnv(t *testing.T) *shelf {
 	area.Y += 2
 	area.Height -= 2
 	newSmokePointerBackdrop(t, area)
-	a := smokeShelf
+	a := resetSmokeShelf(t)
 	// The smoke harness never calls ready(), so these tests drive the
 	// production monitorDrag entry point on its own 30 ms ticker,
 	// including placement, the return invitation, and pinTick.
