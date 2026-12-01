@@ -1743,7 +1743,7 @@ func TestShotFreezeDoesNotCaptureAfterCancel(t *testing.T) {
 	s := shotTestSession(t, mygo.Rectangle{Width: 40, Height: 30}, 40, 30)
 	s.cancel = make(chan struct{})
 	s.close(false)
-	s.freeze([]shotTarget{{ID: 1, Bounds: mygo.Rectangle{Width: 40, Height: 30}}})
+	s.freeze([]shotTarget{{ID: 1, Bounds: mygo.Rectangle{Width: 40, Height: 30}}}, s.cancel)
 	if captures != 0 || decodes != 0 {
 		t.Fatalf("a cancelled session captured %d and decoded %d display(s)", captures, decodes)
 	}
@@ -1766,8 +1766,37 @@ func TestShotFreezeStopsBeforeDecodingWhenCancelled(t *testing.T) {
 		decodes++
 		return image.NewRGBA(image.Rect(0, 0, 4, 4)), nil
 	}
-	s.freeze([]shotTarget{{ID: 1, Bounds: mygo.Rectangle{Width: 40, Height: 30}}})
+	s.freeze([]shotTarget{{ID: 1, Bounds: mygo.Rectangle{Width: 40, Height: 30}}}, s.cancel)
 	if captures != 1 || decodes != 0 {
 		t.Fatalf("capture=%d decode=%d, want one capture and no decode", captures, decodes)
 	}
+}
+
+// TestShotFreezeCancelIsRaceFree closes the session while its workers are
+// starting: the workers must hold their own copy of the cancel channel and
+// never read the session's mutable fields. Run under -race.
+func TestShotFreezeCancelIsRaceFree(t *testing.T) {
+	shotSeams(t)
+	s := shotTestSession(t, mygo.Rectangle{Width: 40, Height: 30}, 40, 30)
+	s.cancel = make(chan struct{})
+	captureStarted := make(chan struct{}, 4)
+	release := make(chan struct{})
+	shotCaptureDisplay = func(int, string) error {
+		captureStarted <- struct{}{}
+		<-release
+		return nil
+	}
+	targets := make([]shotTarget, 8)
+	for i := range targets {
+		targets[i] = shotTarget{ID: int64(i + 1), Bounds: mygo.Rectangle{Width: 40, Height: 30}}
+	}
+	done := make(chan struct{})
+	go func() {
+		s.freeze(targets, s.cancel)
+		close(done)
+	}()
+	<-captureStarted
+	s.close(false)
+	close(release)
+	<-done
 }

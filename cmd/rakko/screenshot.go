@@ -233,6 +233,7 @@ func (a *shelf) startScreenshotOnMain() {
 		s.prevPID = a.prevAppPID
 	}
 	s.cursor = shotCursorPoint()
+	cancel := s.cancel
 	a.shot = s
 	keepPanel := a.panelFullyOpenForCapture()
 	wasVisible := a.visible || a.peeking || !a.closeAt.IsZero()
@@ -252,7 +253,7 @@ func (a *shelf) startScreenshotOnMain() {
 			// session before it captures anything.
 			time.Sleep(shotPanelSettle)
 		}
-		s.freeze(targets)
+		s.freeze(targets, cancel)
 	})
 }
 
@@ -267,7 +268,18 @@ func (a *shelf) panelFullyOpenForCapture() bool {
 // freeze captures every display in parallel off the UI thread, decodes the
 // PNGs and hands the pictures back to the main thread. The files are
 // removed at once; the session keeps only pixels.
-func (s *shotSession) freeze(targets []shotTarget) {
+func (s *shotSession) freeze(targets []shotTarget, cancel <-chan struct{}) {
+	stopped := func() bool {
+		if cancel == nil {
+			return false
+		}
+		select {
+		case <-cancel:
+			return true
+		default:
+			return false
+		}
+	}
 	start := time.Now()
 	results := make([]shotCapture, len(targets))
 	var wg sync.WaitGroup
@@ -275,13 +287,13 @@ func (s *shotSession) freeze(targets []shotTarget) {
 		wg.Add(1)
 		go func(i int, t shotTarget) {
 			defer wg.Done()
-			if s.stopped() {
+			if stopped() {
 				results[i] = shotCapture{index: i, target: t}
 				return
 			}
 			path := filepath.Join(shotTempDir(), fmt.Sprintf("freeze-%d-%d.png", os.Getpid(), i))
 			err := shotCaptureDisplay(i+1, path)
-			if s.stopped() {
+			if stopped() {
 				// Cancelled between the capture and the decode: drop the
 				// file instead of decoding pixels nothing will show.
 				os.Remove(path)
@@ -550,22 +562,10 @@ func (s *shotSession) invalidate() {
 // stopWorkers ends the off-main freeze workers: a later check sees the
 // closed channel even after the session's own fields are gone.
 func (s *shotSession) stopWorkers() {
+	// Close only: workers hold their own copy of the channel, and clearing
+	// the field here would race with a freeze that is still starting.
 	if s.cancel != nil {
 		close(s.cancel)
-		s.cancel = nil
-	}
-}
-
-// stopped reports whether the session ended while this worker ran.
-func (s *shotSession) stopped() bool {
-	if s.cancel == nil {
-		return s.closed
-	}
-	select {
-	case <-s.cancel:
-		return true
-	default:
-		return false
 	}
 }
 
