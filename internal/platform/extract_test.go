@@ -18,7 +18,10 @@ func TestExtractToolHelper(t *testing.T) {
 	}
 	switch mode {
 	case "silent":
-		select {}
+		// A plain select{} makes the Go runtime declare a deadlock and
+		// exit; a long sleep keeps the tool alive until the watchdog
+		// kills it.
+		time.Sleep(24 * time.Hour)
 	case "tick":
 		for end := time.Now().Add(600 * time.Millisecond); time.Now().Before(end); {
 			fmt.Println("progress")
