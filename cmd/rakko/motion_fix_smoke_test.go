@@ -490,8 +490,8 @@ func TestSmokeSettledPanelBottomMarginPassesThrough(t *testing.T) {
 					hit = platform.WindowAtPoint(float64(p.X), float64(p.Y), screenH)
 				})
 				if hit != want {
-					t.Errorf("%s at (%d,%d): target=%d want %d (Rakko=%d below=%d side=%d frame=%+v)",
-						name, p.X, p.Y, hit, want, shelfNum, belowNum, sideNum, frame)
+					t.Errorf("%s at (%d,%d): target=%d (%s) want %d (Rakko=%d below=%d side=%d frame=%+v)",
+						name, p.X, p.Y, hit, describeWindowNumber(t, hit), want, shelfNum, belowNum, sideNum, frame)
 				}
 			}
 			// Acceptance is pointer-gated per frame (overlayAcceptsMouse):

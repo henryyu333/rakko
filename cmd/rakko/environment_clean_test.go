@@ -28,12 +28,13 @@ import (
 
 // onscreenWindow is one window as CGWindowList reports it.
 type onscreenWindow struct {
-	PID   int
-	Layer int
-	Owner string
-	Name  string
-	X, Y  int
-	W, H  int
+	Number int
+	PID    int
+	Layer  int
+	Owner  string
+	Name   string
+	X, Y   int
+	W, H   int
 }
 
 // screenCheckBlockedOwners own the system's alert and prompt windows. They
@@ -89,6 +90,18 @@ func blockingWindows(windows []onscreenWindow, self int) []onscreenWindow {
 func describeOnscreenWindow(w onscreenWindow) string {
 	return fmt.Sprintf("pid %d layer %d %q %dx%d at %d,%d %q",
 		w.PID, w.Layer, w.Owner, w.W, w.H, w.X, w.Y, w.Name)
+}
+
+// describeWindowNumber names the onscreen window a routed press landed on,
+// so a refused synthetic event says which app or leaked test window took it.
+func describeWindowNumber(t *testing.T, num int) string {
+	t.Helper()
+	for _, w := range onscreenWindows(t) {
+		if w.Number == num {
+			return describeOnscreenWindow(w)
+		}
+	}
+	return "not on screen"
 }
 
 // TestBlockingWindows pins the preflight's rules: a prompt at layer 0 is
@@ -175,14 +188,15 @@ func onscreenWindows(t *testing.T) []onscreenWindow {
 		d := objcSend(list, "objectAtIndex:", i)
 		b := get(d, "kCGWindowBounds")
 		out = append(out, onscreenWindow{
-			PID:   integer(d, "kCGWindowOwnerPID"),
-			Layer: integer(d, "kCGWindowLayer"),
-			Owner: objcGoStr(get(d, "kCGWindowOwnerName")),
-			Name:  objcGoStr(get(d, "kCGWindowName")),
-			X:     integer(b, "X"),
-			Y:     integer(b, "Y"),
-			W:     integer(b, "Width"),
-			H:     integer(b, "Height"),
+			Number: integer(d, "kCGWindowNumber"),
+			PID:    integer(d, "kCGWindowOwnerPID"),
+			Layer:  integer(d, "kCGWindowLayer"),
+			Owner:  objcGoStr(get(d, "kCGWindowOwnerName")),
+			Name:   objcGoStr(get(d, "kCGWindowName")),
+			X:      integer(b, "X"),
+			Y:      integer(b, "Y"),
+			W:      integer(b, "Width"),
+			H:      integer(b, "Height"),
 		})
 	}
 	return out

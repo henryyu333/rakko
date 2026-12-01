@@ -137,7 +137,8 @@ func requireIslandOwnWindow(t *testing.T, x, y float64) int {
 			return hit
 		}
 	}
-	t.Fatalf("refusing mouse event at %+v: WindowServer routes it to window %d, which is not an onscreen window of this test", p, hit)
+	t.Fatalf("refusing mouse event at %+v: WindowServer routes it to window %d (%s), which is not an onscreen window of this test",
+		p, hit, describeWindowNumber(t, hit))
 	return 0
 }
 
