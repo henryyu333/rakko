@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -62,6 +63,7 @@ func boardTestShelf(t *testing.T) (*shelf, *boardUI) {
 	if b == nil {
 		t.Fatal("boardSession returned nil")
 	}
+	t.Cleanup(func() { _ = b.shutdown() })
 	return a, b
 }
 
@@ -117,6 +119,66 @@ func TestBoardSaveDebounceAndFlush(t *testing.T) {
 	}
 	if reloaded.Paper != doc.PaperLines {
 		t.Fatalf("after onBlur paper=%q, want lines", reloaded.Paper)
+	}
+}
+
+// TestBoardShutdownLandsTheLastEdit stops the writer the way quit does:
+// the pending change reaches disk, the channel is closed, and a second
+// shutdown is harmless.
+func TestBoardShutdownLandsTheLastEdit(t *testing.T) {
+	_, b := boardTestShelf(t)
+	b.ed.SetPaper(doc.PaperGrid)
+	if !b.dirtyFlag {
+		t.Fatal("the edit did not mark the board dirty")
+	}
+	if err := b.shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if b.saveCh != nil || !b.saverClosed {
+		t.Fatalf("shutdown left the writer running: ch=%v closed=%v", b.saveCh != nil, b.saverClosed)
+	}
+	if b.dirtyFlag {
+		t.Fatal("the last edit was not landed")
+	}
+	reloaded, err := b.store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Paper != doc.PaperGrid {
+		t.Fatalf("last edit lost: paper=%q, want %q", reloaded.Paper, doc.PaperGrid)
+	}
+	if err := b.shutdown(); err != nil {
+		t.Fatalf("a second shutdown failed: %v", err)
+	}
+}
+
+// TestBoardShutdownStopsTheSaverGoroutines opens and closes boards the way
+// a launch does; every shutdown must end its saver goroutine.
+func TestBoardShutdownStopsTheSaverGoroutines(t *testing.T) {
+	before := runtime.NumGoroutine()
+	for range 10 {
+		a := &shelf{
+			dataDir:      t.TempDir(),
+			settings:     settings.Default(),
+			thumbnails:   map[string]*ui.Bitmap{},
+			thumbPending: map[string]bool{},
+			appNames:     map[string]string{},
+		}
+		b := a.boardSession()
+		if b == nil {
+			t.Fatal("boardSession returned nil")
+		}
+		b.ed.SetPaper(doc.PaperGrid)
+		if err := b.shutdown(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for runtime.NumGoroutine() > before+1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := runtime.NumGoroutine(); got > before+1 {
+		t.Fatalf("ten closed boards left %d extra goroutine(s)", got-before)
 	}
 }
 

@@ -42,6 +42,7 @@ func boardTestShelfLang(t *testing.T, lang string) (*shelf, *boardUI) {
 	if b == nil {
 		t.Fatal("boardSession returned nil")
 	}
+	t.Cleanup(func() { _ = b.shutdown() })
 	return a, b
 }
 

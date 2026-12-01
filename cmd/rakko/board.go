@@ -74,9 +74,9 @@ var (
 
 	// Seams around app/OS-level calls so headless tests can drive boardUI
 	// without a window server or touching the real OS Trash/dialogs/clipboard.
-	boardActivate        = platform.ActivateSelf
-	boardReveal          = platform.RevealInFileManager
-	boardTrash           = platform.TrashFile
+	boardActivate           = platform.ActivateSelf
+	boardReveal             = platform.RevealInFileManager
+	boardTrash              = platform.TrashFile
 	boardSupportedImageExts = []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif"}
 	boardOpenImageDialog    = func(w *mygo.Window) ([]string, error) {
 		return mygo.Dialog.Open(mygo.OpenDialogOptions{
@@ -127,6 +127,9 @@ type boardUI struct {
 	saveCh  chan boardSaveJob
 	saveMu  sync.Mutex
 	saveErr error
+	// saverClosed is set once shutdown stopped the writer: a late save keeps
+	// its data dirty instead of sending on a closed channel.
+	saverClosed bool
 
 	clipStamp         string
 	boards            []doc.BoardInfo
@@ -534,6 +537,9 @@ func (b *boardUI) flush() error {
 		return nil
 	}
 	if b.dirtyFlag {
+		if b.saverClosed {
+			return nil
+		}
 		b.ensureSaver()
 		job := boardSaveJob{id: b.store.ID(), d: b.saveSnapshot(), done: make(chan error, 1)}
 		b.saveCh <- job
@@ -546,6 +552,21 @@ func (b *boardUI) flush() error {
 		b.refreshChrome()
 	}
 	return b.waitSaves()
+}
+
+// shutdown lands the pending save and stops the background writer. Quit
+// calls it once, after the last flush; nothing saves afterwards.
+func (b *boardUI) shutdown() error {
+	if b == nil {
+		return nil
+	}
+	err := b.flush()
+	if b.saveCh != nil {
+		close(b.saveCh)
+		b.saveCh = nil
+	}
+	b.saverClosed = true
+	return err
 }
 
 // waitSaves waits for snapshots queued before it and reports any background
@@ -563,7 +584,7 @@ func (b *boardUI) waitSaves() error {
 }
 
 func (b *boardUI) ensureSaver() {
-	if b.saveCh != nil || b.store == nil {
+	if b.saveCh != nil || b.store == nil || b.saverClosed {
 		return
 	}
 	b.saveCh = make(chan boardSaveJob, 1)
@@ -1056,7 +1077,7 @@ func (a *shelf) boardFlush() {
 	if a.board == nil {
 		return
 	}
-	if err := a.board.flush(); err != nil {
+	if err := a.board.shutdown(); err != nil {
 		a.report(err)
 	}
 }
