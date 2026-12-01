@@ -34,11 +34,17 @@ func extractWithTool(bin string, args []string, stage string, canceled func() bo
 		return nil, err
 	}
 	done := make(chan struct{})
+	// Capture the two clocks before the goroutine starts: production never
+	// writes them, but tests restore them after the call and the watchdog
+	// must not read the globals afterwards.
+	timeout, probeEvery := extractStallTimeout, extractStallProbe
 	var stalled atomic.Bool
+	watchDone := make(chan struct{})
 	go func() {
+		defer close(watchDone)
 		cancelTick := time.NewTicker(50 * time.Millisecond)
 		defer cancelTick.Stop()
-		probe := time.NewTicker(extractStallProbe)
+		probe := time.NewTicker(probeEvery)
 		defer probe.Stop()
 		var lastSig string
 		var haveSig bool
@@ -58,7 +64,7 @@ func extractWithTool(bin string, args []string, stage string, canceled func() bo
 						activity.touch()
 					}
 				}
-				if activity.idle() > extractStallTimeout {
+				if activity.idle() > timeout {
 					stalled.Store(true)
 					_ = cmd.Process.Kill()
 				}
@@ -67,6 +73,7 @@ func extractWithTool(bin string, args []string, stage string, canceled func() bo
 	}()
 	err := cmd.Wait()
 	close(done)
+	<-watchDone
 	if err != nil && stalled.Load() {
 		return stdout.Bytes(), errExtractStalled
 	}

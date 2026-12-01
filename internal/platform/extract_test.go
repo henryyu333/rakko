@@ -23,14 +23,14 @@ func TestExtractToolHelper(t *testing.T) {
 		// kills it.
 		time.Sleep(24 * time.Hour)
 	case "tick":
-		for end := time.Now().Add(600 * time.Millisecond); time.Now().Before(end); {
+		for end := time.Now().Add(1800 * time.Millisecond); time.Now().Before(end); {
 			fmt.Println("progress")
 			time.Sleep(20 * time.Millisecond)
 		}
 	case "stage":
 		stage := os.Getenv("RAKKO_EXTRACT_STAGE")
 		pad := make([]byte, 1024)
-		for end := time.Now().Add(600 * time.Millisecond); time.Now().Before(end); {
+		for end := time.Now().Add(1800 * time.Millisecond); time.Now().Before(end); {
 			_ = os.WriteFile(filepath.Join(stage, "part"), pad, 0o600)
 			pad = append(pad, 1)
 			time.Sleep(20 * time.Millisecond)
@@ -69,12 +69,12 @@ func TestExtractWatchdogKillsASilentTool(t *testing.T) {
 // TestExtractWatchdogKeepsATalkingTool: a slow tool that keeps printing is
 // working, not hung, even when it runs past the stall timeout.
 func TestExtractWatchdogKeepsATalkingTool(t *testing.T) {
-	withExtractStall(t, 250*time.Millisecond, 25*time.Millisecond)
+	withExtractStall(t, 1200*time.Millisecond, 50*time.Millisecond)
 	start := time.Now()
 	if _, err := runExtractHelper(t, "tick", ""); err != nil {
 		t.Fatalf("a talking tool was killed: %v", err)
 	}
-	if elapsed := time.Since(start); elapsed < 500*time.Millisecond {
+	if elapsed := time.Since(start); elapsed < 1500*time.Millisecond {
 		t.Fatalf("the helper exited after %v, before the timeout was exercised", elapsed)
 	}
 }
@@ -82,13 +82,13 @@ func TestExtractWatchdogKeepsATalkingTool(t *testing.T) {
 // TestExtractWatchdogKeepsAWritingTool: extraction prints nothing, so a
 // tool that keeps writing its staging folder is making progress too.
 func TestExtractWatchdogKeepsAWritingTool(t *testing.T) {
-	withExtractStall(t, 250*time.Millisecond, 25*time.Millisecond)
+	withExtractStall(t, 1200*time.Millisecond, 50*time.Millisecond)
 	stage := t.TempDir()
 	start := time.Now()
 	if _, err := runExtractHelper(t, "stage", stage); err != nil {
 		t.Fatalf("a writing tool was killed: %v", err)
 	}
-	if elapsed := time.Since(start); elapsed < 500*time.Millisecond {
+	if elapsed := time.Since(start); elapsed < 1500*time.Millisecond {
 		t.Fatalf("the helper exited after %v, before the timeout was exercised", elapsed)
 	}
 	if _, err := os.Stat(filepath.Join(stage, "part")); err != nil {
