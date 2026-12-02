@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.19.4
+
+- 修复：剪贴板历史偶尔会把 Rakko 自己复制的内容也记进去。
+- 修复：撤销批量改名时如果托盘记录保存失败，现在会在面板里提示。
+- 修复：系统监控两翼的磁盘占用，在内存读数还没准备好时会错误地显示「--」。
+
+### English
+
+- Fixed: Clipboard history occasionally recorded items that Rakko itself had copied.
+- Fixed: when undoing a batch rename, a failure to save the tray record is now shown in the panel instead of passing silently.
+- Fixed: the disk reading on the system monitor wings incorrectly showed "--" while the memory reading was still getting ready.
+
 ## 1.19.3
 
 - 修复：对两张图片连续「识别文字并复制」时，第二张会一直排队不执行、菜单一直是灰的。
