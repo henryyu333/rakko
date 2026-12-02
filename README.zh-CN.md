@@ -84,7 +84,7 @@ irm https://github.com/henryyu333/rakko/releases/latest/download/install.ps1 | i
 
 ## 隐私与更新
 
-所有内容保存在本机（macOS `~/Library/Application Support/Rakko/`，Windows `%APPDATA%\Rakko`），无账号、无遥测、无云同步。应用仅在以下场景联网：每日检查本仓库签名更新（可关闭）、打开歌词栏时向 lrclib.net / 网易云查歌词、开启对应 AI 额度卡时用本机凭证或你填写的本地 Key（仅本人可读的 `0600` 文件）查询官方额度接口。
+所有内容保存在本机（macOS `~/Library/Application Support/Rakko/`，Windows `%APPDATA%\Rakko`），无账号、无遥测、无云同步。应用仅在以下场景联网：每日检查签名更新（先连官网更新服务，不可达时回退 GitHub Release；可关闭）、打开歌词栏时向 lrclib.net / 网易云查歌词、开启对应 AI 额度卡时用本机凭证或你填写的本地 Key（仅本人可读的 `0600` 文件）查询官方额度接口。
 
 ## 从源码构建
 

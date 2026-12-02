@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.19.3
+
+- 修复：对两张图片连续「识别文字并复制」时，第二张会一直排队不执行、菜单一直是灰的。
+- 修复：截图钉图刚打开就关闭时可能出错。
+- 修复：截图后「识别文字」时，「正在识别…」提示有时不出现。
+
+### English
+
+- Fixed: running **Copy Recognized Text** on two images in a row left the second one queued forever, with the menu item staying grayed out.
+- Fixed: closing a pinned screenshot right after opening it could run into an error.
+- Fixed: the **Recognizing…** indicator sometimes never appeared when recognizing text after taking a screenshot.
+
 ## 1.19.2
 
 - **剪贴板功能开关**：在「设置 → 剪贴板」新增「启用剪贴板」总开关（老用户升级后默认保持开启）。关闭后立即停止后台剪贴板轮询与应用切换监听、隐藏刘海导航中的剪贴板页签与首页剪贴板搜索结果、释放剪贴板全局快捷键并禁用托盘菜单中的保留条数选项，避免与其他剪贴板工具产生冲突；原有历史记录与排除应用列表完整保留，重新开启即可恢复。

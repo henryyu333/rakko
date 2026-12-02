@@ -84,7 +84,7 @@ The installer is unsigned. If "Windows protected your PC" appears, confirm it ca
 
 ## Privacy & Updates
 
-Everything stays on your machine (`~/Library/Application Support/Rakko/` on macOS, `%APPDATA%\Rakko` on Windows): no account, no telemetry, no cloud sync. Rakko only connects when checking signed GitHub releases once a day (can be turned off), fetching lyrics from lrclib.net / NetEase while the lyrics column is open, or querying official quota endpoints for the AI cards you turn on (using local tool credentials or keys stored in a user-only `0600` file).
+Everything stays on your machine (`~/Library/Application Support/Rakko/` on macOS, `%APPDATA%\Rakko` on Windows): no account, no telemetry, no cloud sync. Rakko only connects when checking for signed updates once a day (the official website's update service first, falling back to GitHub Releases when unreachable; can be turned off), fetching lyrics from lrclib.net / NetEase while the lyrics column is open, or querying official quota endpoints for the AI cards you turn on (using local tool credentials or keys stored in a user-only `0600` file).
 
 ## Build from source
 
