@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.7
+
+- 解压时如果系统解压工具长时间没有任何进展，会自动停止并提示，不再一直占着转换任务。
+
+### English
+
+- Fixed: when the system archive tool makes no progress for a long time during extraction, it is now stopped automatically and reported, instead of occupying the conversion task forever.
+
 ## 1.19.6
 
 - Windows：窗口完全移出屏幕时，判断它属于哪块显示器的规则与 macOS 一致。
