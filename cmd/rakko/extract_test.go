@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"math"
 	"os"
@@ -384,7 +385,7 @@ func TestExtractCancel(t *testing.T) {
 	}
 	a, _ := extractShelf(t, zipPath, tgz) // tray order: one.zip, then two.tgz
 	old := bsdtarRun
-	bsdtarRun = func(j *convertJob, args ...string) ([]byte, error) {
+	bsdtarRun = func(j *convertJob, stage string, args ...string) ([]byte, error) {
 		j.cancel.Store(true)
 		return nil, errConvertCanceled
 	}
@@ -616,7 +617,7 @@ func TestExtractErrorExcludesListing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runBsdtar(nil, "-tf", broken)
+	out, err := runBsdtar(nil, "", "-tf", broken)
 	if err == nil {
 		t.Fatal("a truncated tar must fail to list")
 	}
@@ -881,4 +882,37 @@ func buildZip64Overflow(t *testing.T) []byte {
 	binary.LittleEndian.PutUint32(eocd[16:20], uint32(cdOff))
 	buf = append(buf, eocd...)
 	return buf
+}
+
+// TestExtractStalledToolCleansStaging: a tool that stops making progress
+// fails like any other extraction error, and the staging folder the job
+// created is gone when it returns.
+func TestExtractStalledToolCleansStaging(t *testing.T) {
+	old := extractSystemTool
+	t.Cleanup(func() { extractSystemTool = old })
+	calls := 0
+	extractSystemTool = func(args []string, stage string, canceled func() bool) ([]byte, error) {
+		calls++
+		for _, a := range args {
+			if a == "-tf" {
+				return []byte("hello.txt\n"), nil
+			}
+		}
+		return nil, errors.New("解压工具长时间没有进展，已停止")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "a.tar")
+	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := extractArchive(locales.In("zh-Hans"), src, filepath.Join(dir, "out"), &convertJob{}); err == nil {
+		t.Fatal("a stalled tool did not fail the extraction")
+	}
+	if calls != 2 {
+		t.Fatalf("the tool ran %d times, want the listing and the extraction", calls)
+	}
+	stale, _ := filepath.Glob(filepath.Join(dir, ".shelf-extract-*"))
+	if len(stale) != 0 {
+		t.Fatalf("staging left behind: %v", stale)
+	}
 }

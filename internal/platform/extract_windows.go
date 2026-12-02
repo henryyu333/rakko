@@ -30,10 +30,10 @@ func systemTar() string {
 // names into the message. canceled is polled while the tool runs; when it
 // reports true the process is killed. Stdin stays closed so a passphrase
 // request can never block.
-func ExtractWithSystemTool(args []string, canceled func() bool) ([]byte, error) {
+func ExtractWithSystemTool(args []string, stage string, canceled func() bool) ([]byte, error) {
 	tar := systemTar()
 	if _, err := os.Stat(tar); err != nil {
 		return nil, errors.New("Windows 的 tar.exe 不可用: " + err.Error())
 	}
-	return extractWithTool(tar, args, canceled)
+	return extractWithTool(tar, args, stage, canceled)
 }
