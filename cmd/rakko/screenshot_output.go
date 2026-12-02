@@ -215,6 +215,11 @@ func workAreaOf(id int64) mygo.Rectangle {
 // the system-style name and returns the path.
 func (a *shelf) writeShotTempPNG(png []byte) (string, error) {
 	dir := shotTempDir()
+	// A fresh TMPDIR (or one cleaned while the app ran) has no folder yet;
+	// the copy has to create it or every screenshot clipboard write fails.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
 	name := shotUniqueName(a.shotName(shotClock()), func(n string) bool {
 		_, err := os.Stat(filepath.Join(dir, n))
 		return err == nil

@@ -53,6 +53,7 @@ var (
 	shotReadSaveDir    = platform.ScreenshotFolder
 	shotWriteFile      = os.WriteFile
 	shotAfter          = time.AfterFunc
+	shotDecodePNG      = decodeShotPNG
 	shotOpenWindow     func(s *shotSession, di int)
 	shotCleanTemp      = cleanShotTempDir
 	shotPanelSettle    = durClose + 80*time.Millisecond
@@ -174,6 +175,10 @@ type shotSession struct {
 	captureMS    int64
 	installed    bool
 	closed       bool
+	// cancel is closed when the session ends: the off-main freeze workers
+	// check it instead of reading closed or the window from their own
+	// goroutines.
+	cancel chan struct{}
 }
 
 func (a *shelf) startScreenshot() {
@@ -218,7 +223,7 @@ func (a *shelf) startScreenshotOnMain() {
 	s := &shotSession{
 		a: a, owner: -1, cursorDpy: -1,
 		color: shotAnnotationColors[0], width: shotAnnotationWidths[1],
-		nextNum: 1,
+		nextNum: 1, cancel: make(chan struct{}),
 	}
 	s.prevPID = shotFrontPID()
 	if s.prevPID == platform.OwnPID() && a.prevAppPID > 0 {
@@ -228,6 +233,7 @@ func (a *shelf) startScreenshotOnMain() {
 		s.prevPID = a.prevAppPID
 	}
 	s.cursor = shotCursorPoint()
+	cancel := s.cancel
 	a.shot = s
 	keepPanel := a.panelFullyOpenForCapture()
 	wasVisible := a.visible || a.peeking || !a.closeAt.IsZero()
@@ -247,7 +253,7 @@ func (a *shelf) startScreenshotOnMain() {
 			// session before it captures anything.
 			time.Sleep(shotPanelSettle)
 		}
-		s.freeze(targets)
+		s.freeze(targets, cancel)
 	})
 }
 
@@ -262,7 +268,18 @@ func (a *shelf) panelFullyOpenForCapture() bool {
 // freeze captures every display in parallel off the UI thread, decodes the
 // PNGs and hands the pictures back to the main thread. The files are
 // removed at once; the session keeps only pixels.
-func (s *shotSession) freeze(targets []shotTarget) {
+func (s *shotSession) freeze(targets []shotTarget, cancel <-chan struct{}) {
+	stopped := func() bool {
+		if cancel == nil {
+			return false
+		}
+		select {
+		case <-cancel:
+			return true
+		default:
+			return false
+		}
+	}
 	start := time.Now()
 	results := make([]shotCapture, len(targets))
 	var wg sync.WaitGroup
@@ -270,11 +287,22 @@ func (s *shotSession) freeze(targets []shotTarget) {
 		wg.Add(1)
 		go func(i int, t shotTarget) {
 			defer wg.Done()
+			if stopped() {
+				results[i] = shotCapture{index: i, target: t}
+				return
+			}
 			path := filepath.Join(shotTempDir(), fmt.Sprintf("freeze-%d-%d.png", os.Getpid(), i))
 			err := shotCaptureDisplay(i+1, path)
+			if stopped() {
+				// Cancelled between the capture and the decode: drop the
+				// file instead of decoding pixels nothing will show.
+				os.Remove(path)
+				results[i] = shotCapture{index: i, target: t}
+				return
+			}
 			var img *image.RGBA
 			if err == nil {
-				img, err = decodeShotPNG(path)
+				img, err = shotDecodePNG(path)
 			}
 			os.Remove(path)
 			results[i] = shotCapture{index: i, target: t, img: img, err: err}
@@ -531,6 +559,16 @@ func (s *shotSession) invalidate() {
 
 // close tears the overlays down and clears the session. restore hands the
 // keyboard back to the app the user came from.
+// stopWorkers ends the off-main freeze workers: a later check sees the
+// closed channel even after the session's own fields are gone.
+func (s *shotSession) stopWorkers() {
+	// Close only: workers hold their own copy of the channel, and clearing
+	// the field here would race with a freeze that is still starting.
+	if s.cancel != nil {
+		close(s.cancel)
+	}
+}
+
 func (s *shotSession) close(restore bool) {
 	if s.closed {
 		return
@@ -539,6 +577,7 @@ func (s *shotSession) close(restore bool) {
 	// capture band, even when it closes from under an editing box.
 	s.restoreTextLevel()
 	s.closed = true
+	s.stopWorkers()
 	for _, d := range s.displays {
 		if d.win != nil {
 			d.win.Destroy()
