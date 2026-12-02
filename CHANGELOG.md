@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.19.5
+
+- 修复：截图过程中取消后，后台不再继续截屏和处理图片。
+- 修复：系统清理过临时文件夹后，截图复制到剪贴板会失败。
+
+### English
+
+- Fixed: canceling a screenshot midway no longer keeps capturing and processing the image in the background.
+- Fixed: copying a screenshot to the clipboard could fail after the system had cleaned out the temporary folder.
+
 ## 1.19.4
 
 - 修复：剪贴板历史偶尔会把 Rakko 自己复制的内容也记进去。
