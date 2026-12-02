@@ -48,3 +48,33 @@ func TestProcessExeIsNotMemoizedByPID(t *testing.T) {
 		t.Fatalf("processExe(%d) still answers %q after the process exited", pid, childPath)
 	}
 }
+
+// TestMonitorForPixelsUsesTheSameOverlapRule: the pixel picker ranks the
+// displays exactly like the DIP order and mygo's byOverlap, including a
+// window off every display, where the gap between edges decides.
+func TestMonitorForPixelsUsesTheSameOverlapRule(t *testing.T) {
+	ms := []screenMonitor{
+		testMonitor(1, 0, 0, 1000, 800, 96, `\\.\DISPLAY1`),
+		testMonitor(2, 1000, 0, 1000, 800, 96, `\\.\DISPLAY2`),
+	}
+	cases := []struct {
+		name string
+		r    winRect
+		want int
+	}{
+		{"mostly on the first", winRect{Left: 100, Top: 100, Right: 300, Bottom: 300}, 0},
+		{"mostly on the second", winRect{Left: 950, Top: 100, Right: 1100, Bottom: 300}, 1},
+		{"off the left", winRect{Left: -300, Top: 100, Right: -200, Bottom: 300}, 0},
+		{"off the right", winRect{Left: 2200, Top: 100, Right: 2300, Bottom: 300}, 1},
+		{"above, closer to the first", winRect{Left: 450, Top: -100, Right: 550, Bottom: -50}, 0},
+		{"below, closer to the second", winRect{Left: 1450, Top: 900, Right: 1550, Bottom: 950}, 1},
+	}
+	for _, c := range cases {
+		if got := monitorForPixels(ms, c.r); got != c.want {
+			t.Errorf("%s: monitorForPixels = %d, want %d", c.name, got, c.want)
+		}
+	}
+	if got := monitorForPixels(nil, winRect{}); got != -1 {
+		t.Errorf("no displays: got %d, want -1", got)
+	}
+}
