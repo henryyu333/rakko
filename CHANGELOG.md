@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.6
+
+- Windows：窗口完全移出屏幕时，判断它属于哪块显示器的规则与 macOS 一致。
+
+### English
+
+- Windows: when a window sits completely off-screen, the rule that decides which display it belongs to now matches macOS.
+
 ## 1.19.5
 
 - 修复：截图过程中取消后，后台不再继续截屏和处理图片。
