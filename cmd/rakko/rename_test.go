@@ -606,3 +606,39 @@ func TestRenameUndoPillReportsTakenName(t *testing.T) {
 		t.Fatal("a failed undo must keep the batch undoable")
 	}
 }
+
+// 撤销 from the panel pill can fail after the window closed even when the
+// names are back: the tray could not record them. The panel's error pill
+// must say so instead of leaving the 撤销 capsule silently behind.
+func TestRenameUndoPillReportsSaveFailure(t *testing.T) {
+	a, view, dir := renameShelf(t, "a.txt")
+	selectAllTray(t, a)
+	view.Frame()
+	r := openHeadlessRename(t, a)
+	r.win = &mygo.Window{}
+	r.find, r.replace = "a", "b"
+	view.Frame()
+	r.apply()
+	if r.done == nil {
+		t.Fatalf("apply failed: %s", r.err)
+	}
+	a.renameClosed() // the pill is the only surface left
+	if err := os.Chmod(a.dataDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(a.dataDir, 0o700) })
+	r.undo()
+	if a.statusKind != statusErr || !strings.Contains(a.status, "无法保存托盘记录") {
+		t.Fatalf("status = %q kind=%v, want the panel error about the tray record", a.status, a.statusKind)
+	}
+	if r.err == "" {
+		t.Fatal("the inline error stayed empty")
+	}
+	if r.done == nil {
+		t.Fatal("a failed save must keep the batch undoable")
+	}
+	// The rollback renames forward again so disk and tray agree on b.txt.
+	if _, err := os.Stat(filepath.Join(dir, "b.txt")); err != nil {
+		t.Fatalf("disk and tray disagree after the failed save: %v", err)
+	}
+}

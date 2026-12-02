@@ -1027,3 +1027,19 @@ func TestSysMonCardTitleDashesAFailedMemoryRead(t *testing.T) {
 		t.Fatalf("card title = %q, want a dash for the unread memory", title)
 	}
 }
+
+// TestSysmonDiskWingUsesDiskReadiness: a failed memory read must not blank
+// the disk wing; only DiskReady says whether the disk percentage is known.
+func TestSysmonDiskWingUsesDiskReadiness(t *testing.T) {
+	a := &shelf{}
+	l := locales.In("zh-Hans")
+	snap := sysmon.Snapshot{MemReady: false, DiskReady: true, DiskPercent: 42}
+	txt, _ := a.sysmonWingText(settings.SysMonWingDisk, snap, l)
+	if !strings.Contains(txt, "42") || strings.Contains(txt, "--") {
+		t.Fatalf("disk wing with MemReady=false DiskReady=true = %q, want the disk percentage", txt)
+	}
+	snap.DiskReady = false
+	if txt, _ := a.sysmonWingText(settings.SysMonWingDisk, snap, l); !strings.Contains(txt, "--") {
+		t.Fatalf("disk wing with DiskReady=false = %q, want --", txt)
+	}
+}

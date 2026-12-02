@@ -70,6 +70,15 @@ func sysmonPercentText(snap sysmon.Snapshot, pct float64, cpu bool) string {
 	return sysmon.FormatPercent(pct)
 }
 
+// sysmonDiskPercentText uses the disk's own readiness: the memory and CPU
+// counters can fail without the disk reading being unavailable.
+func sysmonDiskPercentText(snap sysmon.Snapshot) string {
+	if !snap.DiskReady {
+		return "--"
+	}
+	return sysmon.FormatPercent(snap.DiskPercent)
+}
+
 func sysmonBatteryCompactText(b sysmon.BatteryInfo, l locales.Messages) string {
 	pct := sysmon.FormatPercent(float64(b.Percent))
 	if b.Charging {
@@ -572,7 +581,7 @@ func (p *toolsPage) sysmonPopoverOverlay(c *ui.Context, live bool) {
 				}
 				for _, tab := range tabs {
 					active := focus == tab.id
-					btn := ui.ButtonBase(c.Key("pop-tab-" + tab.id)).Height(hdrH).Radius(6).
+					btn := ui.ButtonBase(c.Key("pop-tab-"+tab.id)).Height(hdrH).Radius(6).
 						Padding(0, 7, 0, 7).Center().Label(tab.label)
 					fg := ink2
 					if active {
@@ -696,7 +705,7 @@ func (p *toolsPage) sysmonPopoverOverlay(c *ui.Context, live bool) {
 							{settings.SysMonMetricMem, l.SysMonMem()},
 						} {
 							active := sortBy == st.id
-							btn := ui.ButtonBase(c.Key("sort-" + st.id)).Height(15).Radius(4).
+							btn := ui.ButtonBase(c.Key("sort-"+st.id)).Height(15).Radius(4).
 								Padding(0, 5, 0, 5).Center().Label(l.SysMonTopProcs() + " · " + st.label)
 							fg := ink3
 							if active {
@@ -784,7 +793,7 @@ func (a *shelf) sysmonWingText(metric string, snap sysmon.Snapshot, l locales.Me
 		}
 		return "↓" + sysmon.FormatRate(snap.NetDownBps, true) + " ↑" + sysmon.FormatRate(snap.NetUpBps, true), ink
 	case settings.SysMonWingDisk:
-		txt := l.SysMonDiskShort() + " " + sysmonPercentText(snap, snap.DiskPercent, false)
+		txt := l.SysMonDiskShort() + " " + sysmonDiskPercentText(snap)
 		col := ink
 		if snap.DiskReady {
 			col = sysmonLoadColor(snap.DiskPercent, ink)
