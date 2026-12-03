@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.8
+
+- 白板：图形很多时，手绘风格图形的第二笔不再丢失。
+
+### English
+
+- Whiteboard: when the board holds many shapes, the second stroke of a hand-drawn style shape no longer disappears.
+
 ## 1.19.7
 
 - 解压时如果系统解压工具长时间没有任何进展，会自动停止并提示，不再一直占着转换任务。
