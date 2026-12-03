@@ -445,6 +445,14 @@ func (s *boardScene) renderPartialPreview(sh *doc.Shape, pieces [][]geo.Vec, m g
 	}
 }
 
+// degradedStrokePolyline reports whether a stroke is drawn as a plain
+// polyline when the atlas is over budget. Every undashed stroke qualifies,
+// including the translucent sketch accent: skipping it made the same shape
+// lose its second pass only because the board was larger than the budget.
+func degradedStrokePolyline(pr editor.Prim) bool {
+	return len(pr.Dash) == 0 && pr.Path != nil && len(pr.Path.Segs) > 0
+}
+
 func (s *boardScene) renderPrim(pr editor.Prim, m geo.Mat, o float64, degraded bool) {
 	switch pr.Kind {
 	case editor.PrimFill:
@@ -459,11 +467,11 @@ func (s *boardScene) renderPrim(pr editor.Prim, m geo.Mat, o float64, degraded b
 			s.strokeLineSegments(pr.Path, m, float32(math.Max(pr.Width*s.cam.Z, 1)), boardColor(pr.Color.Alpha(o)))
 			return
 		}
-		if degraded && len(pr.Dash) == 0 && pr.Path != nil && len(pr.Path.Segs) > 0 {
-			if pr.Color.A < 0.999 {
-				// Skip secondary translucent sketch accent wobble when degraded so the shape needs 0 masks.
-				return
-			}
+		if degraded && degradedStrokePolyline(pr) {
+			// Every stroke, the translucent sketch accent included, keeps
+			// the pen's polyline when the atlas is over budget: skipping
+			// the accent made a degraded hand-drawn shape lose its second
+			// pass while the same shape under budget showed both.
 			s.strokePathAsPolyline(pr.Path, m, float32(math.Max(pr.Width*s.cam.Z, 0.75)), boardColor(pr.Color.Alpha(o)))
 			return
 		}
