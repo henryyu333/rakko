@@ -112,3 +112,14 @@ go run github.com/egoist/mygo/cmd/mygo build -platform windows/amd64  # Windows
 Rakko 由我利用业余时间独立开发，欢迎[请我喝杯咖啡](https://rakko-yu.pages.dev/support/)。
 
 源码基于 [Apache-2.0](LICENSE) 开源（附 [NOTICE](NOTICE) 与 `resources/THIRD_PARTY_NOTICES.txt`；v1.0.0 至 v1.12.1 为 MIT）。Rakko 名称、Logo、应用/托盘图标与海獭形象保留品牌权利，见 [TRADEMARKS.md](TRADEMARKS.md)。
+
+## Star 历史
+
+<p align="center">
+  <a href="https://simrepo.dera.page/henryyu333/rakko">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://simrepo.dera.page/svg?repos=henryyu333/rakko&theme=dark">
+      <img src="https://simrepo.dera.page/svg?repos=henryyu333/rakko" alt="Rakko Star 历史">
+    </picture>
+  </a>
+</p>

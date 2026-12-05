@@ -112,3 +112,14 @@ Brand icons and otter artwork are excluded from the repository, so source builds
 Rakko is built solo in my spare time. If it helps you, you can [buy me a coffee](https://rakko-yu.pages.dev/support/).
 
 Source code is licensed under [Apache-2.0](LICENSE) ([NOTICE](NOTICE), `resources/THIRD_PARTY_NOTICES.txt`; v1.0.0–v1.12.1 remain MIT). The Rakko name, logo, app/tray icons and otter character are reserved — see [TRADEMARKS.md](TRADEMARKS.md).
+
+## Star History
+
+<p align="center">
+  <a href="https://simrepo.dera.page/henryyu333/rakko">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://simrepo.dera.page/svg?repos=henryyu333/rakko&theme=dark">
+      <img src="https://simrepo.dera.page/svg?repos=henryyu333/rakko" alt="Rakko Star History">
+    </picture>
+  </a>
+</p>
