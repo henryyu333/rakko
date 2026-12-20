@@ -14,5 +14,6 @@ tmp=$(mktemp -d "$PWD/.glass.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 xcrun swiftc -swift-version 6 -O -target arm64-apple-macosx26.0 \
     -emit-library -framework AppKit GlassMaterial.swift GlassBridge.swift \
+    -Xlinker -install_name -Xlinker '@rpath/RakkoGlass.dylib' \
     -o "$tmp/RakkoGlass.dylib"
 mv "$tmp/RakkoGlass.dylib" "$out"
