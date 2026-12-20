@@ -152,11 +152,13 @@ func TestRenameViewAddAndFormat(t *testing.T) {
 	}
 	view.Type("新-")
 	r.addSeg = 0 // 名称前
+	r.refresh()
 	view.Frame()
 	if !view.HasText("新-a.txt") {
 		t.Fatalf("add-before preview: %v", view.Texts())
 	}
 	r.addSeg = 1 // 名称后
+	r.refresh()
 	view.Frame()
 	if !view.HasText("a新-.txt") {
 		t.Fatalf("add-after preview: %v", view.Texts())
@@ -205,6 +207,7 @@ func TestRenameViewConflictBlocksApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.find, r.replace = "a", "taken"
+	r.refresh()
 	view.Frame()
 	if !view.HasText("已存在同名文件") || !view.HasText("有 1 项冲突") {
 		t.Fatalf("conflict row missing: %v", view.Texts())
@@ -221,6 +224,7 @@ func TestRenameViewConflictBlocksApply(t *testing.T) {
 		t.Fatal("a blocked apply touched the occupied target")
 	}
 	r.replace = "renamed"
+	r.refresh()
 	view.Frame()
 	if r.blocked(r.plan()) {
 		t.Fatal("resolved conflict must re-enable apply")
@@ -345,6 +349,7 @@ func TestRenameNestedItemsFollowFolder(t *testing.T) {
 func TestRenameApplyGuardBadStart(t *testing.T) {
 	_, _, r, view, dir := renameFixture(t, "a.txt")
 	r.mode, r.fmtStartText = int(ModeFormat), "abc"
+	r.refresh()
 	view.Frame()
 	if !view.HasText("起始号需要是数字") {
 		t.Fatalf("bad start must show a hint: %v", view.Texts())
@@ -374,7 +379,7 @@ func TestRenameUndoPillOutlivesWindow(t *testing.T) {
 	if r.undoUntil.Before(time.Now().Add(9 * time.Second)) {
 		t.Fatalf("closing must restart the pill's clock: %v", r.undoUntil)
 	}
-	panel := ui.NewTester(func(c *ui.Context) { r.f.RenameUndoPill(c) }, 440, 250)
+	panel := ui.NewTester(func() { r.f.RenameUndoPill() }, 440, 250)
 	panel.Frame()
 	if !panel.HasText("已重新命名 1 项") || !panel.HasText("撤销重新命名") {
 		t.Fatalf("panel lacks the undo pill: %v", panel.Texts())

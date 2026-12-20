@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,31 +20,29 @@ var Issue func(string)
 // FitText is the one-line text the home and tools pages draw. When a test
 // installs Issue, every text is measured at its real font and recorded if it
 // cannot fit.
-func FitText(c *ui.Context, text string, size float32, weight int, avail float32) ui.Element {
+func FitText(text string, size float32, weight int, avail float32) ui.Element {
+	st := style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)))
 	if Issue != nil {
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight})
-		if w > avail+0.5 {
+		c := ui.Current()
+		if w := c.ShapeText(text, st, 0).Width; w > avail+0.5 {
 			Issue(fmt.Sprintf("%q needs %.1fpt, has %.1fpt (size %g)", text, w, avail, size))
 		}
 	}
-	t := ui.Text(c, text).SingleLine().FontSize(size)
-	if weight != 0 {
-		t.FontWeight(weight)
-	}
-	return t
+	return ui.Text(text).Style(style.SingleLine(true), st)
 }
 
 // FitSize is the largest size at or above floor at which text fits avail,
 // stepping down by half a point from base. features is the OpenType feature
 // string the caller draws with (e.g. tabular figures); "" for none.
-func FitSize(c *ui.Context, text string, weight int, features string, base, floor, avail float32) float32 {
+func FitSize(text string, weight int, features string, base, floor, avail float32) float32 {
 	if avail <= 0 || text == "" {
 		return base
 	}
+	c := ui.Current()
 	size := base
 	for ; size > floor; size -= 0.5 {
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight, Features: features})
-		if w <= avail {
+		st := style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)), style.FontFeatures(features))
+		if c.ShapeText(text, st, 0).Width <= avail {
 			return size
 		}
 	}
@@ -55,17 +54,22 @@ func FitSize(c *ui.Context, text string, weight int, features string, base, floo
 // only where the text says to. While a test measures, every line must fit
 // the box on its own and the drawn height must be the lines the text
 // spells — a message that grew a third line is a layout bug.
-func PanelLines(c *ui.Context, text string, size float32, weight int) ui.Element {
-	t := ui.Text(c, text).FontSize(size)
-	if weight != 0 {
-		t.FontWeight(weight)
-	}
+func PanelLines(text string, size float32, weight int) ui.Element {
+	st := style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)))
+	t := ui.Text(text).Style(st)
 	if Issue != nil {
-		if b := t.Bounds(); b.W > 0 {
+		el := t
+		ui.AfterFrame(func() {
+			b := el.Bounds()
+			if b.W <= 0 {
+				return
+			}
+			c := ui.Current()
 			lines := strings.Split(text, "\n")
 			var lineH float32
 			for _, line := range lines {
-				w, h := c.MeasureText(0, ui.Span{Text: line, Size: size, Weight: weight})
+				l := c.ShapeText(line, st, 0)
+				w, h := l.Width, l.Height
 				RememberLineHeight(line, h)
 				if w > b.W+0.5 {
 					Issue(fmt.Sprintf("%q needs %.1fpt, box is %.1fpt (size %g): the line is cut",
@@ -77,7 +81,7 @@ func PanelLines(c *ui.Context, text string, size float32, weight int) ui.Element
 				Issue(fmt.Sprintf("%q is %.1fpt tall for %d line(s) of %.1fpt (size %g)",
 					text, b.H, len(lines), lineH, size))
 			}
-		}
+		})
 	}
 	return t
 }

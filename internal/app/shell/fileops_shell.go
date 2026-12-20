@@ -32,8 +32,8 @@ func (m fileopsModule) tick(now time.Time) {
 	m.host.fileopsFeature().Tick(now)
 }
 
-func (m fileopsModule) chip(c *ui.Context) ui.Element {
-	return m.host.fileopsFeature().Chip(c)
+func (m fileopsModule) chip() ui.Element {
+	return m.host.fileopsFeature().Chip()
 }
 
 func (m fileopsModule) nextTick(now time.Time) time.Time {
@@ -63,7 +63,11 @@ func (a *rakko) ShowTrayTab() {
 }
 
 // SelectItems replaces the tray selection with ids.
-func (a *rakko) SelectItems(ids []string) { a.selection.OnlyAll(ids) }
+func (a *rakko) SelectItems(ids []string) {
+	a.selection.OnlyAll(ids)
+	a.notifySelection()
+	a.invalidatePanelView()
+}
 
 // RecordConversion counts one finished conversion in the weekly report.
 func (a *rakko) RecordConversion() { a.weeklyEvent(weekly.EventConvert) }

@@ -52,7 +52,7 @@ func makeCodexPopFixture(t *testing.T, lang string, cards []aiusage.Tool, now ti
 		Now:        func() time.Time { return now },
 		GoWork:     func(fn func()) { fn() },
 	}, testSeams(h, func(fn func()) { fn() }))
-	h.view = func(c *ui.Context) { f.Body(c, false, false) }
+	h.view = func() { f.Body(false, false) }
 
 	codex := aiusage.Quota{
 		Tool: aiusage.ToolCodex, Plan: "Plus", Status: aiusage.QuotaOK, FetchedAt: now,
@@ -86,7 +86,7 @@ func slideTo(view *ui.Tester, x0, y0, x1, y1 float32) {
 	const steps = 40
 	for i := 1; i <= steps; i++ {
 		k := float32(i) / steps
-		view.Move(x0+(x1-x0)*k, y0+(y1-y0)*k)
+		view.MoveTo(ui.Point{X: x0 + (x1-x0)*k, Y: y0 + (y1-y0)*k})
 		view.Frame()
 	}
 	view.Frame()
@@ -105,9 +105,9 @@ func TestCodexPopTwoCardUseButtonReachable(t *testing.T) {
 	cards := []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude}
 	a, f := makeCodexPopFixture(t, "zh-Hans", cards, now)
 	stubCodexReset(f)
-	view := ui.NewTester(a.view, theme.SheetW, theme.SheetH)
+	view := ui.NewTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
 	view.SetLocale("zh-Hans")
-	view.Move(theme.SheetW-4, theme.SheetH-4)
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
 	view.Frame()
 	if view.HasText("使用") || !view.HasText("重置卡 2") {
 		t.Fatalf("unhovered: want reset line without button; texts=%v", view.Texts())
@@ -117,7 +117,7 @@ func TestCodexPopTwoCardUseButtonReachable(t *testing.T) {
 		t.Fatal("missing Codex card")
 	}
 	cx, cy := center(codex)
-	view.Move(cx, cy)
+	view.MoveTo(ui.Point{X: cx, Y: cy})
 	view.Frame()
 	view.Frame()
 	btn, ok := view.Find("使用")
@@ -146,7 +146,7 @@ func TestCodexPopTwoCardLeavesCleanly(t *testing.T) {
 	cards := []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude}
 	a, f := makeCodexPopFixture(t, "zh-Hans", cards, now)
 	stubCodexReset(f)
-	view := ui.NewTester(a.view, theme.SheetW, theme.SheetH)
+	view := ui.NewTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
 	view.SetLocale("zh-Hans")
 	view.Frame()
 	codex, _ := view.Find("Codex")
@@ -155,7 +155,7 @@ func TestCodexPopTwoCardLeavesCleanly(t *testing.T) {
 		t.Fatal("missing Claude card")
 	}
 	cx, cy := center(codex)
-	view.Move(cx, cy)
+	view.MoveTo(ui.Point{X: cx, Y: cy})
 	view.Frame()
 	view.Frame()
 	btn, _ := view.Find("使用")
@@ -194,9 +194,9 @@ func TestCodexPopWideCrossesColumnGap(t *testing.T) {
 		}
 		a, f := makeCodexPopFixture(t, "zh-Hans", all[:n], now)
 		stubCodexReset(f)
-		view := ui.NewTester(a.view, int(WideSheetW), theme.SheetH)
+		view := ui.NewTester(a.view, float32(int(WideSheetW)), float32(theme.SheetH))
 		view.SetLocale("zh-Hans")
-		view.Move(WideSheetW-4, theme.SheetH-4)
+		view.MoveTo(ui.Point{X: WideSheetW - 4, Y: theme.SheetH - 4})
 		view.Frame()
 		if view.HasText("使用") {
 			t.Fatalf("%d cards: unhovered shows 使用", n)
@@ -206,7 +206,7 @@ func TestCodexPopWideCrossesColumnGap(t *testing.T) {
 			t.Fatalf("%d cards: missing Codex", n)
 		}
 		cx, cy := center(codex)
-		view.Move(cx, cy)
+		view.MoveTo(ui.Point{X: cx, Y: cy})
 		view.Frame()
 		view.Frame()
 		btn, ok := view.Find("使用")
@@ -236,18 +236,93 @@ func TestCodexPopWideCrossesColumnGap(t *testing.T) {
 func TestCodexPopTwoCardScreenshots(t *testing.T) {
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
 	a, _ := makeCodexPopFixture(t, "zh-Hans", []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude}, now)
-	view := ui.NewTester(a.view, theme.SheetW, theme.SheetH)
+	view := ui.NewTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
 	view.SetLocale("zh-Hans")
 	dir := t.TempDir()
 	view.SetScale(2)
-	view.Move(theme.SheetW-4, theme.SheetH-4)
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
 	view.Frame()
 	view.Frame()
 	saveTestPNG(t, dir, "two-normal.png", view)
 	codex, _ := view.Find("Codex")
 	cx, cy := center(codex)
-	view.Move(cx, cy)
+	view.MoveTo(ui.Point{X: cx, Y: cy})
 	view.Frame()
 	view.Frame()
 	saveTestPNG(t, dir, "two-hover-codex.png", view)
+}
+
+// A single pointer step out of the usage page clears the hover detail:
+// the root's OnHover(false) covers the move even when no OnPointerMove
+// reaches the cards.
+func TestCodexPopClearsOnSingleStepLeave(t *testing.T) {
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
+	a, f := makeCodexPopFixture(t, "zh-Hans", []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude}, now)
+	stubCodexReset(f)
+	view := ui.NewTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
+	view.SetLocale("zh-Hans")
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
+	view.Frame()
+	codex, ok := view.Find("Codex")
+	if !ok {
+		t.Fatal("missing Codex card")
+	}
+	cx, cy := center(codex)
+	view.MoveTo(ui.Point{X: cx, Y: cy})
+	view.Frame()
+	view.Frame()
+	if f.hoverTool != aiusage.ToolCodex || !view.HasText("使用") {
+		t.Fatalf("hover did not open the detail: hover=%q", f.hoverTool)
+	}
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
+	view.Frame()
+	if f.hoverTool != "" {
+		t.Fatalf("hover=%q after leaving the root", f.hoverTool)
+	}
+	if view.HasText("使用") {
+		t.Fatalf("detail stayed after leaving the root; texts=%v", view.Texts())
+	}
+}
+
+// While Claude sign-in waits, the hover detail must not paint the stale
+// "未登录" message over the card's own waiting message.
+func TestClaudeSignInWaitHidesStaleNotLoggedInDetail(t *testing.T) {
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
+	a, f := makeCodexPopFixture(t, "zh-Hans", []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude}, now)
+	f.quotaState(aiusage.ToolClaude).latest = aiusage.Quota{
+		Tool: aiusage.ToolClaude, Status: aiusage.QuotaNotLoggedIn, FetchedAt: now,
+	}
+	f.claudeLogin = usageClaudeLogin{busy: true, cancel: func() {}}
+	f.bumpView()
+	view := ui.NewTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
+	view.SetLocale("zh-Hans")
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
+	view.Frame()
+	view.Frame()
+	claude, ok := view.Find("Claude Code")
+	if !ok {
+		t.Fatal("missing Claude card")
+	}
+	cx, cy := center(claude)
+	view.MoveTo(ui.Point{X: cx, Y: cy})
+	view.Frame()
+	view.Frame()
+	if !view.HasText("在浏览器中完成登录…") || !view.HasText("取消") {
+		t.Fatalf("waiting state missing; texts=%v", view.Texts())
+	}
+	if view.HasText("未登录") {
+		t.Fatalf("stale not-signed-in detail covers the waiting card; texts=%v", view.Texts())
+	}
+	if f.hoverTool != aiusage.ToolClaude {
+		t.Fatalf("hover=%q, want the Claude card under the pointer", f.hoverTool)
+	}
+	// Leaving clears the hover while the waiting message stays on the card.
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
+	view.Frame()
+	if f.hoverTool != "" {
+		t.Fatalf("hover=%q after leaving the root", f.hoverTool)
+	}
+	if !view.HasText("在浏览器中完成登录…") {
+		t.Fatalf("leaving dropped the card's waiting message; texts=%v", view.Texts())
+	}
 }

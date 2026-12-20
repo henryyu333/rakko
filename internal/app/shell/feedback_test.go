@@ -43,15 +43,45 @@ func motionWindow() *rakko {
 	return a
 }
 
+// TestReduceMotionOpeningDrawsTrayOnFirstFrame: a reduced-motion opening
+// draws the tray page on the very first frame at its final geometry, with
+// no blank opening frame and no overshoot spring.
+func TestReduceMotionOpeningDrawsTrayOnFirstFrame(t *testing.T) {
+	a := motionWindow()
+	a.settings = settings.Default()
+	a.locale = "zh-Hans"
+	view := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
+	view.SetLocale("zh-Hans")
+	view.SetPreferences(ui.Preferences{ReduceMotion: true})
+	win := a.win
+	a.win = nil // park the placeholder window: headless open touches no window seams
+	a.show(true)
+	a.win = win
+	view.Frame()
+	if !a.visible || a.level != 2 || a.tab != pageTray {
+		t.Fatalf("state visible=%v level=%d tab=%s, want the open tray page", a.visible, a.level, a.tab)
+	}
+	if a.fx.openK < 0.999 || a.fx.levelK < 0.999 || a.fx.openMoving {
+		t.Fatalf("first frame geometry openK=%.3f levelK=%.3f moving=%v, want final at rest", a.fx.openK, a.fx.levelK, a.fx.openMoving)
+	}
+	if wantW, wantH := a.pageShellW(), a.pageShellH(); a.fx.w < wantW-0.1 || a.fx.w > wantW+0.1 || a.fx.h < wantH-0.1 || a.fx.h > wantH+0.1 {
+		t.Fatalf("first frame drew %.1fx%.1f, want the tray page %.1fx%.1f", a.fx.w, a.fx.h, wantW, wantH)
+	}
+	if !view.HasText("把文件拖到这里") {
+		t.Fatalf("first frame has no tray content; texts=%v", view.Texts())
+	}
+}
+
 // TestOpeningIsElasticAndTheFrameNeverClips drives the opening frame by
 // frame: the drawn shell must overshoot its final height (the spring's
 // elasticity) and the window must hold every frame of that flight — the
 // bottom corners are never cut — then settle back to the panel's size.
 func TestOpeningIsElasticAndTheFrameNeverClips(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame() // the idle frame the spring starts from
 	a.visible = true
+	a.invalidatePanelView()
 	target := float32(a.panelH())
 	peak := float32(0)
 	for i := range 120 {
@@ -90,15 +120,17 @@ func TestOpeningIsElasticAndTheFrameNeverClips(t *testing.T) {
 // notch band without dipping below it.
 func TestClosingFoldsCrisp(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.visible = true
+	a.invalidatePanelView()
 	for range 120 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
 	}
 	base := a.fx.h
 	a.visible = false
+	a.invalidatePanelView()
 	prev := base
 	for i := range 120 {
 		view.Frame()
@@ -144,15 +176,19 @@ func TestCapsuleOnlyWhileThePanelIsClosed(t *testing.T) {
 		t.Fatal("a closed panel with a fresh toast has no capsule")
 	}
 	a.visible = true
+	a.invalidatePanelView()
 	if a.capsuleUp(now) {
 		t.Fatal("an open panel must keep its toast at the bottom, not the notch")
 	}
 	a.visible = false
+	a.invalidatePanelView()
 	a.peeking = true
+	a.invalidatePanelView()
 	if a.capsuleUp(now) {
 		t.Fatal("hover must take the peek shape back from the capsule")
 	}
 	a.peeking = false
+	a.invalidatePanelView()
 	a.dragging = true
 	if a.capsuleUp(now) {
 		t.Fatal("an incoming file drag must take the peek shape back")
@@ -196,6 +232,7 @@ func TestToastWhileClosedBecomesCapsule(t *testing.T) {
 	// The panel open: no capsule, the toast layer's pill carries it.
 	a.fb = feedback{}
 	a.visible = true
+	a.invalidatePanelView()
 	a.toastStatus("已放入", now.Add(3*time.Second), statusOK)
 	if a.fb.text != "" || a.fb.up(now) {
 		t.Fatal("an open panel must not grow a capsule")
@@ -211,7 +248,7 @@ func TestToastWhileClosedBecomesCapsule(t *testing.T) {
 func TestLiveJobDrivesTheCapsuleAndHandsOverToItsVerdict(t *testing.T) {
 	a := motionWindow()
 	a.fileopsFeature().StartJobForTest(appfileops.ToJPEG, time.Now().Add(-time.Second), "张", 1, 3, false)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if a.fb.text != "正在转成 JPEG · 2/3" || !a.fb.live {
 		t.Fatalf("capsule = %q live=%v, want the job's progress", a.fb.text, a.fb.live)
@@ -355,7 +392,7 @@ func TestCapsuleAccentBreathes(t *testing.T) {
 func TestLiveCapsuleRearmsAfterAToastExpires(t *testing.T) {
 	a := motionWindow()
 	a.fileopsFeature().StartJobForTest(appfileops.ToJPEG, time.Now().Add(-time.Second), "张", 1, 3, false)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if !a.fb.live {
 		t.Fatal("the job's capsule is not up")
@@ -378,7 +415,7 @@ func TestLiveCapsuleRearmsAfterAToastExpires(t *testing.T) {
 	// And it keeps showing the job long after the toast would have died.
 	view.Advance(fbHoldOK + 2*time.Second)
 	view.Frame()
-	if !a.capsuleUp(view.Now()) || !view.HasText("正在转成 JPEG") {
+	if !a.capsuleUp(time.Now()) || !view.HasText("正在转成 JPEG") {
 		t.Fatal("the job's capsule died with the toast instead of re-arming")
 	}
 }
@@ -388,9 +425,10 @@ func TestLiveCapsuleRearmsAfterAToastExpires(t *testing.T) {
 // holds for its full span from the first drawn frame.
 func TestToastPostedWhileClosingStillShows(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.visible = true
+	a.invalidatePanelView()
 	for range 40 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -401,7 +439,7 @@ func TestToastPostedWhileClosingStillShows(t *testing.T) {
 	if a.fb.text != "已转换 3 项" {
 		t.Fatalf("a toast posted mid-close never reached the capsule: %q", a.fb.text)
 	}
-	if !a.fb.up(view.Now()) {
+	if !a.fb.up(time.Now()) {
 		t.Fatal("the posted capsule is already expired")
 	}
 	a.progress = 0
@@ -447,7 +485,7 @@ func TestCollapsedToastKeepsItsClockInThePill(t *testing.T) {
 // its drawn edge — nothing may paint over the menu bar.
 func TestCapsuleGrowNeverPaintsPastTheShell(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame() // the idle frame the grow starts from
 	a.toastStatus("已压缩 3 张 · 4.6 MB → 1.8 MB", time.Now().Add(3*time.Second), statusOK)
 	view.Frame()
@@ -576,9 +614,9 @@ func TestWingsFadeOutWithTheShell(t *testing.T) {
 	}))
 	// peekK mid-decay, the pointer gone: the wings are still the shape on
 	// show, drawn at their fading opacity.
-	view := ui.NewTester(func(c *ui.Context) {
-		a.peekView(c, 284, 36, 0, 0.6, 0, false, false)
-	}, sheetW, panelTestH)
+	view := newRealTester(func() {
+		a.peekView(284, 36, 0, 0.6, 0, false, false)
+	}, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if _, ok := view.Find("正在播放：Fashion Killa · 展开 Rakko"); !ok {
 		t.Fatal("the wings vanished mid-retract instead of fading with the shell")

@@ -83,20 +83,20 @@ type timerChip struct{ m *tools.Clock }
 
 func (timerChip) tick(time.Time)                   {}
 func (t timerChip) live() bool                     { return t.m.TimerLive() }
-func (t timerChip) chip(c *ui.Context) ui.Element  { return t.m.TimerChip(c) }
+func (t timerChip) chip() ui.Element               { return t.m.TimerChip() }
 func (t timerChip) nextTick(n time.Time) time.Time { return t.m.NextTick(n) }
 
 type stopwatchChip struct{ m *tools.Clock }
 
-func (stopwatchChip) tick(time.Time)                  {}
-func (s stopwatchChip) live() bool                    { return s.m.WatchLive() }
-func (s stopwatchChip) chip(c *ui.Context) ui.Element { return s.m.StopwatchChip(c) }
+func (stopwatchChip) tick(time.Time)     {}
+func (s stopwatchChip) live() bool       { return s.m.WatchLive() }
+func (s stopwatchChip) chip() ui.Element { return s.m.StopwatchChip() }
 
 type awakeModule struct{ m *tools.Awake }
 
 func (a awakeModule) tick(now time.Time)             { a.m.Tick(now) }
 func (a awakeModule) live() bool                     { return a.m.Active() }
-func (a awakeModule) chip(c *ui.Context) ui.Element  { return a.m.Chip(c) }
+func (a awakeModule) chip() ui.Element               { return a.m.Chip() }
 func (a awakeModule) nextTick(n time.Time) time.Time { return a.m.NextTick(n) }
 
 type nowPlayingModule struct{ m *tools.NowPlaying }
@@ -104,7 +104,7 @@ type nowPlayingModule struct{ m *tools.NowPlaying }
 func (m nowPlayingModule) live() bool                       { return m.m.Live() }
 func (m nowPlayingModule) tick(now time.Time)               { m.m.Tick(now) }
 func (m nowPlayingModule) nextTick(now time.Time) time.Time { return m.m.NextTick(now) }
-func (m nowPlayingModule) chip(c *ui.Context) ui.Element    { return m.m.Chip(c) }
+func (m nowPlayingModule) chip() ui.Element                 { return m.m.Chip() }
 
 type sysmonModule struct{ m *tools.SysMon }
 
@@ -117,7 +117,7 @@ type downloadsModule struct{ m *tools.Downloads }
 func (m downloadsModule) live() bool                       { return m.m.Live() }
 func (m downloadsModule) tick(now time.Time)               { m.m.Tick(now) }
 func (m downloadsModule) nextTick(now time.Time) time.Time { return m.m.NextTick(now) }
-func (m downloadsModule) chip(c *ui.Context) ui.Element    { return m.m.Chip(c) }
+func (m downloadsModule) chip() ui.Element                 { return m.m.Chip() }
 
 type powerModule struct{ m *tools.Power }
 
@@ -233,18 +233,18 @@ type weeklyPage struct{ f *tools.Weekly }
 
 func newWeeklyPage(f *tools.Weekly) *weeklyPage { return &weeklyPage{f: f} }
 
-func (p *weeklyPage) id() pageID                                 { return pageWeekly }
-func (p *weeklyPage) label() string                              { return p.f.Label() }
-func (p *weeklyPage) enabled() bool                              { return p.f.Enabled() }
-func (p *weeklyPage) icon(c *ui.Context, active bool) ui.Element { return p.f.Icon(c, active) }
-func (p *weeklyPage) title() string                              { return p.f.Title() }
-func (p *weeklyPage) actions(c *ui.Context) []ui.Element         { return p.f.Actions(c) }
-func (p *weeklyPage) width() float32                             { return p.f.Width() }
-func (p *weeklyPage) height() float32                            { return p.f.Height() }
-func (p *weeklyPage) fullBleed() bool                            { return p.f.FullBleed() }
-func (p *weeklyPage) navless() bool                              { return p.f.Navless() }
-func (p *weeklyPage) body(c *ui.Context, _ bool, live bool) ui.Element {
-	return p.f.Body(c, pageBoxW(p), pageBodyHeight(p), live)
+func (p *weeklyPage) id() pageID                  { return pageWeekly }
+func (p *weeklyPage) label() string               { return p.f.Label() }
+func (p *weeklyPage) enabled() bool               { return p.f.Enabled() }
+func (p *weeklyPage) icon(active bool) ui.Element { return p.f.Icon(active) }
+func (p *weeklyPage) title() string               { return p.f.Title() }
+func (p *weeklyPage) actions() []ui.Element       { return p.f.Actions() }
+func (p *weeklyPage) width() float32              { return p.f.Width() }
+func (p *weeklyPage) height() float32             { return p.f.Height() }
+func (p *weeklyPage) fullBleed() bool             { return p.f.FullBleed() }
+func (p *weeklyPage) navless() bool               { return p.f.Navless() }
+func (p *weeklyPage) body(_ bool, live bool) ui.Element {
+	return p.f.Body(pageBoxW(p), pageBodyHeight(p), live)
 }
 
 // weeklyEvent counts one completed Rakko action for the report.
@@ -340,24 +340,24 @@ func (a *rakko) timerAlarmSize() (float32, float32) {
 	return a.playerFeature().TimerAlarmSize()
 }
 
-func (a *rakko) timerAlarmView(c *ui.Context, shellW, shellH, k float32) {
-	a.playerFeature().TimerAlarmView(c, shellW, shellH, k)
+func (a *rakko) timerAlarmView(shellW, shellH, k float32) {
+	a.playerFeature().TimerAlarmView(shellW, shellH, k)
 }
 
 func (a *rakko) timerWingsSize() (float32, float32) {
 	return a.playerFeature().TimerWingsSize()
 }
 
-func (a *rakko) timerWings(c *ui.Context, shellW, shellH, k float32) {
-	a.playerFeature().TimerWings(c, shellW, shellH, k)
+func (a *rakko) timerWings(shellW, shellH, k float32) {
+	a.playerFeature().TimerWings(shellW, shellH, k)
 }
 
 func (a *rakko) sysmonWingsSize() (float32, float32) {
 	return a.playerFeature().SysMon().WingsSize()
 }
 
-func (a *rakko) sysmonWings(c *ui.Context, shellW, shellH, k float32) {
-	a.playerFeature().SysMon().Wings(c, shellW, shellH, k)
+func (a *rakko) sysmonWings(shellW, shellH, k float32) {
+	a.playerFeature().SysMon().Wings(shellW, shellH, k)
 }
 
 // toggleAwake is the 保持唤醒 card's tap and its global shortcut: a hold that

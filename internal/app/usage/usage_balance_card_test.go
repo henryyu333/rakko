@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/aiusage"
@@ -88,7 +89,7 @@ func balanceCardFixture(t *testing.T, cards []aiusage.Tool, now time.Time) (*fix
 		LoadLast:   func() []aiusage.Quota { return samples },
 		GoWork:     func(fn func()) { fn() },
 	}, testSeams(h, func(fn func()) { fn() }))
-	h.view = func(c *ui.Context) { f.Body(c, false, false) }
+	h.view = func() { f.Body(false, false) }
 	return h, f
 }
 
@@ -116,10 +117,11 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	a4, f4 := balanceCardFixture(t, four, now)
 	dsQuota, _ := f4.QuotaShown(aiusage.ToolDeepSeek)
 
-	normalCardView := ui.NewTester(func(c *ui.Context) {
-		c.Root().Background(ui.RGB(0, 0, 0))
-		f4.quotaCard(c, aiusage.ToolDeepSeek, LeftW)
-	}, LeftW, CardH)
+	normalCardView := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(s.RGB(0, 0, 0)))
+		f4.quotaCard(aiusage.ToolDeepSeek, LeftW)
+	}, float32(LeftW), float32(CardH))
 	normalCardView.SetLocale("zh-Hans")
 	normalCardView.SetScale(2)
 	normalCardView.Frame()
@@ -128,7 +130,7 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 		saveBalanceShot(t, filepath.Join(shotDir, "normal-card.png"), normalCardView)
 	}
 
-	page4View := ui.NewTester(a4.view, int(WideSheetW), theme.SheetH)
+	page4View := ui.NewTester(a4.view, float32(int(WideSheetW)), float32(theme.SheetH))
 	page4View.SetLocale("zh-Hans")
 	page4View.SetScale(2)
 	page4View.Frame()
@@ -141,10 +143,11 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	five := []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude, aiusage.ToolGLM, aiusage.ToolDeepSeek, aiusage.ToolCursor}
 	a5, f5 := balanceCardFixture(t, five, now)
 
-	compactCardView := ui.NewTester(func(c *ui.Context) {
-		c.Root().Background(ui.RGB(0, 0, 0))
-		f5.quotaCompactCard(c, aiusage.ToolDeepSeek, LeftW)
-	}, LeftW, CompactRowH)
+	compactCardView := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(s.RGB(0, 0, 0)))
+		f5.quotaCompactCard(aiusage.ToolDeepSeek, LeftW)
+	}, float32(LeftW), float32(CompactRowH))
 	compactCardView.SetLocale("zh-Hans")
 	compactCardView.SetScale(2)
 	compactCardView.Frame()
@@ -153,7 +156,7 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 		saveBalanceShot(t, filepath.Join(shotDir, "compact-card.png"), compactCardView)
 	}
 
-	page5View := ui.NewTester(a5.view, int(WideSheetW), theme.SheetH)
+	page5View := ui.NewTester(a5.view, float32(int(WideSheetW)), float32(theme.SheetH))
 	page5View.SetLocale("zh-Hans")
 	page5View.SetScale(2)
 	page5View.Frame()
@@ -189,10 +192,11 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sz := int(tc.ring)
-			v := ui.NewTester(func(c *ui.Context) {
-				c.Root().Background(ui.RGB(0, 0, 0))
-				f4.quotaRingSized(c, aiusage.ToolDeepSeek, dsQuota, false, tc.ring)
-			}, sz, sz)
+			v := ui.NewTester(func() {
+				c := ui.Current()
+				c.Root().Style(s.Background(s.RGB(0, 0, 0)))
+				f4.quotaRingSized(aiusage.ToolDeepSeek, dsQuota, false, tc.ring)
+			}, float32(sz), float32(sz))
 			v.Frame()
 			img := v.Image()
 			b := img.Bounds()

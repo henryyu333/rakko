@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -247,21 +248,20 @@ var awakeSymbol = symbol(`<path d="M20.2 14.5A8.5 8.5 0 0 1 9.5 3.8a8.5 8.5 0 1 
 
 // Chip is the keep-awake capsule: a moon glyph whose tooltip carries the
 // remaining time. Tapping stops the hold.
-func (a *Awake) Chip(c *ui.Context) ui.Element {
+func (a *Awake) Chip() ui.Element {
 	if !a.Active() {
-		return ui.Box(c).Size(0, 0)
+		return ui.Box().Style(style.Width(0), style.Height(0))
 	}
 	now := a.Now()
 	remain := a.remainText(now)
-	l := l10n.Loc(c)
-	chip := ui.Row(c.Key("awake-chip")).Size(chipH, chipH).Radius(chipH / 2).Background(fill1).
-		Center().Label(l.AwakeTitle()).Tooltip(l.AwakeChipTooltip(remain))
+	l := l10n.Loc()
+	chip := ui.Row().Key("awake-chip").Style(style.Width(chipH), style.Height(chipH), style.Radius(chipH/2), style.Background(fill1), style.Align(style.Center), style.Justify(style.Center)).Label(l.AwakeTitle()).Tooltip(l.AwakeChipTooltip(remain))
 	chip.Children(func() {
-		ui.Icon(c, awakeSymbol).Size(13, 13).TextColor(ink)
+		ui.Icon(awakeSymbol).Style(style.Width(13), style.Height(13), style.TextColor(ink))
 	})
-	if chip.Clicked() {
+	chip.OnClick(func() {
 		a.Stop(now)
-	}
+	})
 	return chip
 }
 
@@ -340,9 +340,9 @@ func awakeChipLabel(l locales.Messages, d time.Duration) string {
 // Card is the 保持唤醒 widget in its three forms: 1 × 1 is the ring and the
 // remaining time, 2 × 1 adds the duration chips, and 2 × 2 is the big
 // reading over the 24-cell scale with the chips below.
-func (a *Awake) Card(c *ui.Context, card ui.Element, w float32, span, rows int, surf Surface) {
+func (a *Awake) Card(card ui.Element, w float32, span, rows int, surf Surface) {
 	card.Children(func() {
-		l := l10n.Loc(c)
+		l := l10n.Loc()
 		now := time.Now()
 		if a != nil {
 			now = a.Now()
@@ -352,66 +352,66 @@ func (a *Awake) Card(c *ui.Context, card ui.Element, w float32, span, rows int, 
 		frac := a.awakeFrac(now)
 
 		if span < 2 {
-			a.cards.RingLead(c, card, "awake-lead", 22, frac, phase, cupSymbol).
-				Absolute().Left(CardPad).Top(CardPad)
-			a.cards.Hero(c, card, "awake-hero", text, 22, 16, w-2*CardPad, HeroColor(phase), false).
-				Absolute().Left(CardPad).Bottom(CardPad)
+			a.cards.RingLead(card, "awake-lead", 22, frac, phase, cupSymbol).
+				Style(style.Position(style.Absolute), style.Left(CardPad), style.Top(CardPad))
+			a.cards.Hero(card, "awake-hero", text, 22, 16, w-2*CardPad, HeroColor(phase), false).
+				Style(style.Position(style.Absolute), style.Left(CardPad), style.Bottom(CardPad))
 			return
 		}
 		if surf == SurfaceDesktop {
 			// The pinned card is one 84pt row: the 2 × 2 grid offsets (a
 			// 52pt reading and a separate tick strip) would collide with
 			// the chip row. Use the 2 × 1 header + chips instead.
-			top := a.cards.Top(c, card, "awake-top")
+			top := a.cards.Top(card, "awake-top")
 			top.Children(func() {
-				a.cards.RingLead(c, card, "awake-lead", 24, frac, phase, cupSymbol)
-				textfit.FitText(c, l.KeepAwake(), 12, 600, 70).TextColor(ink2)
-				ui.Box(c).Grow(1)
-				a.cards.Hero(c, card, "awake-hero", text, 26, 22, w-2*CardPad-24-7-70-7, HeroColor(phase), false)
+				a.cards.RingLead(card, "awake-lead", 24, frac, phase, cupSymbol)
+				textfit.FitText(l.KeepAwake(), 12, 600, 70).Style(style.TextColor(ink2))
+				ui.Box().Style(style.Grow(1))
+				a.cards.Hero(card, "awake-hero", text, 26, 22, w-2*CardPad-24-7-70-7, HeroColor(phase), false)
 			})
-			a.awakeChips(c, card, now)
+			a.awakeChips(card, now)
 			return
 		}
 
-		top := a.cards.Top(c, card, "awake-top")
+		top := a.cards.Top(card, "awake-top")
 		top.Children(func() {
-			a.cards.RingLead(c, card, "awake-lead", 24, frac, phase, cupSymbol)
-			textfit.FitText(c, l.KeepAwake(), 12, 600, 70).TextColor(ink2)
+			a.cards.RingLead(card, "awake-lead", 24, frac, phase, cupSymbol)
+			textfit.FitText(l.KeepAwake(), 12, 600, 70).Style(style.TextColor(ink2))
 			if rows < 2 {
-				ui.Box(c).Grow(1)
-				a.cards.Hero(c, card, "awake-hero", text, 26, 22, w-2*CardPad-24-7-70-7, HeroColor(phase), false)
+				ui.Box().Style(style.Grow(1))
+				a.cards.Hero(card, "awake-hero", text, 26, 22, w-2*CardPad-24-7-70-7, HeroColor(phase), false)
 			}
 		})
 		if rows > 1 {
-			a.cards.Hero(c, card, "awake-hero", text, CardHeroBig, CardHeroBig, w-24, HeroColor(phase), false).
-				Absolute().Left(12).Top(52)
-			a.cards.Ticks(c, "awake-ticks", frac).Absolute().Left(12).Right(12).Bottom(44)
+			a.cards.Hero(card, "awake-hero", text, CardHeroBig, CardHeroBig, w-24, HeroColor(phase), false).
+				Style(style.Position(style.Absolute), style.Left(12), style.Top(52))
+			a.cards.Ticks("awake-ticks", frac).Style(style.Position(style.Absolute), style.Left(12), style.Right(12), style.Bottom(44))
 		}
-		a.awakeChips(c, card, now)
+		a.awakeChips(card, now)
 	})
 }
 
 // awakeChips is the duration row: 30 分 / 1、2、4 时 / 一直, the held span in
 // the warning tone. The row is the card's action row.
-func (a *Awake) awakeChips(c *ui.Context, card ui.Element, now time.Time) {
+func (a *Awake) awakeChips(card ui.Element, now time.Time) {
 	card.Children(func() {
 		on := a.Active()
-		foot := a.cards.Foot(c, card, "awake-chips-row")
+		foot := a.cards.Foot(card, "awake-chips-row")
 		foot.Children(func() {
-			row := ui.Row(c.Key("awake-chips")).Grow(1).Gap(3).AlignItems(ui.Center)
+			row := ui.Row().Key("awake-chips").Style(style.Grow(1), style.Gap(3), style.Align(style.Center))
 			row.Children(func() {
 				for _, d := range awakeChipSpans {
-					label := awakeChipLabel(l10n.Loc(c), d)
+					label := awakeChipLabel(l10n.Loc(), d)
 					spans := d
-					chip := a.cards.Chip(c, fmt.Sprintf("awake-chip-%d", d/time.Minute), label,
+					chip := a.cards.Chip(fmt.Sprintf("awake-chip-%d", d/time.Minute), label,
 						on && a.duration == spans, true)
-					if chip.Clicked() {
+					chip.OnClick(func() {
 						if on && a.duration == spans {
 							a.Stop(time.Now())
 						} else {
 							a.Start(now, spans)
 						}
-					}
+					})
 				}
 			})
 		})

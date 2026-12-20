@@ -72,7 +72,7 @@ type Host interface {
 	LiveDownloaded(paths []string, now time.Time)
 
 	// PanelLabel is the panel's non-content one-line text.
-	PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element
+	PanelLabel(key any, text string, size float32, weight int) ui.Element
 	// AppName is the display name of a bundle id, "" when unknown.
 	AppName(bundle string) string
 	// ClipAppIcon is a bundle id's icon for the weekly report's app rows.

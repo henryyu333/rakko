@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -348,21 +349,20 @@ func (m *Downloads) Live() bool { return m.Active() }
 
 // chip draws the same 22pt capsule as a conversion job: the progress ring
 // and its number.
-func (m *Downloads) Chip(c *ui.Context) ui.Element {
+func (m *Downloads) Chip() ui.Element {
 	dl := m.Progress()
 	f := dl.File
 	text := DownloadPercent(f)
 	if f.Total <= 0 {
 		text = DownloadMegabytes(f.Done)
 	}
-	label := l10n.Loc(c).DownloadChip(f.Name, text)
-	chip := ui.Row(c.Key("dl-chip")).Height(chipH).Radius(chipH/2).Background(fill1).
-		Padding(0, 3, 0, 7).Gap(4).AlignItems(ui.Center).Label(label).Tooltip(label)
+	label := l10n.Loc().DownloadChip(f.Name, text)
+	chip := ui.Row().Key("dl-chip").Style(style.Height(chipH), style.Radius(chipH/2), style.Background(fill1), style.Padding(0, 3, 0, 7), style.Gap(4), style.Align(style.Center)).Label(label).Tooltip(label)
 	chip.Children(func() {
-		ring := ui.Box(c.Key("dl-chip-ring")).Size(16, 16)
-		spin := float32(0)
-		if f.Total <= 0 {
-			spin = ring.Loop("dl-chip-spin", time.Second, ui.Linear)
+		ring := ui.Box().Key("dl-chip-ring").Style(style.Width(16), style.Height(16))
+		var spin *ui.Animated
+		if f.Total <= 0 && !reduceMotion() {
+			spin = ui.Loop(time.Second, ui.Linear)
 		}
 		ring.Draw(func(p *ui.Painter, r ui.Rect) {
 			cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, float32(6)
@@ -373,11 +373,17 @@ func (m *Downloads) Chip(c *ui.Context) ui.Element {
 				frac := min(max(float32(f.Done)/float32(f.Total), 0), 1)
 				paint.ArcAt(p, cx, cy, rad, 0.75, frac, 2, accent)
 			} else {
-				paint.ArcAt(p, cx, cy, rad, spin, 0.28, 2, accent)
+				k := float32(0)
+				if spin != nil {
+					k = spin.Peek()
+				}
+				paint.ArcAt(p, cx, cy, rad, k, 0.28, 2, accent)
+				if spin != nil {
+					p.RepaintNext()
+				}
 			}
 		})
-		ui.Text(c, text).SingleLine().FontSize(9.5).FontWeight(600).
-			FontFeatures("tnum").TextColor(ink)
+		ui.Text(text).Style(style.SingleLine(true), style.FontSize(9.5), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(ink))
 	})
 	return chip
 }

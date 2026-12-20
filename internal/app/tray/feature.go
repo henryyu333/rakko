@@ -44,6 +44,15 @@ type Feature struct {
 	// serviceFlashGen owns the service flash's auto-hide timer.
 	serviceFlashGen int
 
+	// view is the mounted rows' selection revision; basketView is the
+	// mounted shake card's state; dropThumbsView wakes the mounted drop
+	// row's stack when an asynchronous thumbnail lands; dropRev publishes
+	// the live drop paths and class to the mounted drop zone's local parts.
+	view           *trayViewState
+	basketView     *basketViewState
+	dropThumbsView *ui.Signal[int]
+	dropRev        *ui.Signal[int]
+
 	// received is true once a drag-opened panel took content; the shell
 	// keeps such a panel open instead of folding it back.
 	received bool
@@ -125,6 +134,7 @@ func (f *Feature) MenuHoldSet() bool { return f.menuHoldSet }
 func (f *Feature) HoldSelection(ids map[string]bool) {
 	f.menuHoldSel = ids
 	f.menuHoldSet = true
+	f.bumpTraySelection()
 }
 
 // ClearMenuHold releases the held selection.
@@ -134,6 +144,7 @@ func (f *Feature) ClearMenuHold() {
 	}
 	f.menuHoldSet = false
 	f.menuHoldSel = nil
+	f.bumpTraySelection()
 }
 
 // MenuSettled advances the monitor's view of the native menu: while it is

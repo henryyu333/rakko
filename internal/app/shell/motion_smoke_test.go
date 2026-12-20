@@ -352,7 +352,7 @@ func TestSmokeClipListEdgeBlur(t *testing.T) {
 		t.Fatal("no clipboard page")
 	}
 	var maxY float32
-	onMain(func() { maxY = page.scroll.MaxY })
+	onMain(func() { maxY = page.scroll.MaxY() })
 	if maxY <= 0 {
 		t.Fatalf("the 24-row list does not scroll: MaxY=%.0f", maxY)
 	}
@@ -377,11 +377,11 @@ func TestSmokeClipListEdgeBlur(t *testing.T) {
 		time.Sleep(40 * time.Millisecond)
 	}
 	onMain(func() {
-		page.scroll.Y = 0
+		page.scroll.ScrollTo(0, 0)
 		a.win.Invalidate()
 	})
 	time.Sleep(200 * time.Millisecond)
-	top, bottom, _ := scrollEdges(&page.scroll, float32(len(page.items()))*(apptray.ClipRowH+clipRowGap)-clipRowGap)
+	top, bottom, _ := scrollEdges(page.scroll, float32(len(page.items()))*(apptray.ClipRowH+clipRowGap)-clipRowGap)
 	if top || !bottom {
 		t.Fatalf("at the top the bands are top=%v bottom=%v, want only the bottom", top, bottom)
 	}
@@ -389,12 +389,12 @@ func TestSmokeClipListEdgeBlur(t *testing.T) {
 	assertEdgeStripsBlurrier(t, sharpShot, a, "top", false, true)
 
 	onMain(func() {
-		page.scroll.Y = maxY / 2
+		page.scroll.ScrollTo(0, maxY/2)
 		a.win.Invalidate()
 	})
 	time.Sleep(200 * time.Millisecond)
 	var y float32
-	onMain(func() { y = page.scroll.Y })
+	onMain(func() { y = page.scroll.Y() })
 	midShot := motionShot(t, a, "edge-scrolled", 200*time.Millisecond)
 	if y <= 0 || y >= maxY {
 		t.Fatalf("the wheel left the list at Y=%.1f of %.1f, neither band visible", y, maxY)

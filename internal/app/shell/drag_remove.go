@@ -49,7 +49,10 @@ func (a *rakko) leaveTray(ids []string, now time.Time) {
 		return
 	}
 	a.selection.KeepExisting(a.visibleItems())
+	a.notifySelection()
+	a.syncClipSelection()
 	a.syncWindowFrame()
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}

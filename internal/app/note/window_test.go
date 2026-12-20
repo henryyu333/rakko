@@ -63,8 +63,8 @@ func TestNoteTitleBarClearance(t *testing.T) {
 
 	t.Run("note", func(t *testing.T) {
 		_, n := noteTestRakko(t)
-		n.text = "# 便利贴标题\n正文\n"
-		n.draft = n.text
+		n.text.Set("# 便利贴标题\n正文\n")
+		n.draft.Set(n.text.Peek())
 		cases := []struct {
 			name string
 			w, h int
@@ -75,7 +75,7 @@ func TestNoteTitleBarClearance(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				v := ui.NewTester(n.noteView, tc.w, tc.h)
+				v := ui.NewTester(n.noteView, float32(tc.w), float32(tc.h))
 				v.SetLocale("zh-Hans")
 				v.SetTitleBar(tc.bar)
 				v.Frame()
@@ -111,8 +111,8 @@ func TestWindowsNoteLongTitleNotTruncated(t *testing.T) {
 
 	_, n := noteTestRakko(t)
 	title := "Windows 便利贴实测"
-	n.text = "# " + title + "\n这是 Windows 320px 窗口长标题完整显示测试。\n"
-	n.draft = n.text
+	n.text.Set("# " + title + "\n这是 Windows 320px 窗口长标题完整显示测试。\n")
+	n.draft.Set(n.text.Peek())
 	l := locales.In("zh-Hans")
 
 	for _, tc := range []struct {
@@ -166,9 +166,9 @@ func TestNoteMinimumWidthKeepsItsHeading(t *testing.T) {
 	}
 	_, n := noteTestRakko(t)
 	title := "Windows 便利贴最小宽度"
-	n.text = "# " + title + "\n正文\n"
-	n.draft = n.text
-	v := ui.NewTester(n.noteView, minWidth(true), Height)
+	n.text.Set("# " + title + "\n正文\n")
+	n.draft.Set(n.text.Peek())
+	v := ui.NewTester(n.noteView, float32(minWidth(true)), Height)
 	v.SetLocale("zh-Hans")
 	v.SetTitleBar(ui.TitleBar{Height: 32, Right: 138, Bottom: 32})
 	v.Frame()

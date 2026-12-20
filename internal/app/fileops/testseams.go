@@ -20,6 +20,8 @@ func (f *Feature) StartJobForTest(target Target, started time.Time, unit string,
 	j.total.Store(total)
 	j.ocr.Store(ocr)
 	f.job = j
+	f.setCancelOpen(false)
+	f.bumpChip()
 }
 
 // SetJobProgressForTest moves the running job's counters.
@@ -29,12 +31,14 @@ func (f *Feature) SetJobProgressForTest(done, total int32) {
 	}
 	f.job.done.Store(done)
 	f.job.total.Store(total)
+	f.bumpChip()
 }
 
 // CancelJobForTest flags the running job canceled.
 func (f *Feature) CancelJobForTest() {
 	if f.job != nil {
 		f.job.cancel.Store(true)
+		f.bumpChip()
 	}
 }
 
@@ -42,10 +46,14 @@ func (f *Feature) CancelJobForTest() {
 func (f *Feature) JobCanceledForTest() bool { return f.job != nil && f.job.cancel.Load() }
 
 // SetCancelOpenForTest shows 取消 beside the chip ring.
-func (f *Feature) SetCancelOpenForTest(open bool) { f.cancelOpen = open }
+func (f *Feature) SetCancelOpenForTest(open bool) { f.setCancelOpen(open) }
 
 // ClearJobForTest drops the running job.
-func (f *Feature) ClearJobForTest() { f.job = nil }
+func (f *Feature) ClearJobForTest() {
+	f.job = nil
+	f.setCancelOpen(false)
+	f.bumpChip()
+}
 
 // FinishCanceledForTest runs the canceled path with no outputs, the state a
 // cancel with nothing finished reaches.
@@ -57,7 +65,10 @@ func (f *Feature) FinishCanceledForTest() {
 }
 
 // SetThumbnailForTest caches a bitmap for id.
-func (f *Feature) SetThumbnailForTest(id string, b *ui.Bitmap) { f.thumbnails[id] = b }
+func (f *Feature) SetThumbnailForTest(id string, b *ui.Bitmap) {
+	f.thumbnails[id] = b
+	f.publishThumbnails()
+}
 
 // ThumbnailForTest is the cached bitmap for id, nil when absent.
 func (f *Feature) ThumbnailForTest(id string) *ui.Bitmap { return f.thumbnails[id] }
@@ -83,6 +94,7 @@ func (f *Feature) ThumbStateForTest() (active int, pending, discard map[string]b
 
 // StartRenameForTest starts a session for items.
 func (f *Feature) StartRenameForTest(items []store.Item) {
+	defer f.bumpRenameViewForTest()
 	if f.rn == nil {
 		f.rn = &renameUI{f: f, host: f.host, seams: f.seams}
 	}
@@ -92,18 +104,24 @@ func (f *Feature) StartRenameForTest(items []store.Item) {
 	r.addText, r.addSeg = "", 1
 	r.fmtName, r.fmtStartText, r.digitsSeg, r.posSeg = "", "1", 0, 1
 	r.done, r.undoUntil, r.err, r.booted = nil, time.Time{}, "", false
+	r.syncFromFields()
+	r.bumpPreview()
+	f.bumpPill()
 }
 
 // SetRenameModeForTest selects 替换文字 and its two fields.
 func (f *Feature) SetRenameModeForTest(mode int, find, replace string) {
+	defer f.bumpRenameViewForTest()
 	if f.rn == nil {
 		return
 	}
 	f.rn.mode, f.rn.find, f.rn.replace = mode, find, replace
+	f.rn.refresh()
 }
 
 // SetRenameAddForTest selects 添加文字.
 func (f *Feature) SetRenameAddForTest(text string, before bool) {
+	defer f.bumpRenameViewForTest()
 	if f.rn == nil {
 		return
 	}
@@ -111,14 +129,17 @@ func (f *Feature) SetRenameAddForTest(text string, before bool) {
 	if !before {
 		f.rn.addSeg = 1
 	}
+	f.rn.refresh()
 }
 
 // SetRenameFormatForTest selects 名称加序号.
 func (f *Feature) SetRenameFormatForTest(name, start string, digits, pos int) {
+	defer f.bumpRenameViewForTest()
 	if f.rn == nil {
 		return
 	}
 	f.rn.mode, f.rn.fmtName, f.rn.fmtStartText, f.rn.digitsSeg, f.rn.posSeg = int(ModeFormat), name, start, digits, pos
+	f.rn.refresh()
 }
 
 // RenameConflictsForTest is the preview's blocking-row count.
@@ -182,24 +203,45 @@ func (f *Feature) RenameUndoUntilForTest() time.Time {
 
 // SetRenameWindowForTest makes the session look like its window is open.
 func (f *Feature) SetRenameWindowForTest(w *mygo.Window) {
+	defer f.bumpRenameViewForTest()
 	if f.rn == nil {
 		f.rn = &renameUI{f: f, host: f.host, seams: f.seams}
 	}
 	f.rn.win = w
 }
 
-// RenameViewForTest draws the window's content, as the real window does.
-func (f *Feature) RenameViewForTest(c *ui.Context) {
-	if f != nil && f.rn != nil {
-		f.rn.view(c)
+func (f *Feature) bumpRenameViewForTest() {
+	if f.renameTestRev == nil {
+		f.renameTestRev = ui.NewSignal(0)
 	}
+	f.renameTestRev.Set(f.renameTestRev.Peek() + 1)
+}
+
+// RenameViewForTest draws the window's content, as the real window does.
+func (f *Feature) RenameViewForTest() {
+	if f == nil {
+		return
+	}
+	if f.renameTestRev == nil {
+		f.renameTestRev = ui.NewSignal(0)
+	}
+	rev := f.renameTestRev
+	ui.Dynamic(func() {
+		_ = rev.Get()
+		if f.rn != nil {
+			f.rn.view()
+		}
+	})
 }
 
 // SetRenameUndoForTest places a done batch for the pill's own tests.
 func (f *Feature) SetRenameUndoForTest(n int, until time.Time) {
+	defer f.bumpRenameViewForTest()
 	if f.rn == nil {
 		f.rn = &renameUI{f: f, host: f.host, seams: f.seams}
 	}
 	f.rn.done = &renameDone{ops: make([]renameOp, n)}
 	f.rn.undoUntil = until
+	f.rn.syncFromFields()
+	f.bumpPill()
 }

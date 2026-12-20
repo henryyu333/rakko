@@ -750,7 +750,7 @@ func TestSnapSettingOffIgnoresPresses(t *testing.T) {
 func TestSnapPanelView(t *testing.T) {
 	a := snapTestRakko()
 	a.visible, a.snap.panel, a.snap.drawn, a.snap.trusted = true, true, true, true
-	view := ui.NewTester(a.view, snapW, snapH)
+	view := newRealTester(a.view, float32(snapW), float32(snapH))
 	view.Frame()
 	for _, text := range []string{"排列窗口", "左半", "全屏", "右半", "左 1/3", "中 1/3", "右 1/3"} {
 		if !view.HasText(text) {
@@ -773,6 +773,7 @@ func TestSnapPanelView(t *testing.T) {
 
 	a.snap.trusted = false
 	a.snap.hot = -1
+	a.invalidatePanelView()
 	view.Frame()
 	for _, text := range []string{"需要「辅助功能」权限", "开启"} {
 		if !view.HasText(text) {
@@ -807,7 +808,7 @@ func TestSnapAnchorFollowsTheIsland(t *testing.T) {
 	}
 	// The panel itself stays 360 × 150 and its content draws unchanged.
 	a.visible, a.snap.panel, a.snap.drawn, a.snap.trusted = true, true, true, true
-	view := ui.NewTester(a.view, snapW, snapH)
+	view := newRealTester(a.view, float32(snapW), float32(snapH))
 	view.Frame()
 	for _, text := range []string{"排列窗口", "左半", "右半"} {
 		if !view.HasText(text) {

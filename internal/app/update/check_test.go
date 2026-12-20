@@ -2,6 +2,7 @@ package update
 
 import (
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,7 +31,7 @@ func TestUpdateAutoInstallCheckRenderDarkAndLight(t *testing.T) {
 				Notes: "### 新增\n- 支持自定义活跃显示器与顶边阻挡。\n- 修复若干界面细节。",
 			})
 			w, h := f.SizeForTest()
-			tester := ui.NewTester(f.ViewForTest, w, h)
+			tester := ui.NewTester(f.ViewForTest, float32(w), float32(h))
 			tester.SetLocale("zh-Hans")
 			tester.SetScale(2)
 			tester.SetDark(tc.dark)
@@ -95,5 +96,34 @@ func TestUpdateAutoInstallCheckRenderDarkAndLight(t *testing.T) {
 				_ = f.Close()
 			}
 		})
+	}
+}
+
+// A release-notes heading keeps the body line box (12pt × 1.6 = 19.2pt)
+// while its run draws at the heading size, so the notes below it keep
+// their height and baseline.
+func TestUpdateNotesHeadingsKeepTheBodyLineBox(t *testing.T) {
+	f := updateRakko()
+	f.th().settings = settings.Settings{Language: "zh-Hans"}
+	f.SetFixtureForTest(Fixture{Stage: StageFound, Offer: "1.14.0", Notes: "### Heading row\n\nBody row"})
+	w, h := f.SizeForTest()
+	tester := ui.NewTester(f.ViewForTest, float32(w), float32(h))
+	tester.SetLocale("zh-Hans")
+	tester.Frame()
+	tester.Frame()
+	head, ok := tester.Find("Heading row")
+	if !ok {
+		t.Fatalf("heading missing; texts=%v", tester.Texts())
+	}
+	if math.Abs(float64(head.H)-19.2) > 0.05 {
+		t.Fatalf("heading row height = %.2fpt, want the body line box 19.2pt", head.H)
+	}
+	body, ok := tester.Find("Body row")
+	if !ok {
+		t.Fatalf("body missing; texts=%v", tester.Texts())
+	}
+	// Heading bottom spacing is 0.4em = 4.8pt after its 19.2pt row.
+	if got := body.Y - head.Y; math.Abs(float64(got)-24.0) > 0.25 {
+		t.Fatalf("body starts %.2fpt below the heading, want 24pt (19.2 line + 4.8 gap)", got)
 	}
 }

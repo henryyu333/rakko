@@ -70,7 +70,7 @@ func TestPinReturnPillBeatsOtherContent(t *testing.T) {
 			if w != float32(max(180, a.notchW))+dropPillExtraW || h != float32(max(32, a.notchH))+dropPillBody {
 				t.Fatalf("wrong return shape: %.1fx%.1f", w, h)
 			}
-			view := ui.NewTester(a.view, sheetW, panelTestH)
+			view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 			view.Frame()
 			if !view.HasText("松开放回") || view.HasText("Review Track") || view.HasText("已复制") || a.fx.peekKind != peekReturn {
 				t.Fatalf("return invitation obscured: kind=%v texts=%v", a.fx.peekKind, view.Texts())
@@ -102,7 +102,7 @@ func TestPinMenuAlwaysToggleRestartsDelay(t *testing.T) {
 	withPinDisplays(t, pinTestDisplays)
 	a, it, tr := pinViewRakko(t, "zip", true)
 	it.always, it.leftAt = true, time.Now().Add(-time.Hour)
-	tr.RightClickAt(40, 40)
+	tr.RightClickAt(ui.Point{X: 40, Y: 40})
 	if err := tr.ChooseMenuItem("始终展开"); err != nil {
 		t.Fatal(err)
 	}
@@ -170,8 +170,8 @@ func TestPinBusyTapShowsSharedFeedback(t *testing.T) {
 	s.Items = []store.Item{{ID: "selected", Kind: store.KindFile, Path: filepath.Clean(file)}}
 	a.selection.OnlyAll([]string{"selected"})
 	a.fileopsFeature().StartJobForTest(appfileops.ToJPEG, time.Now(), "", 0, 1, false)
-	tr.Press(20, 20)
-	tr.Release(20, 20)
+	tr.PressButton(ui.Point{X: 20, Y: 20}, 0, 1)
+	tr.ReleaseButton(ui.Point{X: 20, Y: 20}, 0)
 	if a.fb.text != "一次只跑一个任务，请稍候" || a.fb.kind != statusInfo || it.jiggleAt.IsZero() {
 		t.Fatalf("busy tap missing shared feedback: %+v jiggle=%v", a.fb, it.jiggleAt)
 	}

@@ -21,5 +21,5 @@ type liveActivity interface {
 	live() bool
 	// chip draws the activity as one 22pt capsule. The module keeps its
 	// own actions (play/pause, 取消, stopping the hold) inside it.
-	chip(c *ui.Context) ui.Element
+	chip() ui.Element
 }

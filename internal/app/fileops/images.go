@@ -15,6 +15,25 @@ import (
 // decoders; every other picture in imageExts goes through ImageIO.
 var goDecodable = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true}
 
+// ThumbnailRevision is the mounted thumbnails' revision signal: it moves
+// when a decode lands, a discarded decode finishes, or a cached thumbnail
+// is invalidated, so each tile and clipboard row re-reads its own picture.
+func (f *Feature) ThumbnailRevision() int {
+	if f == nil {
+		return 0
+	}
+	f.ensureSignals()
+	return f.thumbRev.Get()
+}
+
+func (f *Feature) publishThumbnails() {
+	if f == nil {
+		return
+	}
+	f.ensureSignals()
+	f.thumbRev.Set(f.thumbRev.Peek() + 1)
+}
+
 func (f *Feature) Thumbnail(item store.Item) *ui.Bitmap {
 	if item.Kind == store.KindText || item.Missing {
 		return nil
@@ -26,9 +45,21 @@ func (f *Feature) Thumbnail(item store.Item) *ui.Bitmap {
 		return nil
 	}
 	// 并发解码上限 2：名额满则留待完成回调触发的重绘再试，
-	// 不排队、不另起后台 goroutine。
+	// 不排队、不另起后台 goroutine；先看名额再扫 Store，避免排队项在每次完成时遍历全库。
 	if f.thumbActive >= photo.MaxConcurrentThumbs {
 		return nil
+	}
+	if s := f.host.Store(); s != nil {
+		present := false
+		for _, current := range s.Items {
+			if current.ID == item.ID {
+				present = true
+				break
+			}
+		}
+		if !present {
+			return nil
+		}
 	}
 	f.thumbActive++
 	f.thumbPending[item.ID] = true
@@ -57,6 +88,7 @@ func (f *Feature) Thumbnail(item store.Item) *ui.Bitmap {
 			// invalidateThumbnail 标记的在途结果直接丢弃，由重绘按上限重新解码。
 			if f.thumbDiscard[item.ID] {
 				delete(f.thumbDiscard, item.ID)
+				f.publishThumbnails()
 				return
 			}
 			// 已删除的项不取 Finder 图标、不把缓存重新放回来。
@@ -73,6 +105,7 @@ func (f *Feature) Thumbnail(item store.Item) *ui.Bitmap {
 					}
 				}
 			}
+			f.publishThumbnails()
 		})
 	}()
 	return nil
@@ -81,12 +114,20 @@ func (f *Feature) Thumbnail(item store.Item) *ui.Bitmap {
 // invalidateThumbnail 丢弃缓存的缩略图；若解码仍在进行，标记其结果
 // 在完成回调中丢弃而不写回缓存，由随后的重绘按并发上限重新解码。
 func (f *Feature) InvalidateThumbnail(id string) {
-	delete(f.thumbnails, id)
-	if f.thumbPending[id] {
+	_, cached := f.thumbnails[id]
+	if cached {
+		delete(f.thumbnails, id)
+	}
+	discard := false
+	if f.thumbPending[id] && !f.thumbDiscard[id] {
 		if f.thumbDiscard == nil {
 			f.thumbDiscard = make(map[string]bool)
 		}
 		f.thumbDiscard[id] = true
+		discard = true
+	}
+	if cached || discard {
+		f.publishThumbnails()
 	}
 }
 

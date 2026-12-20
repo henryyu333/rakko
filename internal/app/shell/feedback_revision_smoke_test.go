@@ -59,6 +59,7 @@ func TestCollapsedMarginsReachUnderlyingWindow(t *testing.T) {
 				a.toastStatus("已复制", time.Now().Add(8*time.Second), statusOK)
 				a.peekProgress = 0.5 // hover-out tail can coexist with the capsule
 			}
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			a.win.Invalidate()
 		})
 		time.Sleep(650 * time.Millisecond)
@@ -78,7 +79,7 @@ func TestCollapsedMarginsReachUnderlyingWindow(t *testing.T) {
 			frame := a.win.Bounds()
 			point = mygo.Point{X: frame.X + 2, Y: a.y + a.notchH + 12}
 			launchSeams.CursorPoint = func() mygo.Point { return point }
-			receiver = mygo.NewWindow(mygo.WindowOptions{Title: "Rakko click receiver", Width: 40, Height: 40, Hidden: true, Frameless: true, DisableShadow: true, Panel: true, SkipTaskbar: true, Content: ui.View(func(c *ui.Context) { ui.Text(c, "Receiver") })})
+			receiver = mygo.NewWindow(mygo.WindowOptions{Title: "Rakko click receiver", Width: 40, Height: 40, Hidden: true, Frameless: true, DisableShadow: true, Panel: true, SkipTaskbar: true, Content: ui.View(func() { ui.Text("Receiver") })})
 			h := receiver.NativeHandle()
 			platform.SetWindowFrame(h, point.X-10, point.Y-10, 40, 40)
 			receiver.ShowInactive()

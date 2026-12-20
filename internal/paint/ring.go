@@ -7,6 +7,7 @@ package paint
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/theme"
@@ -23,13 +24,13 @@ func RingTrack(p *ui.Painter, cx, cy, rad, lw float32) {
 // RingArc strokes the arc that is the fraction frac of a circle, starting
 // at 12 o'clock clockwise. The Circle path starts at 3 o'clock and winds
 // down, so 0.75 is the top.
-func RingArc(p *ui.Painter, cx, cy, rad, lw, frac float32, col ui.Color) {
+func RingArc(p *ui.Painter, cx, cy, rad, lw, frac float32, col s.Color) {
 	ArcAt(p, cx, cy, rad, 0.75, frac, lw, col)
 }
 
 // ArcAt strokes the arc that starts at frac start of the circle (0.75 is 12
 // o'clock) and spans frac of it, clockwise, wrapping past the start.
-func ArcAt(p *ui.Painter, cx, cy, rad, start, frac, width float32, col ui.Color) {
+func ArcAt(p *ui.Painter, cx, cy, rad, start, frac, width float32, col s.Color) {
 	frac = min(max(frac, 0), 1)
 	if frac <= 0 {
 		return
@@ -57,7 +58,7 @@ func RingTick(p *ui.Painter, cx, cy, rad, lw, frac float32) {
 	var tick ui.Path
 	tick.MoveTo(cx+(rad-lw/2-1)*ca, cy+(rad-lw/2-1)*sa)
 	tick.LineTo(cx+(rad+lw/2+1)*ca, cy+(rad+lw/2+1)*sa)
-	p.StrokePath(&tick, 1.5, ui.RGB(255, 255, 255))
+	p.StrokePath(&tick, 1.5, s.RGB(255, 255, 255))
 }
 
 // RoundPath builds a rounded rectangle path from its top-left corner. The

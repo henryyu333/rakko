@@ -91,11 +91,11 @@ func TestToolsDropBelowTheViewportPins(t *testing.T) {
 	view := toolsTester(a)
 	view.Frame()
 	view.Frame()
-	if p.Viewport.H <= 0 || p.Scroll.MaxY <= 0 {
+	if p.Viewport.H <= 0 || p.Scroll.MaxY() <= 0 {
 		t.Fatalf("fixture is not scrollable: viewport=%+v scroll=%+v", p.Viewport, p.Scroll)
 	}
 	// Below the visible viewport, still inside the grid's total height.
-	py := p.Scroll.Y + p.Viewport.H + 40
+	py := p.Scroll.Y() + p.Viewport.H + 40
 	before := a.toolsLayout().Cards
 	last := before[len(before)-1].ID
 	d := &apptools.Press{ID: last, Dragging: true, PX: 60, PY: py, Index: 0, CardX: 0, CardY: 0}
@@ -208,12 +208,13 @@ func TestReduceMotionHoverShapeNeverSprings(t *testing.T) {
 			a := motionWindow()
 			mountPlayer(a, nil)
 			a.visible, a.level = false, 1
-			view := ui.NewTester(a.view, sheetW, panelTestH)
+			view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 			if reduce {
 				view.SetPreferences(ui.Preferences{ReduceMotion: true})
 			}
 			// The plain chevron bulge, settled.
 			a.peeking = true
+			a.invalidatePanelView()
 			for range 40 {
 				view.Frame()
 				view.Advance(16 * time.Millisecond)
@@ -223,6 +224,7 @@ func TestReduceMotionHoverShapeNeverSprings(t *testing.T) {
 			mountPlayer(a, seededNowPlaying(a, platform.NowPlayingState{
 				Title: "夜曲", Playing: true, Duration: 200, Received: time.Now(),
 			}))
+			a.invalidatePanelView()
 			view.Frame() // the frame the state changes on
 			w0, h0 := a.fx.peekW, a.fx.peekH
 			view.Advance(16 * time.Millisecond)
@@ -248,7 +250,7 @@ func TestReduceMotionHoverShapeNeverSprings(t *testing.T) {
 func TestReduceMotionJumpsTheShell(t *testing.T) {
 	a := motionWindow()
 	a.level, a.visible, a.jumpLevel = 1, true, true
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.SetPreferences(ui.Preferences{ReduceMotion: true})
 	for range 40 {
 		view.Frame()

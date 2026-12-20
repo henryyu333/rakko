@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -32,6 +33,39 @@ const (
 	basketFailHold      = 2500 * time.Millisecond
 	basketCloseFallback = 500 * time.Millisecond
 )
+
+// basketViewState is what the mounted card binds to. The card's state also
+// lives on Feature.basket for the monitor and tests; these signals publish
+// changes to the retained view.
+type basketViewState struct {
+	dropped *ui.Signal[bool]
+	failed  *ui.Signal[bool]
+	failMsg *ui.Signal[string]
+	closing *ui.Signal[bool]
+}
+
+func (f *Feature) ensureBasketView() *basketViewState {
+	if f.basketView == nil {
+		f.basketView = &basketViewState{
+			dropped: ui.NewSignal(f.basket.dropped),
+			failed:  ui.NewSignal(f.basket.failed),
+			failMsg: ui.NewSignal(f.basket.failMsg),
+			closing: ui.NewSignal(f.basket.closing),
+		}
+	}
+	return f.basketView
+}
+
+func (f *Feature) syncBasketView() {
+	v := f.basketView
+	if v == nil {
+		return
+	}
+	v.dropped.Set(f.basket.dropped)
+	v.failed.Set(f.basket.failed)
+	v.failMsg.Set(f.basket.failMsg)
+	v.closing.Set(f.basket.closing)
+}
 
 // basketState is the floating drop card. The window is created lazily on
 // the first shake and destroyed on close, so Rakko without a shake costs
@@ -84,6 +118,7 @@ func (f *Feature) ShowBasket(p mygo.Point) {
 	d := mygo.Screen.DisplayNearestPoint(p)
 	f.basket.frame = basketFrame(d.WorkArea, p)
 	f.basket = basketState{shown: true, frame: f.basket.frame}
+	f.syncBasketView()
 	w := f.host.NewOverlayWindow(f.host.Loc().WindowBasket(), f.basket.frame, 0, f.BasketView)
 	f.basket.win = w
 	platform.ConfigureOverlayWindow(w.NativeHandle())
@@ -91,6 +126,7 @@ func (f *Feature) ShowBasket(p mygo.Point) {
 	w.OnClose(func(e *mygo.CloseEvent) {
 		// A system close (Space switch, Exposé tidy-up) dismisses the card.
 		f.basket = basketState{}
+		f.syncBasketView()
 	})
 	w.ShowInactive()
 	platform.SetDragElevated(w.NativeHandle(), true)
@@ -102,6 +138,7 @@ func (f *Feature) ShowBasket(p mygo.Point) {
 func (f *Feature) closeBasket() {
 	w := f.basket.win
 	f.basket = basketState{}
+	f.syncBasketView()
 	if w != nil {
 		w.Destroy()
 	}
@@ -117,6 +154,7 @@ func (f *Feature) requestBasketClose(now time.Time) {
 		return
 	}
 	b.closing, b.closedAt = true, now
+	f.syncBasketView()
 	if b.win != nil {
 		b.win.Invalidate()
 	}
@@ -187,9 +225,7 @@ func (f *Feature) BasketReceive(data transfer.Data) {
 		b.dropped = true
 		b.hideAt = time.Now().Add(basketConfirmHold)
 	}
-	if b.win != nil {
-		b.win.Invalidate()
-	}
+	f.syncBasketView()
 }
 
 // BasketView draws the card: a dark rounded panel with the rakko icon and
@@ -198,47 +234,70 @@ func (f *Feature) BasketReceive(data transfer.Data) {
 //
 // DropData is consumed before the pending close: a drop the system
 // delivered between the pointer leaving and this frame must still land.
-func (f *Feature) BasketView(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
-	zone := ui.Column(c.Key("basket")).Fill().Padding(basketEdge).Clip()
-	_, over := ui.DataDragOver(zone, DropOptions)
-	zone.Children(func() {
-		card := ui.Column(c.Key("card")).Fill().Radius(22).Center().Gap(8).Padding(10)
-		accent := c.Theme().Accent
-		card.Background(surface)
-		if f.basket.dropped || over {
-			// 拖到上方：2pt accent 描边；空闲无描边。
-			card.Border(2, accent)
+func (f *Feature) BasketView() {
+	c := ui.Current()
+	st := f.ensureBasketView()
+	over := ui.NewSignal(false)
+	c.Root().Style(s.Background(s.Transparent))
+	zone := ui.Column().Key("basket").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(basketEdge), s.Overflow(s.Clip))
+	zone.OnDataDrop(DropOptions, func(drop transfer.Drop) {
+		over.Set(false)
+		f.BasketReceive(drop.Data)
+	})
+	zone.OnDataDragOver(func(_ transfer.Offer, in bool) {
+		over.Set(in)
+	})
+	// A close requested by the monitor completes after the next rendered
+	// frame, once an acknowledged drop has had its chance to land and cancel
+	// it.
+	ui.AfterFrame(func() {
+		if f.basket.closing {
+			f.closeBasket()
 		}
-		card.Children(func() {
-			l := l10n.Loc(c)
-			label := l.BasketDropHere()
-			switch {
-			case f.basket.dropped:
-				label = l.BasketSaved()
-			case f.basket.failed:
-				label = l.BasketFailed()
-			}
-			iconColor := ink
-			if f.basket.failed {
-				iconColor = ink3
-			}
-			ui.Icon(c, icons.TrayCollect).Size(28, 28).TextColor(iconColor)
-			ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(ink)
-			if f.basket.failed && f.basket.failMsg != "" {
-				ui.Text(c, f.basket.failMsg).MaxLines(2).TextAlign(ui.Center).FontSize(11).TextColor(ink3)
-			}
+	})
+	zone.Children(func() {
+		ui.Show(func() bool { return !st.closing.Get() }, func() {
+			accent := s.Palette.Accent
+			card := ui.Column().Key("card").Style(
+				s.Width(s.Fill), s.Height(s.Fill), s.Radius(22), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(10),
+				s.Background(surface),
+				s.BorderWidth(func() float32 {
+					if st.dropped.Get() || over.Get() {
+						return 2
+					}
+					return 0
+				}),
+				s.BorderColor(func() s.Color { return accent }),
+			)
+			card.Children(func() {
+				l := l10n.Loc()
+				ui.Icon(icons.TrayCollect).Style(
+					s.Width(28), s.Height(28),
+					s.TextColor(func() s.Color {
+						if st.failed.Get() {
+							return ink3
+						}
+						return ink
+					}),
+				)
+				ui.Text(func() string {
+					switch {
+					case st.dropped.Get():
+						return l.BasketSaved()
+					case st.failed.Get():
+						return l.BasketFailed()
+					default:
+						return l.BasketDropHere()
+					}
+				}).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(ink))
+				ui.Show(func() bool {
+					return st.failed.Get() && st.failMsg.Get() != ""
+				}, func() {
+					ui.Text(func() string { return st.failMsg.Get() }).Style(s.MaxLines(2), s.TextAlign(s.Center), s.FontSize(11), s.TextColor(ink3))
+				})
+			})
 		})
 	})
-	if drop, ok := ui.DropData(zone, DropOptions); ok {
-		f.BasketReceive(drop.Data)
-		return
-	}
-	// No drop arrived this frame: honour a pending close now that any
-	// acknowledged drop has had its chance to land.
-	if f.basket.closing {
-		f.closeBasket()
-	}
 }
 
 // BasketShown reports the card logically open.

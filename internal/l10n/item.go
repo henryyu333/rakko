@@ -22,9 +22,10 @@ import (
 // ItemTitleShown is ItemTitleIn for a drawn row: a screenshot's name is a
 // time, so it follows the region and hour cycle like every other time on
 // screen. The file dragged out keeps its fixed name.
-func ItemTitleShown(l locales.Messages, c *ui.Context, item store.Item) string {
+func ItemTitleShown(l locales.Messages, item store.Item) string {
 	if item.Kind == store.KindImage {
-		return l.ClipScreenshot(StampIn(c.Locale(), c.Region(), item.CreatedAt.Local()))
+		c := ui.Current()
+		return l.ClipScreenshot(StampIn(c.Locale(), c.Region().Get(), item.CreatedAt.Local()))
 	}
 	return ItemTitleIn(l, item)
 }

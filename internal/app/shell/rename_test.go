@@ -40,7 +40,7 @@ func renameRakko(t *testing.T, names ...string) (*rakko, *ui.Tester, string) {
 	}
 	a := &rakko{store: s, dataDir: s.Root}
 	a.fileopsFeature()
-	return a, ui.NewTester(func(c *ui.Context) { a.fileops.RenameViewForTest(c) }, appfileops.RenameWidth, appfileops.RenameHeight), dir
+	return a, newRealTester(func() { a.fileops.RenameViewForTest() }, float32(appfileops.RenameWidth), float32(appfileops.RenameHeight)), dir
 }
 
 // openHeadlessRename starts a rename session without a native window:
@@ -65,7 +65,7 @@ func selectAllTray(t *testing.T, a *rakko) {
 // every target is a real file still on disk; Rakko's own items grey it.
 func TestRenameMenuItem(t *testing.T) {
 	a, _, _ := renameRakko(t, "a.txt", "b.txt")
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.ensurePages()
 	view.Frame()
 	if err := view.RightClick("a.txt"); err != nil {
@@ -95,6 +95,7 @@ func TestRenameMenuItem(t *testing.T) {
 	if err := a.store.AddText("hello"); err != nil {
 		t.Fatal(err)
 	}
+	a.changed(nil)
 	selectAllTray(t, a)
 	view.Frame()
 	if err := view.RightClick("hello"); err != nil {

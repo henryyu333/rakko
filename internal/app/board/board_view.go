@@ -1,11 +1,12 @@
 package board
 
 import (
-	"fmt"
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -19,87 +20,238 @@ import (
 	"rakko/locales"
 )
 
-func boardColor(c editor.Color) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, float32(c.A))
+// boardPasteTextMax caps a pasted text shape: a whole book would make every
+// layout pass measure megabytes and freeze the canvas.
+const boardPasteTextMax = 20_000
+
+func boardColor(c editor.Color) s.Color {
+	return s.RGBA(c.R, c.G, c.B, float32(c.A))
 }
 
-func (b *Feature) boardView(c *ui.Context) {
+// ensureViewSignals creates the signals the board view binds to. NewWithSeams
+// calls it before any view exists so methods driven by tests work too.
+func (b *Feature) ensureViewSignals() {
+	if b.uiRev == nil {
+		b.uiRev = ui.NewSignal(0)
+	}
+	if b.menuTitle == nil {
+		b.menuTitle = ui.NewSignal(false)
+		b.menuPage = ui.NewSignal(false)
+		b.menuZoom = ui.NewSignal(false)
+		b.menuMore = ui.NewSignal(false)
+		b.menuShape = ui.NewSignal(false)
+		b.menuTool = ui.NewSignal(false)
+		b.menuPropGeo = ui.NewSignal(false)
+		b.menuHeadFrom = ui.NewSignal(false)
+		b.menuHeadTo = ui.NewSignal(false)
+	}
+	if b.propScroll == nil {
+		b.propScroll = ui.NewScrollState()
+	}
+}
+
+// live turns a style computed from the feature's current fields into a style
+// binding: every invalidate updates it without remounting the element.
+func (b *Feature) live(fn func() s.Attr) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		_ = b.uiRev.Get()
+		return fn()
+	})
+}
+
+// liveShow shows then while cond holds, following invalidations.
+func (b *Feature) liveShow(cond func() bool, then func(), otherwise ...func()) {
+	ui.Show(func() bool {
+		_ = b.uiRev.Get()
+		return cond()
+	}, then, otherwise...)
+}
+
+func (b *Feature) bumpUI() {
+	b.ensureViewSignals()
+	b.uiRev.Set(b.uiRev.Peek() + 1)
+}
+
+func (b *Feature) recalcStageRect() {
+	if b.viewW <= 0 || b.viewH <= 0 {
+		return
+	}
+	var barH float32
+	if !b.focusMode {
+		barH = max(boardBarH, b.titleBar.Height)
+	}
+	b.stageRect = ui.Rect{X: 0, Y: 0, W: b.viewW, H: max(0, b.viewH-barH)}
+}
+
+func (b *Feature) setMenu(plain *bool, sig *ui.Signal[bool], on bool) {
+	b.ensureViewSignals()
+	*plain = on
+	sig.Set(on)
+}
+
+func (b *Feature) toggleMenu(plain *bool, sig *ui.Signal[bool]) {
+	b.setMenu(plain, sig, !*plain)
+}
+
+func (b *Feature) closeAllMenus() {
+	b.ensureViewSignals()
+	b.titleMenu, b.pageMenu, b.zoomMenu, b.moreMenu = false, false, false, false
+	b.shapeMenu, b.toolMenu, b.propGeoMenu = false, false, false
+	b.propHeadStartMenu, b.propHeadEndMenu = false, false
+	b.menuTitle.Set(false)
+	b.menuPage.Set(false)
+	b.menuZoom.Set(false)
+	b.menuMore.Set(false)
+	b.menuShape.Set(false)
+	b.menuTool.Set(false)
+	b.menuPropGeo.Set(false)
+	b.menuHeadFrom.Set(false)
+	b.menuHeadTo.Set(false)
+}
+
+func (b *Feature) boardView() {
+	c := ui.Current()
 	if b == nil || b.ed == nil {
 		return
 	}
-	if b.ed.DarkMode() {
-		c.SetTheme(ui.DarkTheme())
-	} else {
-		c.SetTheme(ui.LightTheme())
-	}
-	c.SetMenuPresentation(ui.PopoverMenus)
-	if c.Shortcut(ui.Cmd, ui.KeyPeriod) || c.Shortcut(ui.Ctrl, ui.KeyPeriod) {
-		b.toggleFocusMode()
-	}
-	menuNow := b.anyMenuOpen()
-	if b.wasMenuOpen && !menuNow {
-		b.canvasFocus = false
-	}
-	b.wasMenuOpen = menuNow
-	l := l10n.Loc(c)
-	pal := b.ed.Palette()
-	c.Root().Background(boardColor(pal.Background))
-	barH := float32(0)
-	if !b.focusMode {
-		barH = max(boardBarH, c.TitleBar().Height)
-	}
-	if winW, winH := c.Size(); winW > 0 && winH > 0 {
-		b.stageRect = ui.Rect{X: 0, Y: barH, W: winW, H: max(0, winH-barH)}
-	}
-	ui.Column(c.Key("board-root")).Fill().Children(func() {
-		if !b.focusMode {
-			b.boardBar(c, l, pal)
+	b.ensureViewSignals()
+
+	// Follow the window's content size and title-bar room. The initial run
+	// seeds stageRect before the view builds; later runs restyle the chrome.
+	sizeRead := c.Size()
+	barRead := c.TitleBar()
+	metricsStarted := false
+	ui.Watch(func() boardWindowMetrics {
+		return boardWindowMetrics{Size: sizeRead.Get(), Bar: barRead.Get()}
+	}, func(m, _ boardWindowMetrics) {
+		b.viewW, b.viewH, b.titleBar = m.Size.Width, m.Size.Height, m.Bar
+		b.recalcStageRect()
+		if metricsStarted {
+			b.bumpUI()
+		} else {
+			metricsStarted = true
 		}
-		b.boardStage(c, l, pal)
 	})
-	if b.confirmDelete {
-		b.boardDeleteModal(c, l, pal)
-	}
-	if b.confirmPageDelete {
-		b.boardPageDeleteModal(c, l, pal)
-	}
+
+	// Mirror popover signals back into the plain open flags the rest of the
+	// feature reads, and return focus to the canvas when the last menu closes.
+	menuStarted := false
+	ui.Watch(func() [9]bool {
+		return [9]bool{
+			b.menuTitle.Get(), b.menuPage.Get(), b.menuZoom.Get(), b.menuMore.Get(),
+			b.menuShape.Get(), b.menuTool.Get(), b.menuPropGeo.Get(), b.menuHeadFrom.Get(), b.menuHeadTo.Get(),
+		}
+	}, func(v, _ [9]bool) {
+		if !menuStarted {
+			menuStarted = true
+			return
+		}
+		wasOpen := b.anyMenuOpen()
+		b.titleMenu, b.pageMenu, b.zoomMenu, b.moreMenu = v[0], v[1], v[2], v[3]
+		b.shapeMenu, b.toolMenu, b.propGeoMenu = v[4], v[5], v[6]
+		b.propHeadStartMenu, b.propHeadEndMenu = v[7], v[8]
+		if wasOpen && !b.anyMenuOpen() {
+			b.canvasFocus = false
+		}
+		b.bumpUI()
+	})
+
+	// Board dark mode drives the mygo theme for native widgets and menus;
+	// the board's own palette is read live by the style bindings below.
+	ui.Watch(func() bool {
+		_ = b.uiRev.Get()
+		return b.ed != nil && b.ed.DarkMode()
+	}, func(dark, _ bool) {
+		if dark {
+			c.SetTheme(ui.DarkTheme())
+		} else {
+			c.SetTheme(ui.LightTheme())
+		}
+	})
+	c.SetMenuPresentation(ui.PopoverMenus)
+	ui.Shortcut(ui.Cmd, ui.KeyPeriod, b.toggleFocusMode)
+	ui.Shortcut(ui.Ctrl, ui.KeyPeriod, b.toggleFocusMode)
+
+	l := l10n.Loc()
+	shell := ui.Box().Key("board-root").Style(s.Width(s.Fill), s.Height(s.Fill), b.live(func() s.Attr {
+		return s.Background(boardColor(b.ed.Palette().Background))
+	}))
+	shell.Children(func() {
+		ui.Column().Key("board-column").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			b.liveShow(func() bool { return !b.focusMode }, func() {
+				b.boardBar(l)
+			})
+			b.boardStage(l)
+		})
+		b.liveShow(func() bool { return b.confirmDelete }, func() {
+			b.boardDeleteModal(l)
+		})
+		b.liveShow(func() bool { return b.confirmPageDelete }, func() {
+			b.boardPageDeleteModal(l)
+		})
+	})
+	ui.Effect(func() {
+		_ = b.uiRev.Get()
+		shell.Repaint()
+	})
 }
 
-func (b *Feature) boardBar(c *ui.Context, l locales.Messages, pal *editor.Palette) {
-	bar := c.TitleBar()
-	ui.Row(c.Key("board-bar")).Height(max(boardBarH, bar.Height)).Shrink(0).FillWidth().
-		Background(boardColor(pal.TopBar)).
-		AlignItems(ui.Center).Padding(0, bar.Right+8, 0, bar.Left+10).Gap(4).DragWindow().Children(func() {
-		if b.renaming {
-			in := ui.TextInputBase(c.Key("board-rename"), &b.renameDraft).
-				Width(180).Height(22).Padding(2, 6, 2, 6).Radius(6).
-				Background(boardColor(pal.BarActive)).
-				FontSize(11.5).TextColor(boardColor(pal.Ink)).
-				Label(l.BoardRename())
-			if !b.renameBoot {
-				in.Focus()
-				b.renameBoot = true
-			}
-			in.OnTextKey(func(k ui.TextKey) bool {
-				switch k.Key {
-				case ui.KeyEnter:
-					b.commitRename()
-					return true
-				case ui.KeyEscape:
-					b.cancelRename()
-					return true
-				}
-				return false
-			})
-		} else {
-			b.boardSwitcherButton(c, l, pal)
+type boardWindowMetrics struct {
+	Size ui.Size
+	Bar  ui.TitleBar
+}
+
+func (b *Feature) boardRenameInput(l locales.Messages) {
+	draft := ui.NewSignal(b.renameDraft)
+	in := ui.TextInputBase(draft)
+	in.OnChange(func() {
+		b.renameDraft = draft.Peek()
+	})
+	in.OnTextKey(func(k ui.TextKey) bool {
+		switch k.Key {
+		case ui.KeyEnter:
+			b.renameDraft = k.Text()
+			b.commitRename()
+			return true
+		case ui.KeyEscape:
+			b.cancelRename()
+			return true
 		}
-		b.boardPageSwitcherButton(c, l, pal)
-		ui.Box(c).Grow(1).FillHeight().DragWindow()
-		dragBtn := b.boardBarButton(c, pal, "board-drag-png", boardExportSymbol, l.BoardDragPNG(), false, func() {
-			b.exportPNGFile(b.ed.Selection())
+		return false
+	})
+	in.Style(b.live(func() s.Attr {
+		p := b.ed.Palette()
+		return s.Of(
+			s.Width(180), s.Height(22), s.Padding(2, 6, 2, 6), s.Radius(6),
+			s.Background(boardColor(p.BarActive)), s.FontSize(11.5), s.TextColor(boardColor(p.Ink)), s.CaretColor(boardColor(p.Accent)),
+		)
+	}))
+	in.Key("board-rename").AutoFocus().Label(l.BoardRename())
+}
+
+func (b *Feature) boardBar(l locales.Messages) {
+	c := ui.Current()
+	barRead := c.TitleBar()
+	ui.Row().Key("board-bar").DragWindow().Style(b.live(func() s.Attr {
+		p := b.ed.Palette()
+		bar := barRead.Get()
+		return s.Of(
+			s.Height(max(boardBarH, bar.Height)), s.NoShrink(true), s.Width(s.Fill),
+			s.Background(boardColor(p.TopBar)), s.Align(s.Center),
+			s.Padding(0, bar.Right+8, 0, bar.Left+10), s.Gap(4),
+		)
+	})).Children(func() {
+		b.liveShow(func() bool { return b.renaming }, func() {
+			b.boardRenameInput(l)
+		}, func() {
+			b.boardSwitcherButton(l)
 		})
-		if b.ed != nil && b.ed.ItemCount() > 0 {
+		b.boardPageSwitcherButton(l)
+		ui.Box().Style(s.Grow(1), s.Height(s.Fill)).DragWindow()
+		b.liveShow(func() bool { return b.ed != nil && b.ed.ItemCount() > 0 }, func() {
+			dragBtn := b.boardBarButton("board-drag-png", boardExportSymbol, l.BoardDragPNG(), func() bool { return false }, func() {
+				b.exportPNGFile(b.ed.Selection())
+			})
 			dragBtn.DragDataFrom(func() transfer.Data {
 				_, td, err := b.writeDragPNGTemp(b.ed.Selection(), "")
 				if err != nil {
@@ -107,29 +259,55 @@ func (b *Feature) boardBar(c *ui.Context, l locales.Messages, pal *editor.Palett
 				}
 				return td
 			}, transfer.DragOptions{Operations: transfer.Copy})
-		}
-		b.boardBarButton(c, pal, "board-reveal", icons.Reveal, l10n.OSText(l.BoardReveal(), l.BoardRevealWin()), false, func() {
+		}, func() {
+			b.boardBarButton("board-drag-png", boardExportSymbol, l.BoardDragPNG(), func() bool { return false }, func() {
+				b.exportPNGFile(b.ed.Selection())
+			})
+		})
+		b.boardBarButton("board-reveal", icons.Reveal, l10n.OSText(l.BoardReveal(), l.BoardRevealWin()), func() bool { return false }, func() {
 			if b.win != nil {
 				b.frame = b.win.Bounds()
 			}
 			b.seams.Reveal(b.store.Path())
 		})
-		b.boardBarButton(c, pal, "board-top", icons.Pin, l.BoardKeepOnTop(), b.top, func() {
+		b.boardBarButton("board-top", icons.Pin, l.BoardKeepOnTop(), func() bool { return b.top }, func() {
 			b.setTop(!b.top)
 		})
 	})
 }
 
-func (b *Feature) boardSwitcherButton(c *ui.Context, l locales.Messages, pal *editor.Palette) {
-	title := b.currentTitle(l)
-	btn := ui.Row(c.Key("board-title-btn")).Height(22).Padding(0, 7, 0, 7).Radius(6).
-		AlignItems(ui.Center).Gap(4).Label(title).Tooltip(title)
-	if btn.Hovered() || b.titleMenu {
-		btn.Background(boardColor(pal.BarHover))
+func (b *Feature) boardSwitcherButton(l locales.Messages) {
+	title := func() string {
+		return b.currentTitle(l)
 	}
+	btn := ui.Row().Key("board-title-btn").Label(func() string {
+		_ = b.uiRev.Get()
+		return title()
+	}).Tooltip(func() string {
+		_ = b.uiRev.Get()
+		return title()
+	})
+	btn.Style(b.live(func() s.Attr {
+		p := b.ed.Palette()
+		bg := s.Transparent
+		if b.menuTitle.Peek() {
+			bg = boardColor(p.BarHover)
+		}
+		return s.Of(
+			s.Height(22), s.Padding(0, 7, 0, 7), s.Radius(6), s.Align(s.Center), s.Gap(4),
+			s.Background(bg), s.Hover(s.Background(boardColor(p.BarHover))),
+		)
+	}))
 	btn.Children(func() {
-		ui.Text(c, title).SingleLine().FontSize(11.5).FontWeight(600).TextColor(boardColor(pal.Ink2))
-		ui.Icon(c, boardChevronSymbol).Size(10, 10).TextColor(boardColor(pal.Ink2))
+		ui.Text(func() string {
+			_ = b.uiRev.Get()
+			return title()
+		}).Style(s.SingleLine(true), s.FontSize(11.5), s.FontWeight(600), b.live(func() s.Attr {
+			return s.TextColor(boardColor(b.ed.Palette().Ink2))
+		}))
+		ui.Icon(boardChevronSymbol).Style(s.Width(10), s.Height(10), b.live(func() s.Attr {
+			return s.TextColor(boardColor(b.ed.Palette().Ink2))
+		}))
 	})
 	btn.PopoverMenuButton(func(m *ui.Menu) {
 		b.refreshBoards()
@@ -140,152 +318,189 @@ func (b *Feature) boardSwitcherButton(c *ui.Context, l locales.Messages, pal *ed
 		for _, info := range b.boards {
 			info := info
 			it := m.Item(info.Name).Checked(info.ID == curID).Trailing(boardCountText(l, info.ItemCount))
-			if it.Chosen() {
+			it.OnClick(func() {
 				if err := b.selectBoard(info.ID); err != nil {
 					b.host.Report(err)
 				}
-			}
+			})
 		}
 		m.Separator()
-		if m.Item(l.BoardNew()).Shortcut(ui.Cmd, ui.KeyN).Chosen() {
+		m.Item(l.BoardNew()).Shortcut(ui.Cmd, ui.KeyN).OnClick(func() {
 			if err := b.newBoardDoc(); err != nil {
 				b.host.Report(err)
 			}
-		}
-		if m.Item(l.BoardRename()).Disabled(b.locked).Chosen() {
+		})
+		m.Item(l.BoardRename()).Disabled(b.locked).OnClick(func() {
 			b.startRename()
-		}
-		delItem := m.Item(l.BoardDelete(title)).Disabled(len(b.boards) < 2)
-		if delItem.Chosen() {
+		})
+		m.Item(l.BoardDelete(title())).Disabled(len(b.boards) < 2).OnClick(func() {
 			b.confirmDelete = true
 			b.invalidate()
-		}
-	}, b.popoverButtonOpts(pal, ui.AnchorBottomStart, ui.AnchorTopStart, &b.titleMenu))
+		})
+	}, b.boardPopoverMenuOpts(ui.SideBottom, s.Start, b.menuTitle, 4))
 }
 
-func (b *Feature) boardBarButton(c *ui.Context, pal *editor.Palette, key string, icon *ui.SVG, label string, on bool, act func()) ui.Element {
-	btn := ui.Row(c.Key(key)).Size(22, 22).Radius(6).Center().Label(label).Tooltip(label)
-	switch {
-	case on:
-		btn.Background(boardColor(pal.AccentFill))
-	case btn.Hovered():
-		btn.Background(boardColor(pal.BarHover))
-	}
-	btn.Children(func() {
-		col := pal.Ink2
-		if on {
-			col = pal.Accent
+func (b *Feature) boardBarButton(key string, icon *ui.SVG, label string, on func() bool, act func()) ui.Element {
+	btn := ui.Row().Key(key).Style(b.live(func() s.Attr {
+		p := b.ed.Palette()
+		bg := s.Transparent
+		hover := boardColor(p.BarHover)
+		if on() {
+			bg, hover = boardColor(p.AccentFill), boardColor(p.AccentFill)
 		}
-		ui.Icon(c, icon).Size(13, 13).TextColor(boardColor(col))
+		return s.Of(
+			s.Width(22), s.Height(22), s.Radius(6), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(bg), s.Hover(s.Background(hover)),
+		)
+	})).Label(label).Tooltip(label)
+	btn.OnClick(func() {
+		if act != nil {
+			act()
+		}
 	})
-	if btn.Clicked() && act != nil {
-		act()
-	}
+	btn.Children(func() {
+		ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color {
+			_ = b.uiRev.Get()
+			p := b.ed.Palette()
+			if on() {
+				return boardColor(p.Accent)
+			}
+			return boardColor(p.Ink2)
+		}))
+	})
 	return btn
 }
 
-func (b *Feature) boardStage(c *ui.Context, l locales.Messages, pal *editor.Palette) {
-	if b.locked {
-		ui.Column(c.Key("board-locked")).FillWidth().Grow(1).MinHeight(0).Center().Padding(0, 24, 24, 24).
+func (b *Feature) boardStage(l locales.Messages) {
+	b.liveShow(func() bool { return b.locked }, func() {
+		ui.Column().Key("board-locked").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 24, 24, 24)).
 			Children(func() {
-				textfit.PanelLines(c, l.BoardUnreadable(), 12, 0).TextAlign(ui.Center).TextColor(boardColor(pal.Ink3))
+				lines := textfit.PanelLines(l.BoardUnreadable(), 12, 0)
+				lines.Style(s.TextAlign(s.Center), b.live(func() s.Attr {
+					return s.TextColor(boardColor(b.ed.Palette().Ink3))
+				}))
 			})
-		return
+	}, func() {
+		b.boardStageContent(l)
+	})
+}
+
+func (b *Feature) canvasCursorShape() s.CursorShape {
+	switch b.ed.CursorNow() {
+	case editor.CursorGrabbing:
+		return s.CursorGrabbing
+	case editor.CursorGrab:
+		return s.CursorGrab
+	case editor.CursorCross:
+		return s.CursorCrosshair
+	case editor.CursorText:
+		return s.CursorText
+	case editor.CursorMove, editor.CursorRotate:
+		return s.CursorMove
+	case editor.CursorPointer:
+		return s.CursorPointer
+	case editor.CursorEW:
+		return s.CursorResizeEW
+	case editor.CursorNS:
+		return s.CursorResizeNS
+	case editor.CursorNESW:
+		return s.CursorResizeNESW
+	case editor.CursorNWSE:
+		return s.CursorResizeNWSE
+	default:
+		return s.CursorDefault
 	}
-	if b.ed.InGesture() && b.ed.Tool == editor.ToolDraw {
-		b.ed.CheckDwell(b.seconds(c.Now()))
-		c.AnimationFrame()
-	}
-	if len(b.ed.Trails) > 0 {
-		if b.ed.AgeTrails(b.seconds(c.Now())) {
-			c.AnimationFrame()
-		}
-	}
-	stage := ui.Box(c.Key("board-stage")).FillWidth().Grow(1).MinHeight(0).Clip()
+}
+
+func (b *Feature) boardStageContent(l locales.Messages) {
+	stage := ui.Box().Key("board-stage").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip))
 	stage.Children(func() {
-		canvas := ui.Box(c.Key("board-canvas")).Fill().Focusable().FocusRing(false).Label(b.currentTitle(l))
-		if !b.canvasFocus && !b.renaming && !b.renamingPage && !b.confirmDelete && !b.confirmPageDelete && b.ed.Editing == "" && !b.anyMenuOpen() {
-			canvas.Focus()
-			b.canvasFocus = true
-		}
-		if files := canvas.DroppedFiles(); len(files) > 0 && !b.locked {
+		canvas := ui.Box().Key("board-canvas").Style(
+			s.Width(s.Fill), s.Height(s.Fill),
+			b.live(func() s.Attr { return s.Cursor(b.canvasCursorShape()) }),
+		).Focusable().FocusRing(false).Label(func() string {
+			_ = b.uiRev.Get()
+			return b.currentTitle(l)
+		})
+		canvas.OnFileDrop(func(files []string) {
+			if b.locked || len(files) == 0 {
+				return
+			}
 			at := b.ed.ToPage(geo.V(b.ed.VW/2, b.ed.VH/2))
 			for i, path := range files {
 				offset := float64(i * 24)
 				b.insertImageFile(path, geo.V(at.X+offset, at.Y+offset))
 			}
-		}
-		switch b.ed.CursorNow() {
-		case editor.CursorGrabbing:
-			canvas.Cursor(ui.CursorGrabbing)
-		case editor.CursorGrab:
-			canvas.Cursor(ui.CursorGrab)
-		case editor.CursorCross:
-			canvas.Cursor(ui.CursorCrosshair)
-		case editor.CursorText:
-			canvas.Cursor(ui.CursorText)
-		case editor.CursorMove, editor.CursorRotate:
-			canvas.Cursor(ui.CursorMove)
-		case editor.CursorPointer:
-			canvas.Cursor(ui.CursorPointer)
-		case editor.CursorEW:
-			canvas.Cursor(ui.CursorResizeEW)
-		case editor.CursorNS:
-			canvas.Cursor(ui.CursorResizeNS)
-		case editor.CursorNESW:
-			canvas.Cursor(ui.CursorResizeNESW)
-		case editor.CursorNWSE:
-			canvas.Cursor(ui.CursorResizeNWSE)
-		default:
-			canvas.Cursor(ui.CursorDefault)
-		}
+		})
 		canvas.Draw(func(p *ui.Painter, r ui.Rect) {
 			b.stageRect = r
+			now := b.seconds(time.Now())
+			if b.ed.InGesture() && b.ed.Tool == editor.ToolDraw {
+				b.ed.CheckDwell(now)
+				p.RepaintNext()
+			}
+			if len(b.ed.Trails) > 0 && b.ed.AgeTrails(now) {
+				p.RepaintNext()
+			}
 			b.paintStage(p, r)
 		})
-		canvas.HandleInput(func(ev ui.InputEvent) bool {
-			return b.handleCanvasInput(c, ev)
-		})
+		canvas.OnPointer(b.handleBoardPointer)
+		canvas.OnPointerMove(b.handleBoardHover)
+		canvas.OnScroll(func(ev ui.ScrollEvent) bool { return b.handleBoardScroll(ev) })
+		canvas.OnPinch(func(ev ui.Pinch) { b.handleBoardPinch(ev) })
+		canvas.OnKey(func(ev ui.KeyEvent) bool { return b.handleBoardKey(ev) })
+		canvas.OnKeyUp(func(ev ui.KeyEvent) bool { return b.handleBoardKeyUp(ev) })
 		canvas.ContextMenu(func(m *ui.Menu) {
-			b.buildContextMenu(c, l, m)
+			b.buildContextMenu(l, m)
+		})
+		ui.Effect(func() {
+			_ = b.uiRev.Get()
+			canvas.Repaint()
+			if !b.canvasFocus && !b.renaming && !b.renamingPage && !b.confirmDelete && !b.confirmPageDelete && b.ed != nil && b.ed.Editing == "" && !b.anyMenuOpen() {
+				canvas.Focus()
+				b.canvasFocus = true
+			}
 		})
 
-		b.boardTextEditor(c, pal)
+		b.boardTextEditor()
 
-		if b.ed.ItemCount() == 0 && !b.focusMode {
-			ui.Column(c.Key("board-hint")).Absolute().Top(0).Left(0).Fill().Center().IgnoreInput(true).Children(func() {
-				ui.Text(c, l10n.OSText(l.BoardHint(), l.BoardHintWin())).FontSize(13).TextColor(boardColor(pal.Ink3))
+		b.liveShow(func() bool {
+			return b.ed.ItemCount() == 0 && !b.focusMode
+		}, func() {
+			ui.Column().Key("board-hint").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).IgnoreInput(true).Children(func() {
+				ui.Text(l10n.OSText(l.BoardHint(), l.BoardHintWin())).Style(s.FontSize(13), b.live(func() s.Attr {
+					return s.TextColor(boardColor(b.ed.Palette().Ink3))
+				}))
 			})
-		}
+		})
 
-		if b.focusMode {
-			b.boardFocusExitPill(c, l, pal)
-		} else {
-			b.boardNavBar(c, l, pal)
-			b.boardMinimap(c, l, pal)
-			b.boardBackPill(c, l, pal)
-			b.boardSubBar(c, l, pal)
-			b.boardToolbar(c, l, pal)
-			b.boardPropPanel(c, l, pal)
-			b.boardRadialPalette(c, l, pal)
-		}
+		b.liveShow(func() bool { return b.focusMode }, func() {
+			b.boardFocusExitPill(l)
+		}, func() {
+			b.boardNavBar(l)
+			b.boardMinimap(l)
+			b.boardBackPill(l)
+			b.boardSubBar(l)
+			b.boardToolbar(l)
+			b.boardPropPanel(l)
+			b.boardRadialPalette(l)
+		})
 	})
 }
 
-func (b *Feature) boardTextEditor(c *ui.Context, pal *editor.Palette) {
-	if b.ed.Editing == "" {
-		b.lastEditing = ""
-		return
-	}
-	justOpened := false
-	if b.lastEditing != b.ed.Editing {
-		b.lastEditing = b.ed.Editing
-		b.editKey++
-		justOpened = true
-	}
+type boardEditLayout struct {
+	ok                       bool
+	left, top, w, h, fs, deg float32
+	font, align              string
+	bold, italic, underline  bool
+	col                      editor.Color
+}
+
+func (b *Feature) boardEditLayout() boardEditLayout {
 	box, size, font, align, bold, italic, underline, col, ok := b.ed.EditBox()
+	out := boardEditLayout{font: font, align: align, bold: bold, italic: italic, underline: underline, col: col}
 	if !ok || size <= 0 {
-		return
+		return out
 	}
 	cam := b.ed.Cam()
 	m := b.ed.PageMat(b.ed.Editing)
@@ -302,57 +517,76 @@ func (b *Feature) boardTextEditor(c *ui.Context, pal *editor.Palette) {
 	box.H += 4 / cam.Z
 	center := b.ed.ToScreen(m.Apply(box.Center()))
 	sw, shPx := max(box.W*cam.Z, 40), max(box.H*cam.Z, size*cam.Z*1.4)
+	out.ok = true
+	out.left = float32(center.X - sw/2)
+	out.top = float32(center.Y - shPx/2)
+	out.w = float32(sw)
+	out.h = float32(shPx)
+	out.fs = float32(size * cam.Z)
+	out.deg = float32(m.Rotation() * 180 / math.Pi)
+	return out
+}
 
-	input := ui.TextAreaBase(c.Key(fmt.Sprintf("board-edit-%d", b.editKey)), &b.ed.EditText).
-		Absolute().
-		Left(float32(center.X-sw/2)).Top(float32(center.Y-shPx/2)).
-		Size(float32(sw), float32(shPx)).
-		Font(boardFontFamily(font)).
-		FontSize(float32(size*cam.Z)).
-		LineHeight(1.3).
-		TextColor(boardColor(col)).
-		Background(ui.Transparent).
-		Padding(0).
-		Border(1, boardColor(pal.Accent.Alpha(0.55))).Radius(3).
-		FocusRing(false).
-		Label("Text")
-	if bold {
-		input.FontWeight(700)
-	}
-	if italic {
-		input.Italic()
-	}
-	_ = underline
-	switch align {
-	case "center", "middle":
-		input.TextAlign(ui.Center)
-	case "right", "end":
-		input.TextAlign(ui.End)
-	default:
-		input.TextAlign(ui.Start)
-	}
-	if deg := m.Rotation() * 180 / math.Pi; math.Abs(deg) > 0.01 {
-		input.Rotate(float32(deg))
-	}
-	if justOpened {
-		n := utf8.RuneCountInString(b.ed.EditText)
-		input.Focus().SetTextSelection(n, n)
-	}
-	input.OnChange(func() {
-		b.ed.EditChanged()
-		b.invalidate()
-	})
-	input.OnTextKey(func(k ui.TextKey) bool {
-		isFrame := sh != nil && sh.Type == doc.TypeFrame
-		if k.Key == ui.KeyEscape || (k.Key == ui.KeyEnter && (isFrame || k.Mods&(ui.Cmd|ui.Ctrl) != 0)) {
-			b.ed.EditText = k.Text()
-			b.ed.EditChanged()
-			b.ed.StopEditing()
-			b.canvasFocus = false
-			b.invalidate()
-			return true
+func (b *Feature) boardTextEditor() {
+	ui.DynamicOn(func() doc.ID {
+		_ = b.uiRev.Get()
+		if b.ed == nil {
+			return ""
 		}
-		return false
+		return b.ed.Editing
+	}, func(id doc.ID) {
+		if id == "" || b.ed == nil {
+			return
+		}
+		draft := ui.NewSignal(b.ed.EditText)
+		in := ui.TextAreaBase(draft)
+		n := utf8.RuneCountInString(b.ed.EditText)
+		in.SetTextSelection(n, n)
+		in.OnChange(func() {
+			b.ed.EditText = draft.Peek()
+			b.ed.EditChanged()
+			b.invalidate()
+		})
+		in.OnTextKey(func(k ui.TextKey) bool {
+			sh := b.ed.Doc.Shapes[id]
+			isFrame := sh != nil && sh.Type == doc.TypeFrame
+			if k.Key == ui.KeyEscape || (k.Key == ui.KeyEnter && (isFrame || k.Mods&(ui.Cmd|ui.Ctrl) != 0)) {
+				b.ed.EditText = k.Text()
+				b.ed.EditChanged()
+				b.ed.StopEditing()
+				b.canvasFocus = false
+				b.invalidate()
+				return true
+			}
+			return false
+		})
+		in.Style(b.live(func() s.Attr {
+			p := b.ed.Palette()
+			q := b.boardEditLayout()
+			weight := 400
+			if q.bold {
+				weight = 700
+			}
+			align := s.Start
+			switch q.align {
+			case "center", "middle":
+				align = s.Center
+			case "right", "end":
+				align = s.End
+			}
+			fs := q.fs
+			if !q.ok {
+				fs = 12
+			}
+			return s.Of(
+				s.Position(s.Absolute), s.Left(q.left), s.Top(q.top), s.Width(q.w), s.Height(q.h),
+				s.Font(boardFontFamily(q.font)), s.FontSize(fs), s.LineHeight(1.3),
+				s.TextColor(boardColor(q.col)), s.Background(s.Transparent), s.Padding(0),
+				s.BorderWidth(1), s.BorderColor(boardColor(p.Accent.Alpha(0.55))), s.Radius(3),
+				s.FontWeight(s.Weight(weight)), s.Italic(q.italic), s.TextAlign(align), s.Rotate(q.deg), s.CaretColor(boardColor(p.Accent)),
+			)
+		}))
+		in.Key("board-edit-" + string(id)).AutoFocus().Label("Text")
 	})
 }
 
@@ -444,232 +678,26 @@ func (b *Feature) boardToolbarBottom() float32 {
 	return 16
 }
 
-func (b *Feature) boardNavBar(c *ui.Context, l locales.Messages, pal *editor.Palette) {
-	m := b.boardChromeLayout()
-	pct := int(math.Round(b.ed.Cam().Z * 100))
-	nav := ui.Row(c.Key("board-nav")).Absolute().Left(m.navLeft).Bottom(16).Height(m.navH).
-		Padding(0, m.navPad, 0, m.navPad).Gap(m.navGap).Radius(m.navRad).Clip().AlignItems(ui.Center).
-		Background(boardColor(pal.Bar)).Border(0.5, boardColor(pal.Edge)).
-		Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.28))
-	nav.Children(func() {
-		undoBtn := b.boardNavIconBtn(c, pal, "board-undo", icons.ShotUndo, l.BoardUndo(), false)
-		if !b.ed.CanUndo() {
-			undoBtn.Disabled(true).Opacity(0.35)
-		}
-		if undoBtn.Clicked() && b.ed.CanUndo() {
-			b.ed.Undo()
-			b.invalidate()
-		}
-
-		redoBtn := b.boardNavIconBtn(c, pal, "board-redo", icons.ShotRedo, l.BoardRedo(), false)
-		if !b.ed.CanRedo() {
-			redoBtn.Disabled(true).Opacity(0.35)
-		}
-		if redoBtn.Clicked() && b.ed.CanRedo() {
-			b.ed.Redo()
-			b.invalidate()
-		}
-
-		ui.Box(c).Width(1).Height(m.sepH).Margin(0, m.sepMar, 0, m.sepMar).Background(boardColor(pal.Sep))
-
-		zout := b.boardNavIconBtn(c, pal, "board-zout", icons.Minus, l.BoardZoomOut(), false)
-		if zout.Clicked() {
-			b.ed.ZoomOut()
-			b.invalidate()
-		}
-
-		zbtn := ui.Row(c.Key("board-zoom-pct")).Height(m.zoomH).MinWidth(m.zoomMin).Padding(0, 4, 0, 4).Radius(m.navRad - 4).Center().
-			Label(l.BoardZoomLabel()).Tooltip(l.BoardZoomLabel())
-		if zbtn.Hovered() || b.zoomMenu {
-			zbtn.Background(boardColor(pal.BarHover))
-		}
-		zbtn.Children(func() {
-			ui.Text(c, fmt.Sprintf("%d%%", pct)).SingleLine().FontSize(m.zoomFs).FontWeight(500).TextColor(boardColor(pal.Ink2))
-		})
-		zbtn.PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item(l.BoardZoomIn()).Shortcut(ui.Cmd, ui.KeyEqual).Chosen() {
-				b.ed.ZoomIn()
-				b.invalidate()
-			}
-			if m.Item(l.BoardZoomOut()).Shortcut(ui.Cmd, ui.KeyMinus).Chosen() {
-				b.ed.ZoomOut()
-				b.invalidate()
-			}
-			m.Separator()
-			if m.Item(l.BoardZoomReset()).Shortcut(ui.Shift, ui.Key0).Chosen() {
-				b.ed.ResetZoom()
-				b.invalidate()
-			}
-			if m.Item(l.BoardZoomFit()).Shortcut(ui.Shift, ui.Key1).Chosen() {
-				b.ed.ZoomToFit()
-				b.invalidate()
-			}
-			if m.Item(l.BoardZoomFitSel()).Shortcut(ui.Shift, ui.Key2).Disabled(len(b.ed.Selection()) == 0).Chosen() {
-				b.ed.ZoomToSelection()
-				b.invalidate()
-			}
-			m.Separator()
-			miniLabel := l.BoardMinimapShow()
-			if b.minimap {
-				miniLabel = l.BoardMinimapHide()
-			}
-			if m.Item(miniLabel).Checked(b.minimap).Chosen() {
-				b.minimap = !b.minimap
-				b.invalidate()
-			}
-		}, b.popoverButtonOpts(pal, ui.AnchorTopStart, ui.AnchorBottomStart, &b.zoomMenu))
-
-		zin := b.boardNavIconBtn(c, pal, "board-zin", icons.Plus, l.BoardZoomIn(), false)
-		if zin.Clicked() {
-			b.ed.ZoomIn()
-			b.invalidate()
-		}
-
-		fitBtn := b.boardNavIconBtn(c, pal, "board-fit", boardFitSymbol, l.BoardZoomFit(), false)
-		if fitBtn.Clicked() {
-			b.ed.ZoomToFit()
-			b.invalidate()
-		}
-
-		miniBtn := b.boardNavIconBtn(c, pal, "board-mini", boardMinimapSymbol, l.BoardMinimapLabel(), b.minimap)
-		if miniBtn.Clicked() {
-			b.minimap = !b.minimap
-			b.invalidate()
-		}
-
-		ui.Box(c).Width(1).Height(m.sepH).Margin(0, m.sepMar, 0, m.sepMar).Background(boardColor(pal.Sep))
-
-		more := b.boardNavIconBtn(c, pal, "board-more", boardMoreSymbol, l.BoardMore(), b.moreMenu)
-		more.PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item(l.BoardToolImage()).Shortcut(ui.Cmd, ui.KeyU).Disabled(b.locked).Chosen() {
-				b.pickImage()
-			}
-			m.Separator()
-			curPaper := b.ed.Paper()
-			papers := []struct {
-				id    string
-				label string
-			}{
-				{doc.PaperDots, l.BoardPaperDots()},
-				{doc.PaperGrid, l.BoardPaperGrid()},
-				{doc.PaperLines, l.BoardPaperLines()},
-				{doc.PaperBlank, l.BoardPaperBlank()},
-			}
-			for _, p := range papers {
-				p := p
-				if m.Item(l.BoardPaperSection() + " · " + p.label).Checked(curPaper == p.id).Chosen() {
-					b.ed.SetPaper(p.id)
-					b.invalidate()
-				}
-			}
-			m.Separator()
-			curLook := b.ed.Look()
-			looks := []struct {
-				id    string
-				label string
-			}{
-				{doc.LookSketch, l.BoardLookSketch()},
-				{doc.LookClean, l.BoardLookClean()},
-				{doc.LookMono, l.BoardLookMono()},
-			}
-			for _, lk := range looks {
-				lk := lk
-				if m.Item(l.BoardLookSection() + " · " + lk.label).Checked(curLook == lk.id).Chosen() {
-					b.ed.SetLook(lk.id)
-					b.invalidate()
-				}
-			}
-			m.Separator()
-			dark := b.ed.DarkMode()
-			if m.Item(l.BoardThemeSection() + " · " + l.BoardThemeDark()).Checked(dark).Chosen() {
-				b.setDarkMode(true)
-			}
-			if m.Item(l.BoardThemeSection() + " · " + l.BoardThemeLight()).Checked(!dark).Chosen() {
-				b.setDarkMode(false)
-			}
-			m.Separator()
-			if m.Item(l.BoardFocusMode()).Shortcut(ui.Cmd, ui.KeyPeriod).Checked(b.focusMode).Chosen() {
-				b.toggleFocusMode()
-			}
-			if m.Item(l.BoardKeepTool()).Shortcut(0, ui.KeyQ).Checked(b.ed.ToolLocked).Chosen() {
-				b.ed.ToggleToolLock()
-				b.invalidate()
-			}
-			m.Separator()
-			if m.Item(l.BoardSnapAlways()).Checked(b.ed.Snap).Chosen() {
-				b.ed.ToggleSnap()
-				b.invalidate()
-			}
-			if m.Item(l.BoardSnapGrid()).Checked(b.ed.Grid).Shortcut(ui.Cmd, ui.KeyQuote).Chosen() {
-				b.ed.ToggleGrid()
-				b.invalidate()
-			}
-			m.Separator()
-			if m.Item(l.BoardRadialPalette()).Shortcut(0, ui.KeyC).Checked(b.radialOn).Chosen() {
-				b.openRadialPalette(b.hoverScreenPt)
-			}
-			m.Separator()
-			if m.Item(l.BoardExportPNG()).Chosen() {
-				b.exportPNGFile(nil)
-			}
-			if m.Item(l.BoardExportSVG()).Chosen() {
-				b.exportSVGFile(nil)
-			}
-			if m.Item(l.BoardExportBoard()).Chosen() {
-				b.exportBoardFile()
-			}
-			if m.Item(l.BoardImportBoard()).Disabled(b.locked).Chosen() {
-				b.importBoardFile()
-			}
-		}, b.popoverButtonOpts(pal, ui.AnchorTopStart, ui.AnchorBottomStart, &b.moreMenu))
-	})
-}
-
-func (b *Feature) boardNavIconBtn(c *ui.Context, pal *editor.Palette, key string, icon *ui.SVG, label string, active bool) ui.Element {
-	sz := float32(25)
-	rad := float32(7)
-	if b != nil {
-		m := b.boardChromeLayout()
-		sz = m.navBtn
-		rad = m.navRad - 4
-	}
-	btn := ui.Row(c.Key(key)).Size(sz, sz).Radius(rad).Center().Label(label).Tooltip(label)
-	switch {
-	case active:
-		btn.Background(boardColor(pal.AccentFill))
-	case btn.Hovered():
-		btn.Background(boardColor(pal.BarHover))
-	}
-	btn.Children(func() {
-		col := pal.Ink2
-		if active {
-			col = pal.Accent
-		}
-		ui.Icon(c, icon).Size(15, 15).TextColor(boardColor(col))
-	})
-	return btn
-}
-
-func (b *Feature) popoverButtonOpts(pal *editor.Palette, at, self ui.Anchor, open *bool) ui.PopoverMenuButtonOptions {
+func (b *Feature) boardPopoverMenuOpts(side ui.Side, align s.Alignment, open *ui.Signal[bool], gap float32) ui.PopoverMenuButtonOptions {
+	light, dark := editor.LightPalette, editor.DarkPalette
+	panel := s.Of(
+		s.Background(s.LightDark(boardColor(light.Bar), boardColor(dark.Bar))),
+		s.Radius(10), s.BorderWidth(0.5),
+		s.BorderColor(s.LightDark(boardColor(light.Edge), boardColor(dark.Edge))),
+		s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 36, Spread: 0, Color: s.RGBA(0, 0, 0, 0.38)}),
+	)
 	return ui.PopoverMenuButtonOptions{
-		At:   at,
-		Self: self,
-		Open: open,
-		Panel: func(panel ui.Element) {
-			panel.Background(boardColor(pal.Bar)).Radius(10).
-				Border(0.5, boardColor(pal.Edge)).
-				NoShadow().Shadow(0, 14, 36, 0, ui.RGBA(0, 0, 0, 0.38))
-		},
-		Item: func(item ui.Element) {
-			item.Radius(6)
-		},
+		Placement: ui.Placement{Side: side, Align: align, Offset: gap},
+		Open:      open,
+		Panel:     panel,
+		Item:      s.Radius(6),
 	}
 }
 
-func (b *Feature) boardDeleteModal(c *ui.Context, l locales.Messages, pal *editor.Palette) {
-	name := b.currentTitle(l)
-	b.boardConfirmModal(c, l, pal, "board-del",
-		l10n.OSText(l.BoardDeleteConfirm(name), l.BoardDeleteConfirmWin(name)),
+func (b *Feature) boardDeleteModal(l locales.Messages) {
+	title := b.currentTitle(l)
+	b.boardConfirmModal(l, "board-del",
+		l10n.OSText(l.BoardDeleteConfirm(title), l.BoardDeleteConfirmWin(title)),
 		l10n.OSText(l.BoardMoveToTrash(), l.BoardMoveToTrashWin()),
 		func() {
 			if err := b.trashCurrent(); err != nil {
@@ -682,12 +710,14 @@ func (b *Feature) boardDeleteModal(c *ui.Context, l locales.Messages, pal *edito
 		})
 }
 
-func (b *Feature) boardPageDeleteModal(c *ui.Context, l locales.Messages, pal *editor.Palette) {
+func (b *Feature) boardPageDeleteModal(l locales.Messages) {
 	name := ""
-	if pg := b.ed.ActivePageInfo(); pg != nil {
-		name = b.pageTitle(l, pg)
+	if b.ed != nil {
+		if pg := b.ed.ActivePageInfo(); pg != nil {
+			name = b.pageTitle(l, pg)
+		}
 	}
-	b.boardConfirmModal(c, l, pal, "board-page-del",
+	b.boardConfirmModal(l, "board-page-del",
 		l.BoardPageDeleteConfirm(name), l.BoardDeleteAction(),
 		func() {
 			if err := b.ed.DeletePage(b.ed.Page); err != nil {
@@ -702,38 +732,56 @@ func (b *Feature) boardPageDeleteModal(c *ui.Context, l locales.Messages, pal *e
 		})
 }
 
-// boardConfirmModal renders the shared destructive-action dialog used for
-// trashing a board and deleting a page.
-func (b *Feature) boardConfirmModal(c *ui.Context, l locales.Messages, pal *editor.Palette, key, body, okLabel string, ok, cancel func()) {
-	backdrop := ui.Box(c.Key(key + "-modal")).Modal().Absolute().Top(0).Left(0).Fill().
-		Background(ui.RGBA(0, 0, 0, 0.45)).Center()
+func (b *Feature) boardConfirmModal(l locales.Messages, key, body, okLabel string, ok, cancel func()) {
+	backdrop := ui.Box().Key(key+"-modal").Modal().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGBA(0, 0, 0, 0.45)), s.Align(s.Center), s.Justify(s.Center))
 	backdrop.Children(func() {
-		if c.Shortcut(0, ui.KeyEscape) && cancel != nil {
-			cancel()
-		}
-		card := ui.Column(c.Key(key+"-card")).Width(320).Padding(16, 16, 14, 16).Gap(14).
-			Radius(12).Clip().Background(boardColor(pal.Bar)).Border(0.5, boardColor(pal.Edge)).
-			Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.45))
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+		card := ui.Column().Key(key + "-card").Style(b.live(func() s.Attr {
+			p := b.ed.Palette()
+			return s.Of(
+				s.Width(320), s.Padding(16, 16, 14, 16), s.Gap(14), s.Radius(12), s.Overflow(s.Clip),
+				s.Background(boardColor(p.Bar)), s.BorderWidth(0.5), s.BorderColor(boardColor(p.Edge)),
+				s.Shadow(s.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}),
+			)
+		}))
 		card.Children(func() {
-			ui.Text(c, body).FontSize(13).LineHeight(1.45).TextColor(boardColor(pal.Ink))
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-				btn := ui.Row(c.Key(key+"-cancel")).Height(28).Padding(0, 12, 0, 12).Radius(7).Center().
-					Background(boardColor(pal.BarActive)).Label(l.BoardCancel())
+			ui.Text(body).Style(s.FontSize(13), s.LineHeight(1.45), b.live(func() s.Attr {
+				return s.TextColor(boardColor(b.ed.Palette().Ink))
+			}))
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+				btn := ui.Row().Key(key + "-cancel").Style(
+					b.live(func() s.Attr {
+						p := b.ed.Palette()
+						return s.Of(
+							s.Height(28), s.Padding(0, 12, 0, 12), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
+							s.Background(boardColor(p.BarActive)), s.Hover(s.Background(boardColor(p.BarHover))),
+						)
+					}),
+				).Label(l.BoardCancel())
 				btn.Children(func() {
-					ui.Text(c, l.BoardCancel()).SingleLine().FontSize(12).FontWeight(500).TextColor(boardColor(pal.Ink))
+					ui.Text(l.BoardCancel()).Style(s.SingleLine(true), s.FontSize(12), s.FontWeight(500), b.live(func() s.Attr {
+						return s.TextColor(boardColor(b.ed.Palette().Ink))
+					}))
 				})
-				if btn.Clicked() && cancel != nil {
-					cancel()
-				}
+				btn.OnClick(func() {
+					if cancel != nil {
+						cancel()
+					}
+				})
 
-				del := ui.Row(c.Key(key+"-ok")).Height(28).Padding(0, 12, 0, 12).Radius(7).Center().
-					Background(theme.Danger).Label(okLabel)
+				del := ui.Row().Key(key+"-ok").Style(s.Height(28), s.Padding(0, 12, 0, 12), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.Danger)).Label(okLabel)
 				del.Children(func() {
-					ui.Text(c, okLabel).SingleLine().FontSize(12).FontWeight(600).TextColor(ui.Hex("#FFFFFF"))
+					ui.Text(okLabel).Style(s.SingleLine(true), s.FontSize(12), s.FontWeight(600), s.TextColor(s.Hex("#FFFFFF")))
 				})
-				if del.Clicked() && ok != nil {
-					ok()
-				}
+				del.OnClick(func() {
+					if ok != nil {
+						ok()
+					}
+				})
 			})
 		})
 	})
@@ -820,68 +868,87 @@ func (b *Feature) paintPaper(p *ui.Painter, r ui.Rect, pal *editor.Palette) {
 	}
 }
 
-func (b *Feature) boardSubBar(c *ui.Context, l locales.Messages, pal *editor.Palette) {
-	switch b.ed.Tool {
-	case editor.ToolDraw, editor.ToolEraser:
-	default:
-		return
-	}
-	wrap := ui.Row(c.Key("board-subbar-wrap")).Absolute().Left(0).Right(0).Bottom(b.boardToolbarBottom() + b.boardToolbarHeight() + 8).Justify(ui.Center).PassThrough()
-	wrap.Children(func() {
-		sub := ui.Row(c.Key("board-subbar")).Height(34).Padding(0, 6, 0, 6).Gap(2).Radius(10).Clip().AlignItems(ui.Center).
-			Background(boardColor(pal.Bar)).Border(0.5, boardColor(pal.Edge)).
-			Shadow(0, 6, 18, 0, ui.RGBA(0, 0, 0, 0.24))
-		sub.Children(func() {
-			if b.ed.Tool == editor.ToolDraw {
-				pens := []struct {
-					id    string
-					label string
-				}{
-					{"normal", l.BoardPenNormal()},
-					{"pen", l.BoardPenFountain()},
-					{"marker", l.BoardPenMarker()},
-				}
-				for _, pk := range pens {
-					btn := b.boardPillTab(c, pal, "board-pen-"+pk.id, pk.label, b.ed.Next.PenKind == pk.id)
-					if btn.Clicked() {
-						b.ed.SetPenKind(pk.id)
-						b.invalidate()
+func (b *Feature) boardSubBar(l locales.Messages) {
+	b.liveShow(func() bool {
+		return b.ed.Tool == editor.ToolDraw || b.ed.Tool == editor.ToolEraser
+	}, func() {
+		wrap := ui.Row().Key("board-subbar-wrap").Style(b.live(func() s.Attr {
+			return s.Of(
+				s.Position(s.Absolute), s.Left(0), s.Right(0),
+				s.Bottom(b.boardToolbarBottom()+b.boardToolbarHeight()+8), s.Justify(s.Center),
+			)
+		})).PassThrough(true)
+		wrap.Children(func() {
+			sub := ui.Row().Key("board-subbar").Style(b.live(func() s.Attr {
+				p := b.ed.Palette()
+				return s.Of(
+					s.Height(34), s.Padding(0, 6, 0, 6), s.Gap(2), s.Radius(10), s.Overflow(s.Clip), s.Align(s.Center),
+					s.Background(boardColor(p.Bar)), s.BorderWidth(0.5), s.BorderColor(boardColor(p.Edge)),
+					s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: s.RGBA(0, 0, 0, 0.24)}),
+				)
+			}))
+			sub.Children(func() {
+				b.liveShow(func() bool { return b.ed.Tool == editor.ToolDraw }, func() {
+					pens := []struct {
+						id    string
+						label string
+					}{
+						{"normal", l.BoardPenNormal()},
+						{"pen", l.BoardPenFountain()},
+						{"marker", l.BoardPenMarker()},
 					}
-				}
-				return
-			}
-			modes := []struct {
-				mode  editor.EraserMode
-				label string
-			}{
-				{editor.EraserObject, l.BoardEraserObject()},
-				{editor.EraserPartial, l.BoardEraserPartial()},
-			}
-			for _, em := range modes {
-				btn := b.boardPillTab(c, pal, "board-eraser-"+string(em.mode), em.label, b.ed.Next.EraserMode == em.mode)
-				if btn.Clicked() {
-					b.ed.SetEraserMode(em.mode)
-					b.invalidate()
-				}
-			}
+					for _, pk := range pens {
+						pk := pk
+						btn := b.boardPillTab("board-pen-"+pk.id, pk.label, func() bool { return b.ed.Next.PenKind == pk.id })
+						btn.OnClick(func() {
+							b.ed.SetPenKind(pk.id)
+							b.invalidate()
+						})
+					}
+				}, func() {
+					modes := []struct {
+						mode  editor.EraserMode
+						label string
+					}{
+						{editor.EraserObject, l.BoardEraserObject()},
+						{editor.EraserPartial, l.BoardEraserPartial()},
+					}
+					for _, em := range modes {
+						em := em
+						btn := b.boardPillTab("board-eraser-"+string(em.mode), em.label, func() bool { return b.ed.Next.EraserMode == em.mode })
+						btn.OnClick(func() {
+							b.ed.SetEraserMode(em.mode)
+							b.invalidate()
+						})
+					}
+				})
+			})
 		})
 	})
 }
 
-func (b *Feature) boardPillTab(c *ui.Context, pal *editor.Palette, key, label string, active bool) ui.Element {
-	btn := ui.Row(c.Key(key)).Height(24).Padding(0, 9, 0, 9).Radius(7).Center().Label(label)
-	switch {
-	case active:
-		btn.Background(boardColor(pal.AccentFill))
-	case btn.Hovered():
-		btn.Background(boardColor(pal.BarHover))
-	}
-	btn.Children(func() {
-		col := pal.Ink2
-		if active {
-			col = pal.Accent
+func (b *Feature) boardPillTab(key, label string, active func() bool) ui.Element {
+	btn := ui.Row().Key(key).Style(b.live(func() s.Attr {
+		p := b.ed.Palette()
+		bg := s.Transparent
+		hover := boardColor(p.BarHover)
+		if active() {
+			bg, hover = boardColor(p.AccentFill), boardColor(p.AccentFill)
 		}
-		ui.Text(c, label).SingleLine().FontSize(11.5).FontWeight(500).TextColor(boardColor(col))
+		return s.Of(
+			s.Height(24), s.Padding(0, 9, 0, 9), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(bg), s.Hover(s.Background(hover)),
+		)
+	})).Label(label)
+	btn.Children(func() {
+		ui.Text(label).Style(s.SingleLine(true), s.FontSize(11.5), s.FontWeight(500), s.TextColor(func() s.Color {
+			_ = b.uiRev.Get()
+			p := b.ed.Palette()
+			if active() {
+				return boardColor(p.Accent)
+			}
+			return boardColor(p.Ink2)
+		}))
 	})
 	return btn
 }
@@ -892,217 +959,274 @@ func (b *Feature) chooseTool(t editor.Tool) {
 	b.invalidate()
 }
 
-func (b *Feature) boardToolbar(c *ui.Context, l locales.Messages, pal *editor.Palette) {
-	m := b.boardChromeLayout()
-	compact, stacked, alignEnd := m.compact, m.stacked, m.alignEnd
-	wrap := ui.Row(c.Key("board-tools-wrap")).Absolute().Left(0).Right(0).Bottom(b.boardToolbarBottom()).PassThrough()
-	switch {
-	case stacked:
-		wrap.Justify(ui.Center)
-	case alignEnd:
-		wrap.Justify(ui.End).Padding(0, m.navLeft, 0, 0)
-	default:
-		wrap.Justify(ui.Center)
-	}
+func (b *Feature) boardToolbar(l locales.Messages) {
+	wrap := ui.Row().Key("board-tools-wrap").Style(b.live(func() s.Attr {
+		m := b.boardChromeLayout()
+		attrs := []s.Attr{s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(b.boardToolbarBottom())}
+		switch {
+		case m.stacked:
+			attrs = append(attrs, s.Justify(s.Center))
+		case m.alignEnd:
+			attrs = append(attrs, s.Justify(s.End), s.Padding(0, m.navLeft, 0, 0))
+		default:
+			attrs = append(attrs, s.Justify(s.Center))
+		}
+		return s.Of(attrs...)
+	})).PassThrough(true)
 	wrap.Children(func() {
-		bar := ui.Row(c.Key("board-tools")).Height(m.barH).Padding(0, m.barPad, 0, m.barPad).Gap(m.barGap).Radius(m.barRad).Clip().AlignItems(ui.Center).
-			Background(boardColor(pal.Bar)).Border(0.5, boardColor(pal.Edge)).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.28))
+		bar := ui.Row().Key("board-tools").Style(b.live(func() s.Attr {
+			m := b.boardChromeLayout()
+			p := b.ed.Palette()
+			return s.Of(
+				s.Height(m.barH), s.Padding(0, m.barPad, 0, m.barPad), s.Gap(m.barGap), s.Radius(m.barRad),
+				s.Overflow(s.Clip), s.Align(s.Center), s.Background(boardColor(p.Bar)),
+				s.BorderWidth(0.5), s.BorderColor(boardColor(p.Edge)),
+				s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: s.RGBA(0, 0, 0, 0.28)}),
+			)
+		}))
 		bar.Children(func() {
-			if b.boardToolBtn(c, pal, "tool-select", boardSelectSymbol, l.BoardToolSelect(), b.ed.Tool == editor.ToolSelect).Clicked() {
-				b.chooseTool(editor.ToolSelect)
-			}
-			if !compact && b.boardToolBtn(c, pal, "tool-lasso", boardLassoSymbol, l.BoardToolLasso(), b.ed.Tool == editor.ToolLasso).Clicked() {
-				b.chooseTool(editor.ToolLasso)
-			}
-			if b.boardToolBtn(c, pal, "tool-hand", boardHandSymbol, l.BoardToolHand(), b.ed.Tool == editor.ToolHand).Clicked() {
-				b.chooseTool(editor.ToolHand)
-			}
-
-			ui.Box(c).Width(1).Height(22).Margin(0, 3, 0, 3).Background(boardColor(pal.Sep))
-
-			if b.boardToolBtn(c, pal, "tool-draw", icons.Pencil, l.BoardToolDraw(), b.ed.Tool == editor.ToolDraw).Clicked() {
-				b.chooseTool(editor.ToolDraw)
-			}
-			if b.boardToolBtn(c, pal, "tool-hilite", boardHiliteSymbol, l.BoardToolHighlight(), b.ed.Tool == editor.ToolHighlight).Clicked() {
-				b.chooseTool(editor.ToolHighlight)
-			}
-			if b.boardToolBtn(c, pal, "tool-eraser", boardEraserSymbol, l.BoardToolEraser(), b.ed.Tool == editor.ToolEraser).Clicked() {
-				b.chooseTool(editor.ToolEraser)
-			}
-			if b.boardToolBtn(c, pal, "tool-laser", boardLaserSymbol, l.BoardToolLaser(), b.ed.Tool == editor.ToolLaser).Clicked() {
-				b.chooseTool(editor.ToolLaser)
-			}
-
-			ui.Box(c).Width(1).Height(22).Margin(0, 3, 0, 3).Background(boardColor(pal.Sep))
-
-			shapeBtn := b.boardToolBtn(c, pal, "tool-shape", icons.ShotRect, l.BoardToolShape(), b.ed.Tool == editor.ToolGeo || b.shapeMenu)
-			if shapeBtn.Clicked() {
-				b.shapeMenu = !b.shapeMenu
-				b.invalidate()
-			}
-			ui.PopoverBase(c, shapeBtn, &b.shapeMenu, func(panel ui.Element) {
-				panel.AttachTo(shapeBtn, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 8, 0).
-					Padding(10).Radius(12).Clip().Background(boardColor(pal.Bar)).
-					Border(0.5, boardColor(pal.Edge)).
-					Shadow(0, 14, 36, 0, ui.RGBA(0, 0, 0, 0.38))
+			b.boardToolBtn("tool-select", boardSelectSymbol, l.BoardToolSelect(), func() bool {
+				return b.ed.Tool == editor.ToolSelect
+			}).OnClick(func() { b.chooseTool(editor.ToolSelect) })
+			b.liveShow(func() bool { return !b.boardChromeLayout().compact }, func() {
+				b.boardToolBtn("tool-lasso", boardLassoSymbol, l.BoardToolLasso(), func() bool {
+					return b.ed.Tool == editor.ToolLasso
+				}).OnClick(func() { b.chooseTool(editor.ToolLasso) })
+			})
+			b.boardToolBtn("tool-hand", boardHandSymbol, l.BoardToolHand(), func() bool {
+				return b.ed.Tool == editor.ToolHand
+			}).OnClick(func() { b.chooseTool(editor.ToolHand) })
+			ui.Box().Style(s.Width(1), s.Height(22), s.Margin(0, 3, 0, 3), b.live(func() s.Attr {
+				return s.Background(boardColor(b.ed.Palette().Sep))
+			}))
+			b.boardToolBtn("tool-draw", icons.Pencil, l.BoardToolDraw(), func() bool {
+				return b.ed.Tool == editor.ToolDraw
+			}).OnClick(func() { b.chooseTool(editor.ToolDraw) })
+			b.boardToolBtn("tool-hilite", boardHiliteSymbol, l.BoardToolHighlight(), func() bool {
+				return b.ed.Tool == editor.ToolHighlight
+			}).OnClick(func() { b.chooseTool(editor.ToolHighlight) })
+			b.boardToolBtn("tool-eraser", boardEraserSymbol, l.BoardToolEraser(), func() bool {
+				return b.ed.Tool == editor.ToolEraser
+			}).OnClick(func() { b.chooseTool(editor.ToolEraser) })
+			b.boardToolBtn("tool-laser", boardLaserSymbol, l.BoardToolLaser(), func() bool {
+				return b.ed.Tool == editor.ToolLaser
+			}).OnClick(func() { b.chooseTool(editor.ToolLaser) })
+			ui.Box().Style(s.Width(1), s.Height(22), s.Margin(0, 3, 0, 3), b.live(func() s.Attr {
+				return s.Background(boardColor(b.ed.Palette().Sep))
+			}))
+			shapeBtn := b.boardToolBtn("tool-shape", icons.ShotRect, l.BoardToolShape(), func() bool {
+				return b.ed.Tool == editor.ToolGeo || b.shapeMenu
+			})
+			shapeBtn.OnClick(func() {
+				b.toggleMenu(&b.shapeMenu, b.menuShape)
+			})
+			ui.PopoverBase(shapeBtn, b.menuShape, func(panel ui.Element) {
+				panel.Style(b.live(func() s.Attr {
+					p := b.ed.Palette()
+					return s.Of(
+						s.Padding(10), s.Radius(12), s.Overflow(s.Clip), s.Background(boardColor(p.Bar)),
+						s.BorderWidth(0.5), s.BorderColor(boardColor(p.Edge)),
+						s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 36, Spread: 0, Color: s.RGBA(0, 0, 0, 0.38)}),
+					)
+				}))
 				panel.Children(func() {
 					const cols = 4
-					ui.Column(c.Key("shape-grid")).Gap(4).Children(func() {
+					ui.Column().Key("shape-grid").Style(s.Gap(4)).Children(func() {
 						for row := 0; row < len(editor.GeoKinds); row += cols {
 							end := min(row+cols, len(editor.GeoKinds))
-							ui.Row(c).Gap(4).Children(func() {
+							ui.Row().Style(s.Gap(4)).Children(func() {
 								for _, kind := range editor.GeoKinds[row:end] {
 									kind := kind
 									label := boardShapeName(l, kind)
-									active := b.ed.Tool == editor.ToolGeo && b.ed.Next.Geo == kind
-									cell := ui.Row(c.Key("shape-"+kind)).Width(112).Height(28).
-										Padding(0, 8, 0, 8).Radius(7).AlignItems(ui.Center).
-										Label(label).Tooltip(label)
-									switch {
-									case active:
-										cell.Background(boardColor(pal.AccentFill))
-									case cell.Hovered():
-										cell.Background(boardColor(pal.BarHover))
+									active := func() bool {
+										return b.ed.Tool == editor.ToolGeo && b.ed.Next.Geo == kind
 									}
-									cell.Children(func() {
-										col := pal.Ink2
-										if active {
-											col = pal.Accent
+									cell := ui.Row().Key("shape-" + kind).Style(b.live(func() s.Attr {
+										p := b.ed.Palette()
+										bg := s.Transparent
+										hover := boardColor(p.BarHover)
+										if active() {
+											bg, hover = boardColor(p.AccentFill), boardColor(p.AccentFill)
 										}
-										ui.Text(c, label).SingleLine().FontSize(11.5).FontWeight(500).TextColor(boardColor(col))
+										return s.Of(
+											s.Width(112), s.Height(28), s.Padding(0, 8, 0, 8), s.Radius(7), s.Align(s.Center),
+											s.Background(bg), s.Hover(s.Background(hover)),
+										)
+									})).Label(label).Tooltip(label)
+									cell.Children(func() {
+										ui.Text(label).Style(s.SingleLine(true), s.FontSize(11.5), s.FontWeight(500), s.TextColor(func() s.Color {
+											_ = b.uiRev.Get()
+											p := b.ed.Palette()
+											if active() {
+												return boardColor(p.Accent)
+											}
+											return boardColor(p.Ink2)
+										}))
 									})
-									if cell.Clicked() {
+									cell.OnClick(func() {
 										b.ed.SetGeoTool(kind)
-										b.shapeMenu = false
+										b.setMenu(&b.shapeMenu, b.menuShape, false)
 										b.canvasFocus = false
 										b.invalidate()
-									}
+									})
 								}
 							})
 						}
 					})
 				})
+			}, ui.Placement{Side: ui.SideTop, Align: s.Center, Offset: 8})
+
+			b.boardToolBtn("tool-arrow", boardArrowSymbol, l.BoardToolArrow(), func() bool {
+				return b.ed.Tool == editor.ToolArrow
+			}).OnClick(func() { b.chooseTool(editor.ToolArrow) })
+			b.liveShow(func() bool { return !b.boardChromeLayout().compact }, func() {
+				b.boardToolBtn("tool-line", boardLineSymbol, l.BoardToolLine(), func() bool {
+					return b.ed.Tool == editor.ToolLine
+				}).OnClick(func() { b.chooseTool(editor.ToolLine) })
+				b.boardToolBtn("tool-frame", boardFrameSymbol, l.BoardToolFrame(), func() bool {
+					return b.ed.Tool == editor.ToolFrame
+				}).OnClick(func() { b.chooseTool(editor.ToolFrame) })
+			})
+			b.boardToolBtn("tool-text", icons.Text, l.BoardToolText(), func() bool {
+				return b.ed.Tool == editor.ToolText
+			}).OnClick(func() { b.chooseTool(editor.ToolText) })
+			b.liveShow(func() bool { return !b.boardChromeLayout().compact }, func() {
+				b.boardToolBtn("tool-note", icons.Note, l.BoardToolNote(), func() bool {
+					return b.ed.Tool == editor.ToolNote
+				}).OnClick(func() { b.chooseTool(editor.ToolNote) })
+			})
+			b.boardToolBtn("tool-image", icons.Image, l.BoardToolImage(), func() bool { return false }).OnClick(func() {
+				b.pickImage()
 			})
 
-			if b.boardToolBtn(c, pal, "tool-arrow", boardArrowSymbol, l.BoardToolArrow(), b.ed.Tool == editor.ToolArrow).Clicked() {
-				b.chooseTool(editor.ToolArrow)
-			}
-			if !compact && b.boardToolBtn(c, pal, "tool-line", boardLineSymbol, l.BoardToolLine(), b.ed.Tool == editor.ToolLine).Clicked() {
-				b.chooseTool(editor.ToolLine)
-			}
-			if !compact && b.boardToolBtn(c, pal, "tool-frame", boardFrameSymbol, l.BoardToolFrame(), b.ed.Tool == editor.ToolFrame).Clicked() {
-				b.chooseTool(editor.ToolFrame)
-			}
-			if b.boardToolBtn(c, pal, "tool-text", icons.Text, l.BoardToolText(), b.ed.Tool == editor.ToolText).Clicked() {
-				b.chooseTool(editor.ToolText)
-			}
-			if !compact && b.boardToolBtn(c, pal, "tool-note", icons.Note, l.BoardToolNote(), b.ed.Tool == editor.ToolNote).Clicked() {
-				b.chooseTool(editor.ToolNote)
-			}
-			if b.boardToolBtn(c, pal, "tool-image", icons.Image, l.BoardToolImage(), false).Clicked() {
-				b.pickImage()
-			}
-			if compact {
-				active := b.ed.ToolLocked || b.ed.Tool == editor.ToolLasso || b.ed.Tool == editor.ToolLine ||
-					b.ed.Tool == editor.ToolFrame || b.ed.Tool == editor.ToolNote
-				tools := b.boardToolBtn(c, pal, "tool-more", boardMoreSymbol, l.BoardMoreTools(), active || b.toolMenu)
-				if tools.Clicked() {
-					b.toolMenu = !b.toolMenu
-					b.invalidate()
-				}
-				ui.PopoverBase(c, tools, &b.toolMenu, func(panel ui.Element) {
-					panel.AttachTo(tools, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(0, 0, 8, 0).
-						Padding(6).Radius(12).Clip().Background(boardColor(pal.Bar)).
-						Border(0.5, boardColor(pal.Edge)).
-						Shadow(0, 14, 36, 0, ui.RGBA(0, 0, 0, 0.38))
+			b.liveShow(func() bool { return b.boardChromeLayout().compact }, func() {
+				tools := b.boardToolBtn("tool-more", boardMoreSymbol, l.BoardMoreTools(), func() bool {
+					if b.toolMenu {
+						return true
+					}
+					return b.ed.ToolLocked || b.ed.Tool == editor.ToolLasso || b.ed.Tool == editor.ToolLine ||
+						b.ed.Tool == editor.ToolFrame || b.ed.Tool == editor.ToolNote
+				})
+				tools.OnClick(func() {
+					b.toggleMenu(&b.toolMenu, b.menuTool)
+				})
+				ui.PopoverBase(tools, b.menuTool, func(panel ui.Element) {
+					panel.Style(b.live(func() s.Attr {
+						p := b.ed.Palette()
+						return s.Of(
+							s.Padding(6), s.Radius(12), s.Overflow(s.Clip), s.Background(boardColor(p.Bar)),
+							s.BorderWidth(0.5), s.BorderColor(boardColor(p.Edge)),
+							s.Shadow(s.BoxShadow{X: 0, Y: 14, Blur: 36, Spread: 0, Color: s.RGBA(0, 0, 0, 0.38)}),
+						)
+					}))
 					panel.Children(func() {
 						rows := []struct {
 							id       string
 							label    string
 							icon     *ui.SVG
 							shortcut string
-							on       bool
+							on       func() bool
 							act      func()
 						}{
-							{"lasso", l.BoardToolLasso(), boardLassoSymbol, "S", b.ed.Tool == editor.ToolLasso,
+							{"lasso", l.BoardToolLasso(), boardLassoSymbol, "S", func() bool { return b.ed.Tool == editor.ToolLasso },
 								func() { b.chooseTool(editor.ToolLasso) }},
-							{"line", l.BoardToolLine(), boardLineSymbol, "L", b.ed.Tool == editor.ToolLine,
+							{"line", l.BoardToolLine(), boardLineSymbol, "L", func() bool { return b.ed.Tool == editor.ToolLine },
 								func() { b.chooseTool(editor.ToolLine) }},
-							{"frame", l.BoardToolFrame(), boardFrameSymbol, "F", b.ed.Tool == editor.ToolFrame,
+							{"frame", l.BoardToolFrame(), boardFrameSymbol, "F", func() bool { return b.ed.Tool == editor.ToolFrame },
 								func() { b.chooseTool(editor.ToolFrame) }},
-							{"note", l.BoardToolNote(), icons.Note, "N", b.ed.Tool == editor.ToolNote,
+							{"note", l.BoardToolNote(), icons.Note, "N", func() bool { return b.ed.Tool == editor.ToolNote },
 								func() { b.chooseTool(editor.ToolNote) }},
-							{"lock", l.BoardKeepTool(), boardToolLockSymbol, "Q", b.ed.ToolLocked,
+							{"lock", l.BoardKeepTool(), boardToolLockSymbol, "Q", func() bool { return b.ed.ToolLocked },
 								func() { b.ed.ToggleToolLock(); b.invalidate() }},
 						}
 						for _, row := range rows {
 							row := row
-							item := ui.Row(c.Key("tool-more-"+row.id)).Width(170).Height(28).Radius(7).
-								Padding(0, 8, 0, 8).Gap(8).AlignItems(ui.Center).Label(row.label).Tooltip(row.label)
-							switch {
-							case row.on:
-								item.Background(boardColor(pal.AccentFill))
-							case item.Hovered():
-								item.Background(boardColor(pal.BarHover))
-							}
-							item.Children(func() {
-								col := pal.Ink2
-								if row.on {
-									col = pal.Accent
+							item := ui.Row().Key("tool-more-" + row.id).Style(b.live(func() s.Attr {
+								p := b.ed.Palette()
+								bg := s.Transparent
+								hover := boardColor(p.BarHover)
+								if row.on() {
+									bg, hover = boardColor(p.AccentFill), boardColor(p.AccentFill)
 								}
-								ui.Icon(c, row.icon).Size(14, 14).TextColor(boardColor(col))
-								ui.Text(c, row.label).SingleLine().FontSize(11.5).FontWeight(500).TextColor(boardColor(col)).Grow(1)
-								ui.Text(c, row.shortcut).SingleLine().FontSize(10.5).TextColor(boardColor(pal.Ink3))
+								return s.Of(
+									s.Width(170), s.Height(28), s.Radius(7), s.Padding(0, 8, 0, 8), s.Gap(8), s.Align(s.Center),
+									s.Background(bg), s.Hover(s.Background(hover)),
+								)
+							})).Label(row.label).Tooltip(row.label)
+							item.Children(func() {
+								col := func() s.Color {
+									_ = b.uiRev.Get()
+									p := b.ed.Palette()
+									if row.on() {
+										return boardColor(p.Accent)
+									}
+									return boardColor(p.Ink2)
+								}
+								ui.Icon(row.icon).Style(s.Width(14), s.Height(14), s.TextColor(col))
+								ui.Text(row.label).Style(s.SingleLine(true), s.FontSize(11.5), s.FontWeight(500), s.TextColor(col), s.Grow(1))
+								ui.Text(row.shortcut).Style(s.SingleLine(true), s.FontSize(10.5), b.live(func() s.Attr {
+									return s.TextColor(boardColor(b.ed.Palette().Ink3))
+								}))
 							})
-							if item.Clicked() {
+							item.OnClick(func() {
 								row.act()
-								b.toolMenu = false
+								b.setMenu(&b.toolMenu, b.menuTool, false)
 								b.canvasFocus = false
 								b.invalidate()
-							}
+							})
 						}
 					})
-				})
-			} else {
-				b.toolMenu = false
-			}
-			if !compact {
-				ui.Box(c).Width(1).Height(22).Margin(0, 3, 0, 3).Background(boardColor(pal.Sep))
-				if b.boardToolBtn(c, pal, "tool-lock", boardToolLockSymbol, l.BoardKeepTool(), b.ed.ToolLocked).Clicked() {
+				}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 8})
+			}, func() {
+				if b.toolMenu {
+					b.setMenu(&b.toolMenu, b.menuTool, false)
+				}
+			})
+
+			b.liveShow(func() bool { return !b.boardChromeLayout().compact }, func() {
+				ui.Box().Style(s.Width(1), s.Height(22), s.Margin(0, 3, 0, 3), b.live(func() s.Attr {
+					return s.Background(boardColor(b.ed.Palette().Sep))
+				}))
+				b.boardToolBtn("tool-lock", boardToolLockSymbol, l.BoardKeepTool(), func() bool {
+					return b.ed.ToolLocked
+				}).OnClick(func() {
 					b.ed.ToggleToolLock()
 					b.invalidate()
-				}
-			}
+				})
+			})
 		})
 	})
 }
 
-func (b *Feature) boardToolBtn(c *ui.Context, pal *editor.Palette, key string, icon *ui.SVG, label string, active bool) ui.Element {
-	sz := float32(30)
-	isz := float32(17)
-	rad := float32(7)
-	if b != nil {
+func (b *Feature) boardToolBtn(key string, icon *ui.SVG, label string, active func() bool) ui.Element {
+	btn := ui.Row().Key(key).Style(b.live(func() s.Attr {
 		m := b.boardChromeLayout()
-		sz = m.toolBtn
-		isz = m.toolIco
+		sz, rad := m.toolBtn, float32(7)
 		if m.fullTern {
 			rad = 10
 		}
-	}
-	btn := ui.Row(c.Key(key)).Size(sz, sz).Radius(rad).Center().Label(label).Tooltip(label)
-	switch {
-	case active:
-		btn.Background(boardColor(pal.AccentFill))
-	case btn.Hovered():
-		btn.Background(boardColor(pal.BarHover))
-	}
-	btn.Children(func() {
-		col := pal.Ink2
-		if active {
-			col = pal.Accent
+		p := b.ed.Palette()
+		bg := s.Transparent
+		hover := boardColor(p.BarHover)
+		if active() {
+			bg, hover = boardColor(p.AccentFill), boardColor(p.AccentFill)
 		}
-		ui.Icon(c, icon).Size(isz, isz).TextColor(boardColor(col))
+		return s.Of(
+			s.Width(sz), s.Height(sz), s.Radius(rad), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(bg), s.Hover(s.Background(hover)),
+		)
+	})).Label(label).Tooltip(label)
+	btn.OnClick(func() {})
+	btn.Children(func() {
+		ui.Icon(icon).Style(b.live(func() s.Attr {
+			m := b.boardChromeLayout()
+			p := b.ed.Palette()
+			col := p.Ink2
+			if active() {
+				col = p.Accent
+			}
+			return s.Of(s.Width(m.toolIco), s.Height(m.toolIco), s.TextColor(boardColor(col)))
+		}))
 	})
 	return btn
 }
@@ -1176,32 +1300,30 @@ func boardMods(m ui.Modifiers) editor.Mods {
 	}
 }
 
-// boardPasteTextMax caps a pasted text shape: a whole book would make every
-// layout pass measure megabytes and freeze the canvas.
-const boardPasteTextMax = 20_000
-
-func (b *Feature) canPaste(c *ui.Context) bool {
+func (b *Feature) canPaste() bool {
+	c := ui.Current()
 	if b.locked || b.ed == nil {
 		return false
 	}
 	if b.ed.HasClipboard() {
 		return true
 	}
-	return c != nil && len(c.Services().ClipboardFormats()) > 0
+	return c != nil && len(c.Clipboard().Formats()) > 0
 }
 
-func (b *Feature) pasteFromClipboard(c *ui.Context, pagePt *geo.Vec) bool {
+func (b *Feature) pasteFromClipboard(pagePt *geo.Vec) bool {
+	c := ui.Current()
 	if b.locked || b.ed == nil {
 		return false
 	}
-	if c != nil && b.internalClipboardCurrent(c) && b.ed.Paste() {
+	if c != nil && b.internalClipboardCurrent() && b.ed.Paste() {
 		b.invalidate()
 		return true
 	}
 	if c != nil {
-		formats := c.Services().ClipboardFormats()
+		formats := c.Clipboard().Formats()
 		if boardClipboardHasText(formats) {
-			return b.pasteTextAt(c, pagePt)
+			return b.pasteTextAt(pagePt)
 		}
 		if b.pasteImageAt(formats, pagePt) {
 			return true
@@ -1217,15 +1339,16 @@ func (b *Feature) pasteFromClipboard(c *ui.Context, pagePt *geo.Vec) bool {
 // pasteText turns clipboard text into one selected TypeText shape at the
 // pointer, or at the viewport center when the pointer has not been in the
 // canvas. It reports whether the paste was handled.
-func (b *Feature) pasteText(c *ui.Context) bool {
-	return b.pasteTextAt(c, nil)
+func (b *Feature) pasteText() bool {
+	return b.pasteTextAt(nil)
 }
 
-func (b *Feature) pasteTextAt(c *ui.Context, pagePt *geo.Vec) bool {
+func (b *Feature) pasteTextAt(pagePt *geo.Vec) bool {
+	c := ui.Current()
 	if b.locked || b.ed == nil || c == nil {
 		return true
 	}
-	data := c.Services().ReadClipboardData(transfer.Text)
+	data := c.Clipboard().Data(transfer.Text)
 	raw, err := data.Read(transfer.Text)
 	if err != nil {
 		return true
@@ -1243,7 +1366,7 @@ func (b *Feature) pasteTextAt(c *ui.Context, pagePt *geo.Vec) bool {
 		at = *pagePt
 	} else {
 		pt := b.hoverScreenPt
-		inside := b.stageRect.W > 0 && b.stageRect.Contains(float32(pt.X), float32(pt.Y))
+		inside := b.stageRect.W > 0 && b.stageRect.Contains(ui.Point{X: float32(pt.X), Y: float32(pt.Y)})
 		if !inside {
 			pt = geo.V(float64(b.stageRect.X+b.stageRect.W/2), float64(b.stageRect.Y+b.stageRect.H/2))
 			if b.stageRect.W <= 0 {
@@ -1257,43 +1380,17 @@ func (b *Feature) pasteTextAt(c *ui.Context, pagePt *geo.Vec) bool {
 	return true
 }
 
-func (b *Feature) handleCanvasInput(c *ui.Context, ev ui.InputEvent) bool {
+func (b *Feature) pointerSeconds() float64 {
+	return time.Since(b.t0).Seconds()
+}
+
+func (b *Feature) handleBoardPointer(ev ui.PointerEvent) {
 	if b.ed == nil || b.confirmDelete || b.confirmPageDelete {
-		return false
+		return
 	}
-	pt := geo.V(float64(ev.X), float64(ev.Y))
-	mods := boardMods(ev.Mods)
-	t := b.seconds(ev.Time)
 	switch ev.Kind {
-	case ui.InputScroll:
-		if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
-			// A discrete wheel (a mouse, or macOS without precise deltas) zooms
-			// in steps on both platforms; a trackpad pans with precise deltas.
-			if !ev.Precise {
-				if ev.DY < 0 {
-					b.ed.ZoomAt(pt, 1.2)
-				} else if ev.DY > 0 {
-					b.ed.ZoomAt(pt, 1/1.2)
-				}
-			} else {
-				b.ed.ZoomAt(pt, math.Exp(-float64(ev.DY)*0.01))
-			}
-		} else {
-			dx, dy := ev.DX, ev.DY
-			// Windows sends Shift+wheel as a vertical delta; Mac's system
-			// already turns it into DX, so swap only the discrete vertical form.
-			if ev.Mods&ui.Shift != 0 && !ev.Precise && dx == 0 {
-				dx, dy = dy, 0
-			}
-			b.ed.Pan(float64(dx), float64(dy))
-		}
-		b.invalidate()
-		return true
-	case ui.InputZoom:
-		b.ed.ZoomAt(pt, float64(ev.Scale))
-		b.invalidate()
-		return true
-	case ui.InputPointerDown:
+	case ui.PointerPress:
+		pt := geo.V(float64(ev.X), float64(ev.Y))
 		if b.radialOn && ev.Button == 0 {
 			b.radialOn = false
 			b.invalidate()
@@ -1304,381 +1401,437 @@ func (b *Feature) handleCanvasInput(c *ui.Context, ev ui.InputEvent) bool {
 				b.ed.RightClickAt(pt)
 				b.invalidate()
 			}
-			return false
+			return
 		}
 		if !b.locked || ev.Button == 2 || b.ed.SpaceHeld() || b.ed.Tool == editor.ToolHand {
-			b.ed.PointerDownPressure(float64(ev.X), float64(ev.Y), ev.Button, ev.Clicks, float64(ev.Pressure), ev.Pointer == ui.PointerPen, mods, t)
+			b.ed.PointerDownPressure(float64(ev.X), float64(ev.Y), ev.Button, ev.Clicks, float64(ev.Pressure), ev.Pointer == ui.PointerPen, boardMods(ev.Mods), b.pointerSeconds())
 			if b.ed.Editing == "" {
 				b.canvasFocus = false
 			}
 			b.invalidate()
-			return true
 		}
-	case ui.InputPointerMove:
-		b.hoverScreenPt = pt
-		b.ed.PointerMovePressure(float64(ev.X), float64(ev.Y), float64(ev.Pressure), ev.Pointer == ui.PointerPen, mods, t)
+	case ui.PointerMove:
+		b.hoverScreenPt = geo.V(float64(ev.X), float64(ev.Y))
+		b.ed.PointerMovePressure(float64(ev.X), float64(ev.Y), float64(ev.Pressure), ev.Pointer == ui.PointerPen, boardMods(ev.Mods), b.pointerSeconds())
 		b.invalidate()
-		return true
-	case ui.InputPointerUp:
+	case ui.PointerRelease:
 		if ev.Button == 1 {
-			return false
+			return
 		}
-		if ev.Canceled {
-			b.ed.Cancel()
+		b.ed.PointerUp(float64(ev.X), float64(ev.Y), boardMods(ev.Mods), b.pointerSeconds())
+		b.invalidate()
+	case ui.PointerCancel:
+		b.ed.Cancel()
+		b.invalidate()
+	}
+}
+
+func (b *Feature) handleBoardHover(x, y float32) {
+	if b.ed == nil || b.confirmDelete || b.confirmPageDelete {
+		return
+	}
+	b.hoverScreenPt = geo.V(float64(x), float64(y))
+	var mods ui.Modifiers
+	if c := ui.Current(); c != nil {
+		mods = c.Modifiers()
+	}
+	b.ed.PointerMovePressure(float64(x), float64(y), 0, false, boardMods(mods), b.pointerSeconds())
+	b.invalidate()
+}
+
+func (b *Feature) handleBoardScroll(ev ui.ScrollEvent) bool {
+	if b.ed == nil || b.confirmDelete || b.confirmPageDelete {
+		return false
+	}
+	pt := geo.V(float64(ev.X), float64(ev.Y))
+	if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
+		// A discrete wheel (a mouse, or macOS without precise deltas) zooms
+		// in steps on both platforms; a trackpad pans with precise deltas.
+		if !ev.Precise {
+			if ev.DY < 0 {
+				b.ed.ZoomAt(pt, 1.2)
+			} else if ev.DY > 0 {
+				b.ed.ZoomAt(pt, 1/1.2)
+			}
 		} else {
-			b.ed.PointerUp(float64(ev.X), float64(ev.Y), mods, t)
+			b.ed.ZoomAt(pt, math.Exp(-float64(ev.DY)*0.01))
 		}
+	} else {
+		dx, dy := ev.DX, ev.DY
+		// Windows sends Shift+wheel as a vertical delta; Mac's system
+		// already turns it into DX, so swap only the discrete vertical form.
+		if ev.Mods&ui.Shift != 0 && !ev.Precise && dx == 0 {
+			dx, dy = dy, 0
+		}
+		b.ed.Pan(float64(dx), float64(dy))
+	}
+	b.invalidate()
+	return true
+}
+
+func (b *Feature) handleBoardPinch(ev ui.Pinch) {
+	if b.ed == nil || b.confirmDelete || b.confirmPageDelete {
+		return
+	}
+	b.ed.ZoomAt(geo.V(float64(ev.X), float64(ev.Y)), float64(ev.Scale))
+	b.invalidate()
+}
+
+func (b *Feature) handleBoardKeyUp(ev ui.KeyEvent) bool {
+	if b.ed == nil || b.confirmDelete || b.confirmPageDelete {
+		return false
+	}
+	b.ed.ModsChanged(boardMods(ev.Mods))
+	if ev.Key == ui.KeySpace {
+		b.ed.SetSpace(false)
 		b.invalidate()
 		return true
-	case ui.InputKeyDown:
-		b.ed.ModsChanged(mods)
-		if ev.Key == ui.KeySpace {
-			b.ed.SetSpace(true)
-			b.invalidate()
-			return true
-		}
-		if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
-			switch ev.Key {
-			case ui.KeyZ:
-				if !b.locked {
-					if ev.Mods&ui.Shift != 0 {
-						b.ed.Redo()
-					} else {
-						b.ed.Undo()
-					}
-					b.invalidate()
-				}
-				return true
-			case ui.KeyY:
-				if !b.locked {
-					b.ed.Redo()
-					b.invalidate()
-				}
-				return true
-			case ui.KeyA:
-				b.ed.SelectAll()
-				b.invalidate()
-				return true
-			case ui.KeyC:
-				if ev.Mods&ui.Shift != 0 {
-					_ = b.copyAsPNG(b.ed.Selection(), false)
-				} else if ev.Mods&ui.Alt != 0 {
-					b.ed.CopyStyle()
-				} else {
-					b.copySelection(c)
-				}
-				b.invalidate()
-				return true
-			case ui.KeyX:
-				if !b.locked {
-					b.cutSelection(c)
-					b.invalidate()
-				}
-				return true
-			case ui.KeyU:
-				b.pickImage()
-				return true
-			case ui.KeyV:
-				if ev.Mods&ui.Alt != 0 {
-					if !b.locked {
-						b.ed.PasteStyle()
-						b.invalidate()
-					}
-					return true
-				}
-				if b.pasteFromClipboard(c, nil) {
-					return true
-				}
-			case ui.KeyD:
-				if !b.locked && b.ed.Duplicate() {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyG:
-				if !b.locked {
-					if ev.Mods&ui.Shift != 0 {
-						b.ed.UngroupSelected()
-					} else {
-						b.ed.GroupSelected()
-					}
-					b.invalidate()
-				}
-				return true
-			case ui.KeyL:
-				if !b.locked && ev.Mods&ui.Shift != 0 {
-					b.ed.ToggleLockSelected()
-					b.invalidate()
-					return true
-				}
-			case ui.KeyBracketRight:
-				if !b.locked {
-					if ev.Mods&ui.Shift != 0 {
-						b.ed.BringToFront()
-					} else {
-						b.ed.BringForward()
-					}
-					b.invalidate()
-				}
-				return true
-			case ui.KeyBracketLeft:
-				if !b.locked {
-					if ev.Mods&ui.Shift != 0 {
-						b.ed.SendToBack()
-					} else {
-						b.ed.SendBackward()
-					}
-					b.invalidate()
-				}
-				return true
-			case ui.KeyEqual:
-				b.ed.ZoomIn()
-				b.invalidate()
-				return true
-			case ui.KeyMinus:
-				b.ed.ZoomOut()
-				b.invalidate()
-				return true
-			case ui.Key0:
-				b.ed.ResetZoom()
-				b.invalidate()
-				return true
-			case ui.KeySlash:
-				b.setDarkMode(!b.ed.DarkMode())
-				return true
-			case ui.KeyN:
-				if err := b.newBoardDoc(); err != nil {
-					b.host.Report(err)
-				}
-				return true
-			case ui.KeyW:
-				b.close()
-				return true
-			case ui.KeyQuote:
-				b.ed.ToggleGrid()
-				b.invalidate()
-				return true
-			}
-			// Every other modified key stops here: an unbound Ctrl+S or a
-			// Ctrl+V whose clipboard had nothing to paste must not fall
-			// through and switch the tool under the bare key. The keys the
-			// bare handlers own keep their meaning with Cmd/Ctrl held:
-			// Cmd+Delete clears a selection, Cmd+arrow nudges it, Escape
-			// dismisses and Cmd+Enter edits.
-			if !boardEditingKey(ev.Key) {
-				return true
-			}
-		}
-		if ev.Mods&ui.Alt != 0 && ev.Mods&(ui.Cmd|ui.Ctrl) == 0 && !b.locked {
-			switch ev.Key {
-			case ui.KeyA:
-				if b.ed.AlignSelected("left") {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyH:
-				if ev.Mods&ui.Shift != 0 {
-					if b.ed.DistributeSelected("x") {
-						b.invalidate()
-						return true
-					}
-				} else if b.ed.AlignSelected("center") {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyD:
-				if b.ed.AlignSelected("right") {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyW:
-				if b.ed.AlignSelected("top") {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyV:
-				if ev.Mods&ui.Shift != 0 {
-					if b.ed.DistributeSelected("y") {
-						b.invalidate()
-						return true
-					}
-				} else if b.ed.AlignSelected("middle") {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyS:
-				if b.ed.AlignSelected("bottom") {
-					b.invalidate()
-					return true
-				}
-			}
-		}
-		if ev.Mods&ui.Shift != 0 && ev.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 {
-			switch ev.Key {
-			case ui.Key0:
-				b.ed.ResetZoom()
-				b.invalidate()
-				return true
-			case ui.Key1:
-				b.ed.ZoomToFit()
-				b.invalidate()
-				return true
-			case ui.Key2:
-				b.ed.ZoomToSelection()
-				b.invalidate()
-				return true
-			case ui.KeyH:
-				if !b.locked && b.ed.FlipSelected("x") {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyV:
-				if !b.locked && b.ed.FlipSelected("y") {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyPeriod:
-				if !b.locked && b.ed.RotateSelected90(1) {
-					b.invalidate()
-					return true
-				}
-			case ui.KeyComma:
-				if !b.locked && b.ed.RotateSelected90(-1) {
-					b.invalidate()
-					return true
-				}
-			}
-		}
+	}
+	return false
+}
+
+func (b *Feature) handleBoardKey(ev ui.KeyEvent) bool {
+	if b.ed == nil || b.confirmDelete || b.confirmPageDelete {
+		return false
+	}
+	mods := boardMods(ev.Mods)
+	b.ed.ModsChanged(mods)
+	if ev.Key == ui.KeySpace {
+		b.ed.SetSpace(true)
+		b.invalidate()
+		return true
+	}
+	if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
 		switch ev.Key {
-		case ui.KeyEscape:
-			if b.radialOn {
-				b.radialOn = false
+		case ui.KeyZ:
+			if !b.locked {
+				if ev.Mods&ui.Shift != 0 {
+					b.ed.Redo()
+				} else {
+					b.ed.Undo()
+				}
 				b.invalidate()
-				return true
 			}
-			hadState := b.ed.InGesture() || len(b.ed.Selection()) > 0 || b.ed.Editing != "" || b.ed.EditingVertices != "" || b.ed.Cropping != ""
-			b.ed.Cancel()
-			if !hadState && b.focusMode {
-				b.focusMode = false
-			}
-			b.invalidate()
 			return true
-		case ui.KeyQ:
-			b.ed.ToggleToolLock()
+		case ui.KeyY:
+			if !b.locked {
+				b.ed.Redo()
+				b.invalidate()
+			}
+			return true
+		case ui.KeyA:
+			b.ed.SelectAll()
 			b.invalidate()
 			return true
 		case ui.KeyC:
-			if !b.locked && ev.Mods == 0 {
-				if b.radialOn {
-					b.radialOn = false
-				} else {
-					b.openRadialPalette(b.hoverScreenPt)
-				}
-				b.invalidate()
-				return true
+			if ev.Mods&ui.Shift != 0 {
+				_ = b.copyAsPNG(b.ed.Selection(), false)
+			} else if ev.Mods&ui.Alt != 0 {
+				b.ed.CopyStyle()
+			} else {
+				b.copySelection()
 			}
-		case ui.KeyK:
-			b.ed.SetTool(editor.ToolLaser)
 			b.invalidate()
 			return true
-		case ui.KeyEnter:
-			if !b.locked && b.ed.EnterEdit() {
-				b.invalidate()
-				return true
-			}
-		case ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown:
-			if !b.locked && len(b.ed.Selection()) > 0 {
-				step := 1.0
-				if ev.Mods&ui.Shift != 0 {
-					step = 10.0
-				}
-				var dx, dy float64
-				switch ev.Key {
-				case ui.KeyLeft:
-					dx = -step
-				case ui.KeyRight:
-					dx = step
-				case ui.KeyUp:
-					dy = -step
-				case ui.KeyDown:
-					dy = step
-				}
-				b.ed.Nudge(dx, dy)
-				b.invalidate()
-				return true
-			}
-		case ui.KeyBackspace, ui.KeyDelete:
+		case ui.KeyX:
 			if !b.locked {
-				b.ed.DeleteSelected()
+				b.cutSelection()
 				b.invalidate()
 			}
+			return true
+		case ui.KeyU:
+			b.pickImage()
 			return true
 		case ui.KeyV:
-			b.ed.SetTool(editor.ToolSelect)
-			b.invalidate()
-			return true
-		case ui.KeyS:
-			b.ed.SetTool(editor.ToolLasso)
-			b.invalidate()
-			return true
-		case ui.KeyH:
-			b.ed.SetTool(editor.ToolHand)
-			b.invalidate()
-			return true
-		case ui.KeyD:
-			if ev.Mods&ui.Shift != 0 {
-				b.ed.SetTool(editor.ToolHighlight)
-			} else {
-				b.ed.SetTool(editor.ToolDraw)
+			if ev.Mods&ui.Alt != 0 {
+				if !b.locked {
+					b.ed.PasteStyle()
+					b.invalidate()
+				}
+				return true
 			}
-			b.invalidate()
-			return true
-		case ui.KeyE:
-			b.ed.SetTool(editor.ToolEraser)
-			b.invalidate()
-			return true
-		case ui.KeyR:
-			b.ed.SetGeoTool("rectangle")
-			b.invalidate()
-			return true
-		case ui.KeyO:
-			b.ed.SetGeoTool("ellipse")
-			b.invalidate()
-			return true
-		case ui.KeyP:
-			b.ed.SetGeoTool("polygon")
-			b.invalidate()
-			return true
-		case ui.KeyA:
-			b.ed.SetTool(editor.ToolArrow)
-			b.invalidate()
+			if b.pasteFromClipboard(nil) {
+				return true
+			}
+		case ui.KeyD:
+			if !b.locked && b.ed.Duplicate() {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyG:
+			if !b.locked {
+				if ev.Mods&ui.Shift != 0 {
+					b.ed.UngroupSelected()
+				} else {
+					b.ed.GroupSelected()
+				}
+				b.invalidate()
+			}
 			return true
 		case ui.KeyL:
-			b.ed.SetTool(editor.ToolLine)
+			if !b.locked && ev.Mods&ui.Shift != 0 {
+				b.ed.ToggleLockSelected()
+				b.invalidate()
+				return true
+			}
+		case ui.KeyBracketRight:
+			if !b.locked {
+				if ev.Mods&ui.Shift != 0 {
+					b.ed.BringToFront()
+				} else {
+					b.ed.BringForward()
+				}
+				b.invalidate()
+			}
+			return true
+		case ui.KeyBracketLeft:
+			if !b.locked {
+				if ev.Mods&ui.Shift != 0 {
+					b.ed.SendToBack()
+				} else {
+					b.ed.SendBackward()
+				}
+				b.invalidate()
+			}
+			return true
+		case ui.KeyEqual:
+			b.ed.ZoomIn()
 			b.invalidate()
 			return true
-		case ui.KeyF:
-			b.ed.SetTool(editor.ToolFrame)
-			b.invalidate()
-			return true
-		case ui.KeyT:
-			b.ed.SetTool(editor.ToolText)
-			b.invalidate()
-			return true
-		case ui.KeyN:
-			b.ed.SetTool(editor.ToolNote)
+		case ui.KeyMinus:
+			b.ed.ZoomOut()
 			b.invalidate()
 			return true
 		case ui.Key0:
+			b.ed.ResetZoom()
+			b.invalidate()
+			return true
+		case ui.KeyPeriod:
+			b.toggleFocusMode()
+			return true
+		case ui.KeySlash:
+			b.setDarkMode(!b.ed.DarkMode())
+			return true
+		case ui.KeyN:
+			if err := b.newBoardDoc(); err != nil {
+				b.host.Report(err)
+			}
+			return true
+		case ui.KeyW:
+			b.close()
+			return true
+		case ui.KeyQuote:
+			b.ed.ToggleGrid()
+			b.invalidate()
+			return true
+		}
+		if !boardEditingKey(ev.Key) {
+			return true
+		}
+	}
+	if ev.Mods&ui.Alt != 0 && ev.Mods&(ui.Cmd|ui.Ctrl) == 0 && !b.locked {
+		switch ev.Key {
+		case ui.KeyA:
+			if b.ed.AlignSelected("left") {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyH:
 			if ev.Mods&ui.Shift != 0 {
-				b.ed.ResetZoom()
+				if b.ed.DistributeSelected("x") {
+					b.invalidate()
+					return true
+				}
+			} else if b.ed.AlignSelected("center") {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyD:
+			if b.ed.AlignSelected("right") {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyW:
+			if b.ed.AlignSelected("top") {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyV:
+			if ev.Mods&ui.Shift != 0 {
+				if b.ed.DistributeSelected("y") {
+					b.invalidate()
+					return true
+				}
+			} else if b.ed.AlignSelected("middle") {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyS:
+			if b.ed.AlignSelected("bottom") {
 				b.invalidate()
 				return true
 			}
 		}
-	case ui.InputKeyUp:
-		b.ed.ModsChanged(mods)
-		if ev.Key == ui.KeySpace {
-			b.ed.SetSpace(false)
+	}
+	if ev.Mods&ui.Shift != 0 && ev.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 {
+		switch ev.Key {
+		case ui.Key0:
+			b.ed.ResetZoom()
+			b.invalidate()
+			return true
+		case ui.Key1:
+			b.ed.ZoomToFit()
+			b.invalidate()
+			return true
+		case ui.Key2:
+			b.ed.ZoomToSelection()
+			b.invalidate()
+			return true
+		case ui.KeyH:
+			if !b.locked && b.ed.FlipSelected("x") {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyV:
+			if !b.locked && b.ed.FlipSelected("y") {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyPeriod:
+			if !b.locked && b.ed.RotateSelected90(1) {
+				b.invalidate()
+				return true
+			}
+		case ui.KeyComma:
+			if !b.locked && b.ed.RotateSelected90(-1) {
+				b.invalidate()
+				return true
+			}
+		}
+	}
+	switch ev.Key {
+	case ui.KeyEscape:
+		if b.radialOn {
+			b.radialOn = false
+			b.invalidate()
+			return true
+		}
+		hadState := b.ed.InGesture() || len(b.ed.Selection()) > 0 || b.ed.Editing != "" || b.ed.EditingVertices != "" || b.ed.Cropping != ""
+		b.ed.Cancel()
+		if !hadState && b.focusMode {
+			b.focusMode = false
+		}
+		b.invalidate()
+		return true
+	case ui.KeyQ:
+		b.ed.ToggleToolLock()
+		b.invalidate()
+		return true
+	case ui.KeyC:
+		if !b.locked && ev.Mods == 0 {
+			if b.radialOn {
+				b.radialOn = false
+			} else {
+				b.openRadialPalette(b.hoverScreenPt)
+			}
+			b.invalidate()
+			return true
+		}
+	case ui.KeyK:
+		b.ed.SetTool(editor.ToolLaser)
+		b.invalidate()
+		return true
+	case ui.KeyEnter:
+		if !b.locked && b.ed.EnterEdit() {
+			b.invalidate()
+			return true
+		}
+	case ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown:
+		if !b.locked && len(b.ed.Selection()) > 0 {
+			step := 1.0
+			if ev.Mods&ui.Shift != 0 {
+				step = 10.0
+			}
+			var dx, dy float64
+			switch ev.Key {
+			case ui.KeyLeft:
+				dx = -step
+			case ui.KeyRight:
+				dx = step
+			case ui.KeyUp:
+				dy = -step
+			case ui.KeyDown:
+				dy = step
+			}
+			b.ed.Nudge(dx, dy)
+			b.invalidate()
+			return true
+		}
+	case ui.KeyBackspace, ui.KeyDelete:
+		if !b.locked {
+			b.ed.DeleteSelected()
+			b.invalidate()
+		}
+		return true
+	case ui.KeyV:
+		b.ed.SetTool(editor.ToolSelect)
+		b.invalidate()
+		return true
+	case ui.KeyS:
+		b.ed.SetTool(editor.ToolLasso)
+		b.invalidate()
+		return true
+	case ui.KeyH:
+		b.ed.SetTool(editor.ToolHand)
+		b.invalidate()
+		return true
+	case ui.KeyD:
+		if ev.Mods&ui.Shift != 0 {
+			b.ed.SetTool(editor.ToolHighlight)
+		} else {
+			b.ed.SetTool(editor.ToolDraw)
+		}
+		b.invalidate()
+		return true
+	case ui.KeyE:
+		b.ed.SetTool(editor.ToolEraser)
+		b.invalidate()
+		return true
+	case ui.KeyR:
+		b.ed.SetGeoTool("rectangle")
+		b.invalidate()
+		return true
+	case ui.KeyO:
+		b.ed.SetGeoTool("ellipse")
+		b.invalidate()
+		return true
+	case ui.KeyP:
+		b.ed.SetGeoTool("polygon")
+		b.invalidate()
+		return true
+	case ui.KeyA:
+		b.ed.SetTool(editor.ToolArrow)
+		b.invalidate()
+		return true
+	case ui.KeyL:
+		b.ed.SetTool(editor.ToolLine)
+		b.invalidate()
+		return true
+	case ui.KeyF:
+		b.ed.SetTool(editor.ToolFrame)
+		b.invalidate()
+		return true
+	case ui.KeyT:
+		b.ed.SetTool(editor.ToolText)
+		b.invalidate()
+		return true
+	case ui.KeyN:
+		b.ed.SetTool(editor.ToolNote)
+		b.invalidate()
+		return true
+	case ui.Key0:
+		if ev.Mods&ui.Shift != 0 {
+			b.ed.ResetZoom()
 			b.invalidate()
 			return true
 		}

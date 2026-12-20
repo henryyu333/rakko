@@ -5,6 +5,7 @@ package shell
 // shell facts its Host contract reads.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appprefs "rakko/internal/app/prefs"
@@ -61,23 +62,23 @@ func (a *rakko) RenameOpen() bool { return a.fileops != nil && a.fileops.RenameO
 
 // updatePill is the persistent update notice, a bottom pill in the panel;
 // installing and restarting stay user-chosen buttons.
-func (a *rakko) updatePill(c *ui.Context, note string) {
+func (a *rakko) updatePill(note string) {
 	f := a.updateFeature()
-	p := ui.Row(c.Key("pill-update")).Height(30).Padding(0, 8, 0, 14).Radius(15).
-		AlignItems(ui.Center).Gap(8).Background(fill2)
-	l := l10n.Loc(c)
+	p := ui.Row().Key("pill-update").Style(s.Height(30), s.Padding(0, 8, 0, 14), s.Radius(15), s.Align(s.Center), s.Gap(8), s.Background(fill2))
+	l := l10n.Loc()
 	p.Children(func() {
-		panelLabel(c, nil, note, 11, 0).TextColor(ink)
+		panelLabel(nil, note, 11, 0).Style(s.TextColor(ink))
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case f.Installed():
-			if ui.Button(c, l.PanelRestart()).Label(l.PanelRestartLabel()).Clicked() {
+			ui.Button(l.PanelRestart()).Label(l.PanelRestartLabel()).OnClick(func() {
 				a.seam().RelaunchApp()
-			}
+			})
 		default:
 			if v := f.OfferVersion(); v != "" && !f.Installing() {
-				if ui.Button(c, l.PanelInstallUpdate(v)).Label(l.PanelInstallUpdate(v)).Clicked() {
+				ui.Button(l.PanelInstallUpdate(v)).Label(l.PanelInstallUpdate(v)).OnClick(func() {
 					f.Install()
-				}
+				})
 			}
 		}
 	})

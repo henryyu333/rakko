@@ -7,11 +7,12 @@ package paint
 
 import (
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // GlassRim is the hairline round a glass pane hung under the shell.
-var GlassRim = ui.RGBA(255, 255, 255, 0.14)
+var GlassRim = s.RGBA(255, 255, 255, 0.14)
 
 // glassRimClip is how far past a pane its glass is drawn and clipped away
 // again, in points: the material lights a hairline on the pane's own edge,
@@ -20,9 +21,8 @@ var GlassRim = ui.RGBA(255, 255, 255, 0.14)
 const glassRimClip float32 = 1
 
 // GlassBase is the opaque box a glass pane is drawn over.
-func GlassBase(c *ui.Context, key string, r ui.Rect, radius, opacity float32) {
-	ui.Box(c.Key(key)).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
-		Radius(radius).Background(ui.RGB(0, 0, 0)).Opacity(opacity).PassThrough()
+func GlassBase(key string, r ui.Rect, radius, opacity float32) {
+	ui.Box().Key(key).Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H), s.Radius(radius), s.Background(s.RGB(0, 0, 0)), s.Opacity(opacity)).PassThrough(true)
 }
 
 // Glass is the pane's glass, painted under its content and clipped back to

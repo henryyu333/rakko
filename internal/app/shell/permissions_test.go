@@ -138,7 +138,7 @@ func clickPermissionSwitch(t *testing.T, view *ui.Tester) {
 	if !ok {
 		t.Fatal("screen recording permission row missing")
 	}
-	view.ClickAt(r.X+10, r.Y+r.H/2+58)
+	view.ClickAt(ui.Point{X: r.X + 10, Y: r.Y + r.H/2 + 58})
 }
 
 func TestPermissionTrayItemCountsMissing(t *testing.T) {
@@ -264,6 +264,7 @@ func TestPermissionSwitchStates(t *testing.T) {
 
 	// Two missing: still off, and the caption names them in list order.
 	st.fda, st.ax, st.screen = true, false, false
+	a.prefsFeature().Repaint()
 	view.Frame()
 	if !view.HasText("还差 2 项：辅助功能、屏幕录制") {
 		t.Fatalf("missing-permissions caption absent; texts=%v", view.Texts())
@@ -271,6 +272,7 @@ func TestPermissionSwitchStates(t *testing.T) {
 
 	// All granted: on, and no missing caption remains.
 	st.ax, st.screen = true, true
+	a.prefsFeature().Repaint()
 	view.Frame()
 	if view.HasText("还差") {
 		t.Fatalf("all-granted switch still shows missing caption; texts=%v", view.Texts())
@@ -516,7 +518,7 @@ func TestPermissionsSectionWorksWhileSettingsBroken(t *testing.T) {
 	dir := t.TempDir()
 	a := &rakko{dataDir: dir, settings: settings.Default(), settingsBroken: true,
 		appNames: map[string]string{}}
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	openSettingsPage(t, view, "系统权限")
 	if !view.HasText("settings.json 无法读取") || !view.HasText("还差 3 项") {
 		t.Fatalf("the permission group is not usable while settings are broken; texts=%v", view.Texts())

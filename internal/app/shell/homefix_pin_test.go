@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
@@ -170,8 +171,9 @@ func pinLines(a *rakko, id string, span int) []pinLine {
 func measureCardText(t *testing.T, text string, size float32, weight int) float32 {
 	t.Helper()
 	var w float32
-	view := ui.NewTester(func(c *ui.Context) {
-		w, _ = c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight})
+	view := newRealTester(func() {
+		c := ui.Current()
+		w = c.ShapeText(text, s.Of(s.FontSize(size), s.FontWeight(s.Weight(weight))), 0).Width
 	}, 400, 100)
 	view.Frame()
 	return w
@@ -181,9 +183,9 @@ func measureCardText(t *testing.T, text string, size float32, weight int) float3
 // returns what does not fit whole.
 func pinClipped(t *testing.T, a *rakko, id string, span int, w float32) []string {
 	t.Helper()
-	view := ui.NewTester(func(c *ui.Context) {
-		a.toolsPage().Card(c, layout.Card{ID: id, Span: span}, apptools.SurfaceDesktop).Fill()
-	}, int(w), pinCardH)
+	view := newRealTester(func() {
+		a.toolsPage().Card(layout.Card{ID: id, Span: span}, apptools.SurfaceDesktop).Style(s.Width(s.Fill), s.Height(s.Fill))
+	}, float32(int(w)), float32(pinCardH))
 	var bad []string
 	for _, line := range pinLines(a, id, span) {
 		r, ok := view.Find(line.text)

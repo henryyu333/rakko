@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
 	"rakko/internal/store"
@@ -115,7 +114,7 @@ func (h *testHost) Stop() <-chan struct{} { return h.stop }
 func (h *testHost) HasWindow() bool  { return h.window }
 func (h *testHost) InvalidatePanel() { h.invalidates++ }
 func (h *testHost) Wake()            { h.wakes++ }
-func (h *testHost) NewOverlayWindow(string, mygo.Rectangle, float64, func(*ui.Context)) *mygo.Window {
+func (h *testHost) NewOverlayWindow(string, mygo.Rectangle, float64, func()) *mygo.Window {
 	return nil
 }
 func (h *testHost) PanelVisible() bool         { return h.visible }

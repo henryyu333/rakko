@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -560,6 +561,7 @@ func (a *rakko) openSnapPanel() {
 		a.level = 1
 		a.jumpLevel = false
 		a.syncMousePassThrough()
+		a.invalidatePanelView()
 		if a.win != nil {
 			a.win.Invalidate()
 		}
@@ -596,6 +598,7 @@ func (a *rakko) removeSnapPanel() {
 		// from the 360 × 150 box to its own.
 		a.jumpLevel = true
 		a.syncMousePassThrough()
+		a.invalidatePanelView()
 		if a.win != nil {
 			a.win.Invalidate()
 		}
@@ -698,6 +701,7 @@ func (a *rakko) advanceGhost(now time.Time) {
 	g.frame = r
 	if g.win != nil {
 		platform.SetWindowFrame(g.win.NativeHandle(), r.X, r.Y, r.Width, r.Height)
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		g.win.Invalidate()
 	}
 }
@@ -722,96 +726,97 @@ func (a *rakko) closeGhost() {
 }
 
 // snapGhostView paints a translucent light preview with a thin white edge.
-func snapGhostView(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
-	ui.Column(c.Key("ghost")).Fill().Radius(16).
-		Background(ui.RGBA(255, 255, 255, 0.22)).Border(snapGhostEdge, ui.RGBA(255, 255, 255, 0.4))
+func snapGhostView() {
+	c := ui.Current()
+	c.Root().Style(style.Background(style.Transparent))
+	ui.Column().Key("ghost").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(16), style.Background(style.RGBA(255, 255, 255, 0.22)), style.BorderWidth(snapGhostEdge), style.BorderColor(style.RGBA(255, 255, 255, 0.4)))
 }
 
 // snapView lays out the 360 × 150 panel: the title at the top left, the
 // 3 × 2 tile grid, and — without Accessibility — the permission row over
 // the greyed out tiles.
-func (a *rakko) snapView(c *ui.Context) {
-	trusted := a.snap.trusted
-	ui.Column(c.Key("snap")).Width(snapW).Height(snapH).Children(func() {
-		panelLabel(c, "snap-title", l10n.Loc(c).SnapTitle(), 11, 600).
-			Absolute().Left(14).Top(snapTitleTop).TextColor(ink3)
-		grid := ui.Column(c.Key("snap-grid")).Absolute().Left(snapPadX).Top(snapGridTop).
-			Width(3*snapTileW + 2*snapTileGap).Gap(snapTileGap)
-		grid.Disabled(!trusted)
-		if !trusted {
-			grid = grid.Opacity(0.35)
-		}
-		grid.Children(func() {
-			for row := range 2 {
-				ui.Row(c.Key(fmt.Sprintf("snap-row-%d", row))).FillWidth().Gap(snapTileGap).Children(func() {
-					for col := range 3 {
-						a.snapTile(c, row*3+col, trusted)
-					}
-				})
+func (a *rakko) snapView() {
+	type snapViewState struct {
+		trusted bool
+		hot     int
+	}
+	ui.Column().Key("snap").Style(style.Width(snapW), style.Height(snapH)).Children(func() {
+		ui.DynamicOn(func() snapViewState {
+			_ = a.panelEpoch.Get()
+			return snapViewState{trusted: a.snap.trusted, hot: a.snap.hot}
+		}, func(st snapViewState) {
+			trusted := st.trusted
+			panelLabel("snap-title", l10n.Loc().SnapTitle(), 11, 600).
+				Style(style.Position(style.Absolute), style.Left(14), style.Top(snapTitleTop), style.TextColor(ink3))
+			grid := ui.Column().Key("snap-grid").Style(style.Position(style.Absolute), style.Left(snapPadX), style.Top(snapGridTop), style.Width(3*snapTileW+2*snapTileGap), style.Gap(snapTileGap))
+			grid.Disabled(!trusted)
+			if !trusted {
+				grid = grid.Style(ui.LiveOpacity(0.35))
+			}
+			grid.Children(func() {
+				for row := range 2 {
+					ui.Row().Key(fmt.Sprintf("snap-row-%d", row)).Style(style.Width(style.Fill), style.Gap(snapTileGap)).Children(func() {
+						for col := range 3 {
+							a.snapTile(row*3+col, trusted)
+						}
+					})
+				}
+			})
+			if !trusted {
+				a.snapPermissionRow()
 			}
 		})
-		if !trusted {
-			a.snapPermissionRow(c)
-		}
 	})
 }
 
 // snapTile draws one arrangement: a small screen icon with the target
 // region, then its name. The hovered tile takes the accent fill and edge.
-func (a *rakko) snapTile(c *ui.Context, slot int, trusted bool) {
+func (a *rakko) snapTile(slot int, trusted bool) {
 	t := snapTargets[slot]
-	name := snapTargetName(l10n.Loc(c), slot)
+	name := snapTargetName(l10n.Loc(), slot)
 	hot := trusted && a.snap.hot == slot
-	tile := ui.Row(c.Key(fmt.Sprintf("snap-tile-%d", slot))).Width(snapTileW).Height(snapTileH).
-		Radius(snapTileR).Padding(0, 10).Gap(8).AlignItems(ui.Center).
-		Label(name)
+	tileAttrs := []style.Attr{style.Width(snapTileW), style.Height(snapTileH), style.Radius(snapTileR), style.Padding(0, 10), style.Gap(8), style.Align(style.Center)}
 	if hot {
-		tile.Background(accent.Alpha(0.28)).Border(1.5, accent)
+		tileAttrs = append(tileAttrs, style.Background(accent.Alpha(0.28)), style.BorderWidth(1.5), style.BorderColor(accent))
 	} else {
-		tile.Background(fill1)
+		tileAttrs = append(tileAttrs, style.Background(fill1))
 	}
+	tile := ui.Row().Key(fmt.Sprintf("snap-tile-%d", slot)).Style(tileAttrs...).
+		Label(name)
 	tile.Children(func() {
-		mini := ui.Box(c.Key(fmt.Sprintf("snap-mini-%d", slot))).Width(snapMiniW).Height(snapMiniH)
+		mini := ui.Box().Key(fmt.Sprintf("snap-mini-%d", slot)).Style(style.Width(snapMiniW), style.Height(snapMiniH))
 		mini.Draw(func(p *ui.Painter, r ui.Rect) {
-			edge, inner := ui.RGBA(255, 255, 255, 0.45), ui.RGBA(255, 255, 255, 0.55)
+			edge, inner := style.RGBA(255, 255, 255, 0.45), style.RGBA(255, 255, 255, 0.55)
 			if hot {
-				edge, inner = ui.Hex("#FFFFFF"), accent
+				edge, inner = style.Hex("#FFFFFF"), accent
 			}
-			p.Stroke(r, edge, 4, 1.4)
+			p.Border(r, edge, 1.4, 4)
 			x := r.X + r.W*t.From
 			p.Fill(ui.Rect{X: x, Y: r.Y + 1.4, W: r.W * (t.To - t.From), H: r.H - 2.8}, inner, 1)
 		})
-		n := panelLabel(c, fmt.Sprintf("snap-name-%d", slot), name, 11.5, 600)
+		n := panelLabel(fmt.Sprintf("snap-name-%d", slot), name, 11.5, 600)
 		if hot {
-			n.TextColor(ink)
+			n.Style(style.TextColor(ink))
 		} else {
-			n.TextColor(ink2)
+			n.Style(style.TextColor(ink2))
 		}
 	})
 }
 
 // snapPermissionRow is the panel's one line without Accessibility: what is
 // missing and the button that starts the existing permission flow.
-func (a *rakko) snapPermissionRow(c *ui.Context) {
-	ui.Row(c.Key("snap-perm")).Absolute().Left(0).Right(0).Top(58).Height(34).
-		Justify(ui.Center).Children(func() {
-		row := ui.Row(c.Key("snap-perm-pill")).Height(26).Radius(13).
-			Background(ui.RGBA(0, 0, 0, 0.9)).Border(0.5, fill2).
-			Padding(0, 10).Gap(8).AlignItems(ui.Center)
+func (a *rakko) snapPermissionRow() {
+	ui.Row().Key("snap-perm").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(58), style.Height(34), style.Justify(style.Center)).Children(func() {
+		row := ui.Row().Key("snap-perm-pill").Style(style.Height(26), style.Radius(13), style.Background(style.RGBA(0, 0, 0, 0.9)), style.BorderWidth(0.5), style.BorderColor(fill2), style.Padding(0, 10), style.Gap(8), style.Align(style.Center))
 		row.Children(func() {
-			ui.Text(c, l10n.Loc(c).SnapNeedsAccess()).SingleLine().FontSize(11.5).TextColor(ink2)
-			b := ui.ButtonBase(c.Key("snap-perm-open")).Height(20).Radius(10).
-				Padding(0, 10).Center().Background(accent).Label(l10n.Loc(c).SnapEnable())
-			if b.Hovered() {
-				b.Background(accent.Alpha(0.8))
-			}
+			ui.Text(l10n.Loc().SnapNeedsAccess()).Style(style.SingleLine(true), style.FontSize(11.5), style.TextColor(ink2))
+			b := ui.ButtonBase().Key("snap-perm-open").Style(style.Height(20), style.Radius(10), style.Padding(0, 10), style.Align(style.Center), style.Justify(style.Center), style.Background(accent), style.Hover(style.Background(accent.Alpha(0.8)))).Label(l10n.Loc().SnapEnable())
 			b.Children(func() {
-				ui.Text(c, l10n.Loc(c).SnapEnable()).SingleLine().FontSize(11).FontWeight(600).TextColor(ink)
+				ui.Text(l10n.Loc().SnapEnable()).Style(style.SingleLine(true), style.FontSize(11), style.FontWeight(600), style.TextColor(ink))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.openSnapPermissions()
-			}
+			})
 		})
 	})
 }

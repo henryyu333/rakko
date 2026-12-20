@@ -35,21 +35,21 @@ func (p *toolsPanelPage) feature() *apptools.Page { return p.host.toolsPage() }
 func (p *toolsPanelPage) id() pageID    { return pageTools }
 func (p *toolsPanelPage) label() string { return p.feature().Title() }
 func (p *toolsPanelPage) enabled() bool { return true }
-func (p *toolsPanelPage) icon(c *ui.Context, active bool) ui.Element {
-	return p.feature().Icon(c, active)
+func (p *toolsPanelPage) icon(active bool) ui.Element {
+	return p.feature().Icon(active)
 }
-func (p *toolsPanelPage) title() string                      { return p.feature().Title() }
-func (p *toolsPanelPage) actions(c *ui.Context) []ui.Element { return p.feature().Actions(c) }
-func (p *toolsPanelPage) width() float32                     { return p.feature().Width() }
-func (p *toolsPanelPage) height() float32                    { return p.feature().Height() }
-func (p *toolsPanelPage) maxSize() (float32, float32)        { return p.feature().MaxSize() }
+func (p *toolsPanelPage) title() string               { return p.feature().Title() }
+func (p *toolsPanelPage) actions() []ui.Element       { return p.feature().Actions() }
+func (p *toolsPanelPage) width() float32              { return p.feature().Width() }
+func (p *toolsPanelPage) height() float32             { return p.feature().Height() }
+func (p *toolsPanelPage) maxSize() (float32, float32) { return p.feature().MaxSize() }
 func (p *toolsPanelPage) maxSizeWithin(limit float32) (float32, float32) {
 	return p.feature().MaxSizeWithin(limit)
 }
-func (p *toolsPanelPage) body(c *ui.Context, over, live bool) ui.Element {
-	return p.feature().Body(c, over, live)
+func (p *toolsPanelPage) body(over, live bool) ui.Element {
+	return p.feature().Body(over, live)
 }
-func (p *toolsPanelPage) overlay(c *ui.Context, live bool) { p.feature().Overlay(c, live) }
+func (p *toolsPanelPage) overlay(live bool) { p.feature().Overlay(live) }
 
 // The page host.
 
@@ -252,6 +252,7 @@ func (v shellPreview) Close() {
 }
 func (v shellPreview) Take() {
 	v.it.preview, v.it.tilt = false, 0
+	v.it.bumpView()
 	v.it.padL, v.it.padT, v.it.subX, v.it.subY = 0, 0, 0, 0
 }
 func (v shellPreview) DropPaddingNow() { v.it.dropPreviewPaddingNow() }

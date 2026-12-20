@@ -23,9 +23,9 @@ func TestApprovalCardButtonAccessibleNames(t *testing.T) {
 			a.locale = lang
 
 			draw := func(ap *ApprovalCard) *ui.Tester {
-				view := ui.NewTester(func(c *ui.Context) {
+				view := ui.NewTester(func() {
 					w, h := ap.Size()
-					ap.Draw(c, w, h, 1)
+					ap.Draw(w, h, 1)
 				}, 420, 300)
 				view.SetLocale(lang)
 				view.Frame()

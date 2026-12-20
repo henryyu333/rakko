@@ -35,7 +35,7 @@ const panelTestH = sheetH + navGap + navH + 2
 func toolsTester(a *rakko) *ui.Tester {
 	w := int(math.Ceil(float64(a.pageShellW()))) + 2*earR
 	h := int(math.Ceil(float64(a.pageShellH()))) + navGap + navH + 2
-	return ui.NewTester(a.view, w, h)
+	return newRealTester(a.view, float32(w), float32(h))
 }
 
 // fakeVolume is the replaceable volume seam: tests never touch the
@@ -88,7 +88,7 @@ func musicRakko(t *testing.T) (*rakko, *ui.Tester) {
 		Rate: 1, Received: time.Now(),
 	})
 	a.setTab(pageHome)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	return a, view
 }
 

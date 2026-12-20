@@ -32,13 +32,23 @@ type Feature struct {
 	loginOn  bool   // 开机时自动启动, read back each time the window opens
 	loginErr string // last SetOpenAtLogin failure, shown inline
 
-	scroll    ui.ScrollState
-	page      Page
-	recording ShortcutKind
-	confirm   *shortcutConfirmation
+	scroll *ui.ScrollState
+	page   Page
+	// pageSig, rev, shortcutRev and the recording/confirm/login signals publish
+	// preferences state to the retained Settings window and the guide.
+	pageSig      *ui.Signal[Page]
+	rev          *ui.Signal[int]
+	shortcutRev  *ui.Signal[int]
+	recording    ShortcutKind
+	recordingSig *ui.Signal[ShortcutKind]
+	confirm      *shortcutConfirmation
+	confirmSig   *ui.Signal[*shortcutConfirmation]
+	confirmRow   ui.Element
+	clearBtn     ui.Element
+	loginOnSig   *ui.Signal[bool]
+	loginErrSig  *ui.Signal[string]
 
 	busy      map[ShortcutKind]bool   // shortcuts the system refused
-	clearRect ui.Rect                 // window box of the recording row's ×
 	reg       map[ShortcutKind]string // what the system holds per shortcut
 	suspended bool                    // a recording released the shortcuts
 
@@ -84,7 +94,59 @@ func NewWithSeams(host Host, sections Sections, seams Seams) *Feature {
 	if f.seams.OpenSettings == nil {
 		f.seams.OpenSettings = f.Open
 	}
+	f.ensureSignals()
 	return f
+}
+
+// ensureSignals lazily creates the signals the retained views bind to. A
+// zero Feature (used by pure helpers and tests) gets the same defaults the
+// constructor gives.
+func (f *Feature) ensureSignals() {
+	if f.rev == nil {
+		f.rev = ui.NewSignal(0)
+	}
+	if f.pageSig == nil {
+		f.pageSig = ui.NewSignal(f.page)
+	}
+	if f.recordingSig == nil {
+		f.recordingSig = ui.NewSignal(f.recording)
+	}
+	if f.confirmSig == nil {
+		f.confirmSig = ui.NewSignal(f.confirm)
+	}
+	if f.shortcutRev == nil {
+		f.shortcutRev = ui.NewSignal(0)
+	}
+	if f.loginOnSig == nil {
+		f.loginOnSig = ui.NewSignal(f.loginOn)
+	}
+	if f.loginErrSig == nil {
+		f.loginErrSig = ui.NewSignal(f.loginErr)
+	}
+	if f.scroll == nil {
+		f.scroll = ui.NewScrollState()
+	}
+}
+
+func (f *Feature) bumpRev() {
+	f.ensureSignals()
+	f.rev.Set(f.rev.Peek() + 1)
+}
+
+func (f *Feature) bumpShortcuts() {
+	f.ensureSignals()
+	f.shortcutRev.Set(f.shortcutRev.Peek() + 1)
+}
+
+func (f *Feature) syncConfirm() {
+	f.ensureSignals()
+	f.confirmSig.Set(f.confirm)
+}
+
+func (f *Feature) syncLogin() {
+	f.ensureSignals()
+	f.loginOnSig.Set(f.loginOn)
+	f.loginErrSig.Set(f.loginErr)
 }
 
 // OpenSettings opens (or focuses) the Settings window through the seam the
@@ -115,7 +177,17 @@ func (f *Feature) Window() *mygo.Window { return f.win }
 // Repaint asks the window to draw again.
 func (f *Feature) Repaint() { f.repaint() }
 
+// Rev is the preference view's revision; host sections bind to it so a
+// settings write from anywhere redraws their controls.
+func (f *Feature) Rev() int {
+	f.ensureSignals()
+	return f.rev.Get()
+}
+
 func (f *Feature) repaint() {
+	f.ensureSignals()
+	f.bumpRev()
+	f.bumpShortcuts()
 	if f.win != nil {
 		f.win.Invalidate()
 	}
@@ -158,7 +230,12 @@ func (f *Feature) Recording() ShortcutKind { return f.recording }
 // SetRecordingForTest places the recorder on kind without touching the
 // keyboard; the shell's render tests show the recording and confirmation
 // faces this way.
-func (f *Feature) SetRecordingForTest(kind ShortcutKind) { f.recording = kind }
+func (f *Feature) SetRecordingForTest(kind ShortcutKind) {
+	f.recording = kind
+	f.ensureSignals()
+	f.recordingSig.Set(kind)
+	f.bumpShortcuts()
+}
 
 // SetShortcutBusyForTest marks kind as refused; the shell's render tests
 // show the busy caption this way.
@@ -168,14 +245,16 @@ func (f *Feature) SetShortcutBusyForTest(kind ShortcutKind, busy bool) {
 	}
 	if busy {
 		f.busy[kind] = true
-		return
+	} else {
+		delete(f.busy, kind)
 	}
-	delete(f.busy, kind)
+	f.bumpShortcuts()
 }
 
 // SetShortcutStateForTest fills the diagnostics report's shortcut fields.
 func (f *Feature) SetShortcutStateForTest(reg map[ShortcutKind]string, busy map[ShortcutKind]bool, fires uint64, kind ShortcutKind, at time.Time) {
 	f.reg, f.busy, f.shortcutFires, f.lastShortcutKind, f.lastShortcutAt = reg, busy, fires, kind, at
+	f.bumpShortcuts()
 }
 
 // PermissionBusy is true while the guided permission walk runs.
@@ -215,6 +294,8 @@ func (f *Feature) SetWindowForTest(w *mygo.Window) { f.win = w }
 // the shell's render tests show that row this way.
 func (f *Feature) SetConfirmForTest(kind ShortcutKind, acc string) {
 	f.confirm = &shortcutConfirmation{kind: kind, acc: acc}
+	f.syncConfirm()
+	f.bumpShortcuts()
 }
 
 // NewOnboardingForTest builds the guide at a chosen run location; the
@@ -230,10 +311,16 @@ func (f *Feature) SetOpenForTest(fn func()) { f.seams.OpenSettings = fn }
 
 // SetScrollForTest sets the page scroll position; the shell's layout tests
 // audit the top and bottom of every page.
-func (f *Feature) SetScrollForTest(y float32) { f.scroll.Y = y }
+func (f *Feature) SetScrollForTest(y float32) {
+	f.ensureSignals()
+	f.scroll.ScrollTo(0, y)
+}
 
 // ScrollY is the page's current scroll offset.
-func (f *Feature) ScrollY() float32 { return f.scroll.Y }
+func (f *Feature) ScrollY() float32 {
+	f.ensureSignals()
+	return f.scroll.Y()
+}
 
 // LastSize is the last content size the window remembered.
 func (f *Feature) LastSize() (w, h int) { return f.lastW, f.lastH }
@@ -242,7 +329,10 @@ func (f *Feature) LastSize() (w, h int) { return f.lastW, f.lastH }
 func (f *Feature) SetLastSizeForTest(w, h int) { f.lastW, f.lastH = w, h }
 
 // ScrollMaxY is how far the current page can scroll.
-func (f *Feature) ScrollMaxY() float32 { return f.scroll.MaxY }
+func (f *Feature) ScrollMaxY() float32 {
+	f.ensureSignals()
+	return f.scroll.MaxY()
+}
 
 // SetSeamsForTest replaces the feature's OS seams; the shell's guide and
 // permission tests drive the real flow without a window server or a real
@@ -253,6 +343,7 @@ func (f *Feature) SetSeamsForTest(seams Seams) {
 	if f.seams.OpenSettings == nil {
 		f.seams.OpenSettings = f.Open
 	}
+	f.bumpRev()
 }
 
 // Confirm is the recorded combination waiting for a yes, if any.

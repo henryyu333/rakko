@@ -15,8 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	appcapture "rakko/internal/app/capture"
 	"rakko/internal/store"
 )
@@ -64,7 +62,7 @@ func ocrRow(t *testing.T, a *rakko, want string) store.Item {
 func ocrRowShown(t *testing.T, a *rakko, want string) {
 	t.Helper()
 	a.setTab(pageClipboard)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if !view.HasText("框选文字") {
 		t.Fatalf("clipboard page does not name the source 框选文字; texts=%v", view.Texts())

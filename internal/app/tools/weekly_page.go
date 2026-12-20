@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/aiusage"
@@ -75,47 +76,49 @@ func (f *Weekly) Width() float32  { return weeklyPageW }
 func (f *Weekly) Height() float32 { return weeklyPageH }
 
 // Icon is the ear icon.
-func (f *Weekly) Icon(c *ui.Context, _ bool) ui.Element {
-	return ui.Icon(c, weeklySymbol)
+func (f *Weekly) Icon(_ bool) ui.Element {
+	return ui.Icon(weeklySymbol)
 }
 
 // Actions is the back row's right side; the report has none.
-func (f *Weekly) Actions(c *ui.Context) []ui.Element { return nil }
+func (f *Weekly) Actions() []ui.Element { return nil }
 
 // Body draws the reading page: a header with the week picker, the report in
 // a scroll box, and the local-only footer. w and h are the page area the
 // shell gives it.
-func (f *Weekly) Body(c *ui.Context, w, h float32, live bool) ui.Element {
+func (f *Weekly) Body(w, h float32, live bool) ui.Element {
+	c := ui.Current()
 	now := c.Now()
 	if live && f.Visible(now) {
 		f.maybeScan(now)
 	}
-	ui.Column(c.Key("weekly")).Width(w).Height(h).Children(func() {
-		f.header(c, w, now)
+	col := ui.Column().Key("weekly").Style(s.Width(w), s.Height(h))
+	col.Children(func() {
+		f.header(w, now)
 		scrollH := h - weeklyHeadH - weeklyFootH
 		if scrollH < 80 {
 			scrollH = 80
 		}
-		f.report(c, w, scrollH, now)
-		f.footer(c, w)
+		f.report(w, scrollH, now)
+		f.footer(w)
 	})
-	return ui.Box(c).Size(0, 0)
+	return col
 }
 
 // header is the 每周简报 title and the week stepper.
-func (f *Weekly) header(c *ui.Context, w float32, now time.Time) {
-	l := l10n.TLoc(c)
+func (f *Weekly) header(w float32, now time.Time) {
+	c := ui.Current()
+	l := l10n.TLoc()
 	start := f.weekFor(now)
-	ui.Row(c.Key("weekly-head")).Width(w).Height(weeklyHeadH).
-		Padding(0, weeklyInnerX, 0, weeklyInnerX).AlignItems(ui.Center).Gap(8).Children(func() {
-		f.host.PanelLabel(c, "weekly-title", l.WeeklyPageTitle(), 15, 650).TextColor(ink)
-		ui.Box(c.Key("weekly-head-gap")).Grow(1)
-		f.navButton(c, "weekly-prev", weeklyLeft, l.WeeklyPrevWeek(), start.After(f.oldestWeek(now)), func() {
+	ui.Row().Key("weekly-head").Style(s.Width(w), s.Height(weeklyHeadH), s.Padding(0, weeklyInnerX, 0, weeklyInnerX), s.Align(s.Center), s.Gap(8)).Children(func() {
+		f.host.PanelLabel("weekly-title", l.WeeklyPageTitle(), 15, 650).Style(s.TextColor(ink))
+		ui.Box().Key("weekly-head-gap").Style(s.Grow(1))
+		f.navButton("weekly-prev", weeklyLeft, l.WeeklyPrevWeek(), start.After(f.oldestWeek(now)), func() {
 			f.setWeek(now, start.AddDate(0, 0, -7))
 		})
-		f.host.PanelLabel(c, "weekly-range", weeklyWeekLabel(c.Locale(), start, now), 11, 0).
-			TextColor(ink2).Width(200).TextAlign(ui.Center)
-		f.navButton(c, "weekly-next", weeklyRight, l.WeeklyNextWeek(), start.Before(weekly.WeekStart(now)), func() {
+		f.host.PanelLabel("weekly-range", weeklyWeekLabel(c.Locale(), start, now), 11, 0).
+			Style(s.TextColor(ink2), s.Width(200), s.TextAlign(s.Center))
+		f.navButton("weekly-next", weeklyRight, l.WeeklyNextWeek(), start.Before(weekly.WeekStart(now)), func() {
 			f.setWeek(now, start.AddDate(0, 0, 7))
 		})
 	})
@@ -123,61 +126,62 @@ func (f *Weekly) header(c *ui.Context, w float32, now time.Time) {
 
 // navButton is a 22pt stepper arrow; a disabled step keeps its box but
 // takes no press and reads dimmer.
-func (f *Weekly) navButton(c *ui.Context, key string, icon *ui.SVG, label string, on bool, press func()) {
-	b := ui.ButtonBase(c.Key(key)).Size(22, 22).Radius(11).Center().Label(label).Tooltip(label).Disabled(!on)
-	if on && b.Hovered() {
-		b.Background(fill2)
+func (f *Weekly) navButton(key string, icon *ui.SVG, label string, on bool, press func()) {
+	attrs := []s.Attr{s.Width(22), s.Height(22), s.Radius(11), s.Align(s.Center), s.Justify(s.Center)}
+	if on {
+		attrs = append(attrs, s.Hover(s.Background(fill2)))
 	}
+	b := ui.ButtonBase().Key(key).Style(attrs...).Label(label).Tooltip(label).Disabled(!on)
 	b.Children(func() {
 		col := ink3
 		if on {
 			col = ink2
 		}
-		ui.Icon(c, icon).Size(13, 13).TextColor(col)
+		ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(col))
 	})
-	if on && b.Clicked() {
-		press()
+	if on {
+		b.OnClick(press)
 	}
 }
 
 // report is the scrolling content: warning, app use, AI use, Rakko
 // completions. Every section draws its own heading and rule so the scroll
 // stays one column.
-func (f *Weekly) report(c *ui.Context, w, h float32, now time.Time) {
+func (f *Weekly) report(w, h float32, now time.Time) {
 	start := f.weekFor(now)
 	wk := weekly.Week{Start: start}
 	if f.store != nil {
 		wk = f.store.Week(start)
 	}
-	ui.Scroll(c.Key("weekly-scroll")).Width(w).Height(h).TrackScroll(&f.scroll).
-		Label(l10n.TLoc(c).WeeklyScrollLabel()).Children(func() {
+	ui.ScrollView().Key("weekly-scroll").Style(s.Width(w), s.Height(h)).TrackScroll(f.scroll).
+		Label(l10n.TLoc().WeeklyScrollLabel()).Children(func() {
 		inner := w - 2*weeklyInnerX
-		ui.Column(c.Key("weekly-body")).Width(w).Padding(8, weeklyInnerX, 16, weeklyInnerX).Children(func() {
-			if note := f.storageNote(c); note != "" {
-				ui.Row(c.Key("weekly-storage")).Width(inner).Gap(7).AlignItems(ui.Start).Margin(0, 0, 10, 0).Children(func() {
-					ui.Icon(c, icons.Warn).Size(13, 13).TextColor(warning).Margin(1, 0, 0, 0)
-					ui.Text(c, note).FontSize(10.5).TextColor(warning).MaxWidth(inner - 20)
+		ui.Column().Key("weekly-body").Style(s.Width(w), s.Padding(8, weeklyInnerX, 16, weeklyInnerX)).Children(func() {
+			if note := f.storageNote(); note != "" {
+				ui.Row().Key("weekly-storage").Style(s.Width(inner), s.Gap(7), s.Align(s.Start), s.Margin(0, 0, 10, 0)).Children(func() {
+					ui.Icon(icons.Warn).Style(s.Width(13), s.Height(13), s.TextColor(warning), s.Margin(1, 0, 0, 0))
+					ui.Text(note).Style(s.FontSize(10.5), s.TextColor(warning), s.MaxWidth(inner-20))
 				})
 			}
-			f.usageSection(c, inner, wk, now)
-			f.rule(c, inner, "usage-ai")
-			f.aiSection(c, inner, now)
-			f.rule(c, inner, "ai-rakko")
-			f.rakkoSection(c, inner, wk)
+			f.usageSection(inner, wk, now)
+			f.rule(inner, "usage-ai")
+			f.aiSection(inner, now)
+			f.rule(inner, "ai-rakko")
+			f.rakkoSection(inner, wk)
 		})
 	})
 }
 
 // rule is the hairline between report sections; key names the two sections
 // it separates so the two rules never share layout state.
-func (f *Weekly) rule(c *ui.Context, w float32, key string) {
-	ui.Box(c.Key("weekly-rule-"+key)).Width(w).Height(1).Background(fill1).Margin(14, 0, 14, 0)
+func (f *Weekly) rule(w float32, key string) {
+	ui.Box().Key("weekly-rule-"+key).Style(s.Width(w), s.Height(1), s.Background(fill1), s.Margin(14, 0, 14, 0))
 }
 
 // storageNote says why the history is not being written, honestly: the
 // original file is preserved and nothing is deleted.
-func (f *Weekly) storageNote(c *ui.Context) string {
-	l := l10n.TLoc(c)
+func (f *Weekly) storageNote() string {
+	l := l10n.TLoc()
 	if f.store != nil && f.store.Corrupt() {
 		return l.WeeklyStoreCorrupt()
 	}
@@ -193,44 +197,41 @@ func (f *Weekly) storageNote(c *ui.Context) string {
 // --- App use ------------------------------------------------------------
 
 // usageSection is the two-measure app usage block.
-func (f *Weekly) usageSection(c *ui.Context, w float32, wk weekly.Week, now time.Time) {
-	l := l10n.TLoc(c)
-	ui.Column(c.Key("weekly-usage")).Width(w).Margin(0, 0, 0, 0).Children(func() {
-		ui.Row(c.Key("weekly-usage-head")).Width(w).Height(20).AlignItems(ui.Center).Children(func() {
-			f.host.PanelLabel(c, "weekly-usage-name", l10n.OSText(l.WeeklyMacSection(), l.WeeklyMacSectionWin()), 12, 600).TextColor(ink2)
-			ui.Box(c.Key("weekly-usage-gap")).Grow(1)
+func (f *Weekly) usageSection(w float32, wk weekly.Week, now time.Time) {
+	l := l10n.TLoc()
+	ui.Column().Key("weekly-usage").Style(s.Width(w), s.Margin(0, 0, 0, 0)).Children(func() {
+		ui.Row().Key("weekly-usage-head").Style(s.Width(w), s.Height(20), s.Align(s.Center)).Children(func() {
+			f.host.PanelLabel("weekly-usage-name", l10n.OSText(l.WeeklyMacSection(), l.WeeklyMacSectionWin()), 12, 600).Style(s.TextColor(ink2))
+			ui.Box().Key("weekly-usage-gap").Style(s.Grow(1))
 			if f.consent() {
-				f.modeSeg(c)
+				f.modeSeg()
 			}
 		})
 		if !f.consent() {
-			f.consentBlock(c, w)
+			f.consentBlock(w)
 			return
 		}
 		if !wk.Sampled {
-			ui.Column(c.Key("weekly-usage-empty")).Width(w).Margin(40, 0, 0, 0).Gap(7).
-				AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, weeklySymbol).Size(24, 24).TextColor(ink3)
-				f.host.PanelLabel(c, nil, l.WeeklyEmptyTitle(), 13, 550).TextColor(ink)
-				ui.Text(c, l.WeeklyEmptyBody()).FontSize(11).TextColor(ink3).
-					MaxWidth(420).TextAlign(ui.Center)
+			ui.Column().Key("weekly-usage-empty").Style(s.Width(w), s.Margin(40, 0, 0, 0), s.Gap(7), s.Align(s.Center)).Children(func() {
+				ui.Icon(weeklySymbol).Style(s.Width(24), s.Height(24), s.TextColor(ink3))
+				f.host.PanelLabel(nil, l.WeeklyEmptyTitle(), 13, 550).Style(s.TextColor(ink))
+				ui.Text(l.WeeklyEmptyBody()).Style(s.FontSize(11), s.TextColor(ink3), s.MaxWidth(420), s.TextAlign(s.Center))
 			})
 			return
 		}
-		f.usageMetric(c, w, wk, now)
-		f.barChart(c, w, wk)
-		f.appRows(c, w, wk)
-		ui.Text(c, l.WeeklyCoverageNote()).FontSize(10).TextColor(ink3).
-			MaxWidth(w).Margin(12, 0, 0, 0)
+		f.usageMetric(w, wk, now)
+		f.barChart(w, wk)
+		f.appRows(w, wk)
+		ui.Text(l.WeeklyCoverageNote()).Style(s.FontSize(10), s.TextColor(ink3), s.MaxWidth(w), s.Margin(12, 0, 0, 0))
 	})
 }
 
 // modeSeg is the 活跃 / 停留 picker, drawn with the same segmented track as
 // the AI 用量 page's range picker. Each half explains its measure on hover,
 // so the definition stays off the page itself.
-func (f *Weekly) modeSeg(c *ui.Context) {
-	l := l10n.TLoc(c)
-	ui.Row(c.Key("weekly-mode")).Background(fill1).Radius(6).Padding(1, 1, 1, 1).Gap(1).Children(func() {
+func (f *Weekly) modeSeg() {
+	l := l10n.TLoc()
+	ui.Row().Key("weekly-mode").Style(s.Background(fill1), s.Radius(6), s.Padding(1, 1, 1, 1), s.Gap(1)).Children(func() {
 		for _, m := range []weekly.Metric{weekly.MetricActive, weekly.MetricResident} {
 			name := l.WeeklyModeActive()
 			key := "active"
@@ -239,21 +240,26 @@ func (f *Weekly) modeSeg(c *ui.Context) {
 				key = "resident"
 			}
 			on := f.metric == m
-			b := ui.ButtonBase(c.Key("weekly-mode-"+key)).Radius(4).Padding(1, 4, 1, 4).
-				Label(name).Description(l.WeeklySamplingNote())
+			attrs := []s.Attr{s.Radius(4), s.Padding(1, 4, 1, 4)}
 			if on {
-				b.Background(fill2)
+				attrs = append(attrs, s.Background(fill2))
 			}
+			b := ui.ButtonBase().Key("weekly-mode-" + key).Style(attrs...).
+				Label(name).Description(l.WeeklySamplingNote())
 			b.Children(func() {
 				col := ink3
 				if on {
 					col = ink
 				}
-				f.host.PanelLabel(c, nil, name, 9.5, 600).TextColor(col)
+				f.host.PanelLabel(nil, name, 9.5, 600).Style(s.TextColor(col))
 			})
-			if b.Clicked() && f.metric != m {
+			b.OnClick(func() {
+				if f.metric == m {
+					return
+				}
 				f.metric = m
-			}
+				f.host.InvalidatePanel()
+			})
 		}
 	})
 }
@@ -261,40 +267,39 @@ func (f *Weekly) modeSeg(c *ui.Context) {
 // consentBlock is the report's ask: nothing is sampled until the user
 // turns it on here, and the explanation says exactly what is and is not
 // stored.
-func (f *Weekly) consentBlock(c *ui.Context, w float32) {
-	l := l10n.TLoc(c)
-	ui.Column(c.Key("weekly-consent")).Width(w).Margin(10, 0, 0, 0).Gap(9).Children(func() {
-		ui.Row(c.Key("weekly-consent-head")).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, weeklySymbol).Size(14, 14).TextColor(ink3)
-			f.host.PanelLabel(c, nil, l.WeeklyConsentTitle(), 12, 600).TextColor(ink)
+func (f *Weekly) consentBlock(w float32) {
+	l := l10n.TLoc()
+	ui.Column().Key("weekly-consent").Style(s.Width(w), s.Margin(10, 0, 0, 0), s.Gap(9)).Children(func() {
+		ui.Row().Key("weekly-consent-head").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(weeklySymbol).Style(s.Width(14), s.Height(14), s.TextColor(ink3))
+			f.host.PanelLabel(nil, l.WeeklyConsentTitle(), 12, 600).Style(s.TextColor(ink))
 		})
-		textfit.PanelLines(c, l10n.OSText(l.WeeklyConsentBody(), l.WeeklyConsentBodyWin()), 11, 0).TextColor(ink2).MaxWidth(w)
-		ui.Row(c.Key("weekly-consent-actions")).Children(func() {
-			b := ui.ButtonBase(c.Key("weekly-enable")).Height(24).Radius(12).Padding(0, 12, 0, 12).
-				Background(accent).Center().Label(l.WeeklyConsentEnable())
+		textfit.PanelLines(l10n.OSText(l.WeeklyConsentBody(), l.WeeklyConsentBodyWin()), 11, 0).Style(s.TextColor(ink2), s.MaxWidth(w))
+		ui.Row().Key("weekly-consent-actions").Children(func() {
+			b := ui.ButtonBase().Key("weekly-enable").Style(s.Height(24), s.Radius(12), s.Padding(0, 12, 0, 12), s.Background(accent), s.Align(s.Center), s.Justify(s.Center)).Label(l.WeeklyConsentEnable())
 			b.Children(func() {
-				ui.Text(c, l.WeeklyConsentEnable()).SingleLine().FontSize(11).FontWeight(600).TextColor(ink)
+				ui.Text(l.WeeklyConsentEnable()).Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.TextColor(ink))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				f.setStats(true)
-			}
+			})
 		})
 	})
 }
 
 // usageMetric is the selected measure's total and, when both weeks were
 // measured, its comparison with the week before.
-func (f *Weekly) usageMetric(c *ui.Context, w float32, wk weekly.Week, now time.Time) {
-	l := l10n.TLoc(c)
+func (f *Weekly) usageMetric(w float32, wk weekly.Week, now time.Time) {
+	l := l10n.TLoc()
 	total := weekly.WeekTotal(wk, f.metric)
 	value, unit := weeklyUnitValue(total, l)
-	ui.Row(c.Key("weekly-metric")).Width(w).Margin(12, 0, 0, 0).AlignItems(ui.End).Gap(12).Children(func() {
-		f.host.PanelLabel(c, "weekly-metric-value", value, 29, 620).TextColor(ink)
-		f.host.PanelLabel(c, nil, unit, 12, 0).TextColor(ink2).Margin(0, 0, 4, 0)
+	ui.Row().Key("weekly-metric").Style(s.Width(w), s.Margin(12, 0, 0, 0), s.Align(s.End), s.Gap(12)).Children(func() {
+		f.host.PanelLabel("weekly-metric-value", value, 29, 620).Style(s.TextColor(ink))
+		f.host.PanelLabel(nil, unit, 12, 0).Style(s.TextColor(ink2), s.Margin(0, 0, 4, 0))
 		if wk.Start.Before(weekly.WeekStart(now)) {
 			if prev, ok := f.previousWeek(now); ok {
 				before := weekly.WeekTotal(prev, f.metric)
-				f.host.PanelLabel(c, nil, weeklyCompare(before, total, l), 10, 0).TextColor(ink3).Margin(0, 0, 5, 0)
+				f.host.PanelLabel(nil, weeklyCompare(before, total, l), 10, 0).Style(s.TextColor(ink3), s.Margin(0, 0, 5, 0))
 			}
 		}
 	})
@@ -313,8 +318,9 @@ func (f *Weekly) previousWeek(now time.Time) (weekly.Week, bool) {
 // barChart draws one bar per day for the selected measure. A day without
 // samples draws only the baseline dash and says 未记录 on hover: missing
 // time is never drawn as zero.
-func (f *Weekly) barChart(c *ui.Context, w float32, wk weekly.Week) {
-	l := l10n.TLoc(c)
+func (f *Weekly) barChart(w float32, wk weekly.Week) {
+	c := ui.Current()
+	l := l10n.TLoc()
 	var maxV time.Duration
 	values := make([]time.Duration, 7)
 	for i := range wk.Days {
@@ -326,31 +332,28 @@ func (f *Weekly) barChart(c *ui.Context, w float32, wk weekly.Week) {
 	if maxV <= 0 {
 		maxV = time.Hour
 	}
-	ui.Row(c.Key("weekly-chart")).Width(w).Height(96).Margin(14, 0, 0, 0).Gap(6).
-		AlignItems(ui.End).Children(func() {
+	ui.Row().Key("weekly-chart").Style(s.Width(w), s.Height(96), s.Margin(14, 0, 0, 0), s.Gap(6), s.Align(s.End)).Children(func() {
 		for i := range wk.Days {
 			day := wk.Days[i]
 			label := weeklyDayLabel(c.Locale(), l, day, values[i])
-			col := ui.Column(c.Key("weekly-day-" + strconv.Itoa(i))).Grow(1).FillHeight().
-				Justify(ui.End).AlignItems(ui.Center).Gap(5).Label(label)
+			col := ui.Column().Key("weekly-day-"+strconv.Itoa(i)).Style(s.Grow(1), s.Height(s.Fill), s.Justify(s.End), s.Align(s.Center), s.Gap(5)).Label(label)
 			col.Tooltip(label)
 			col.Children(func() {
-				area := ui.Column(c.Key("area")).Width(26).Height(70).
-					Justify(ui.End).AlignItems(ui.Center).Gap(2)
+				area := ui.Column().Key("area").Style(s.Width(26), s.Height(70), s.Justify(s.End), s.Align(s.Center), s.Gap(2))
 				area.Children(func() {
 					switch {
 					case !day.Sampled:
-						ui.Box(c.Key("dash")).Width(12).Height(2).Radius(1).Background(fill3)
+						ui.Box().Key("dash").Style(s.Width(12), s.Height(2), s.Radius(1), s.Background(fill3))
 					case values[i] > 0:
 						barH := float32(float64(values[i])/float64(maxV)) * 64
 						barH = max(2, barH)
-						ui.Box(c.Key("bar")).Width(24).Height(barH).Radius(3).Background(ink2)
+						ui.Box().Key("bar").Style(s.Width(24), s.Height(barH), s.Radius(3), s.Background(ink2))
 					}
 					// One hairline under each day grounds the bars, as the
 					// AI usage chart's baseline does.
-					ui.Box(c.Key("base")).Width(26).Height(1).Background(fill2)
+					ui.Box().Key("base").Style(s.Width(26), s.Height(1), s.Background(fill2))
 				})
-				f.host.PanelLabel(c, nil, weeklyWeekday(c.Locale(), day.Date), 9, 0).TextColor(ink3)
+				f.host.PanelLabel(nil, weeklyWeekday(c.Locale(), day.Date), 9, 0).Style(s.TextColor(ink3))
 			})
 		}
 	})
@@ -360,8 +363,8 @@ func (f *Weekly) barChart(c *ui.Context, w float32, wk weekly.Week) {
 // the rest folded into 其他应用. Only apps with time in the selected
 // measure appear: a zero row would claim the measure says something about
 // them when it does not.
-func (f *Weekly) appRows(c *ui.Context, w float32, wk weekly.Week) {
-	l := l10n.TLoc(c)
+func (f *Weekly) appRows(w float32, wk weekly.Week) {
+	l := l10n.TLoc()
 	type row struct {
 		app weekly.AppReport
 		v   time.Duration
@@ -395,47 +398,47 @@ func (f *Weekly) appRows(c *ui.Context, w float32, wk weekly.Week) {
 	if v := weekly.AppTotal(other, f.metric); v > maxV {
 		maxV = v
 	}
-	ui.Column(c.Key("weekly-apps")).Width(w).Margin(14, 0, 0, 0).Gap(8).Children(func() {
+	ui.Column().Key("weekly-apps").Style(s.Width(w), s.Margin(14, 0, 0, 0), s.Gap(8)).Children(func() {
 		for _, r := range shown {
-			f.appRow(c, w, r.app.BundleID, weeklyAppName(r.app), r.v, maxV)
+			f.appRow(w, r.app.BundleID, weeklyAppName(r.app), r.v, maxV)
 		}
 		if v := weekly.AppTotal(other, f.metric); v > 0 {
-			f.appRow(c, w, "", l.WeeklyAppsOther(), v, maxV)
+			f.appRow(w, "", l.WeeklyAppsOther(), v, maxV)
 		}
 	})
 }
 
 // appRow is one app line: icon, name, a 3pt track and its time.
-func (f *Weekly) appRow(c *ui.Context, w float32, bundle, name string, value, maxV time.Duration) {
-	l := l10n.TLoc(c)
+func (f *Weekly) appRow(w float32, bundle, name string, value, maxV time.Duration) {
+	l := l10n.TLoc()
 	frac := float32(0)
 	if maxV > 0 {
 		frac = float32(float64(value) / float64(maxV))
 	}
 	frac = min(1, max(0, frac))
-	ui.Row(c.Key("weekly-app-" + bundle + name)).Width(w).Height(20).Gap(9).AlignItems(ui.Center).
+	ui.Row().Key("weekly-app-"+bundle+name).Style(s.Width(w), s.Height(20), s.Gap(9), s.Align(s.Center)).
 		Label(name + " · " + weeklyHM(value, l)).Children(func() {
 		if bundle != "" {
 			if bmp := f.host.ClipAppIcon(bundle); bmp != nil {
-				ui.Image(c.Key("icon"), bmp).Width(18).Height(18).Radius(4)
+				ui.Image(bmp).Key("icon").Style(s.Width(18), s.Height(18), s.Radius(4))
 			} else {
-				ui.Row(c.Key("icon")).Size(18, 18).Radius(4).Center().Background(fill1).Children(func() {
-					ui.Icon(c, icons.AppGlyph).Size(11, 11).TextColor(ink3)
+				ui.Row().Key("icon").Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Background(fill1)).Children(func() {
+					ui.Icon(icons.AppGlyph).Style(s.Width(11), s.Height(11), s.TextColor(ink3))
 				})
 			}
 		} else {
-			ui.Row(c.Key("icon")).Size(18, 18).Center().Children(func() {
-				ui.Icon(c, weeklyDots).Size(14, 14).TextColor(ink3)
+			ui.Row().Key("icon").Style(s.Width(18), s.Height(18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(weeklyDots).Style(s.Width(14), s.Height(14), s.TextColor(ink3))
 			})
 		}
-		ui.Text(c, name).SingleLine().FontSize(11).TextColor(ink2).Width(130).Ellipsis("…")
-		ui.Box(c.Key("track")).Grow(1).MinWidth(0).Height(3).Radius(2).Background(fill3).
+		ui.Text(name).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(ink2), s.Width(130), s.Ellipsis("…"))
+		ui.Box().Key("track").Style(s.Grow(1), s.MinWidth(0), s.Height(3), s.Radius(2), s.Background(fill3)).
 			Draw(func(p *ui.Painter, r ui.Rect) {
 				if frac > 0 {
 					p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * frac, H: r.H}, ink2, 2)
 				}
 			})
-		f.host.PanelLabel(c, nil, weeklyHM(value, l), 10, 0).TextColor(ink3).Width(64).TextAlign(ui.End)
+		f.host.PanelLabel(nil, weeklyHM(value, l), 10, 0).Style(s.TextColor(ink3), s.Width(64), s.TextAlign(s.End))
 	})
 }
 
@@ -444,90 +447,88 @@ func (f *Weekly) appRow(c *ui.Context, w float32, bundle, name string, value, ma
 // aiSection reports the week's local token use and price estimate. It
 // never fetches a quota: the numbers come from the logs on this Mac, so a
 // missing source is said out loud instead of drawn as zero.
-func (f *Weekly) aiSection(c *ui.Context, w float32, now time.Time) {
-	l := l10n.TLoc(c)
+func (f *Weekly) aiSection(w float32, now time.Time) {
+	l := l10n.TLoc()
 	start := f.weekFor(now)
 	same := f.aiHave && f.aiWeek.Equal(start)
-	ui.Column(c.Key("weekly-ai")).Width(w).Children(func() {
-		ui.Row(c.Key("weekly-ai-head")).Width(w).Height(20).AlignItems(ui.Center).Children(func() {
-			f.host.PanelLabel(c, "weekly-ai-name", l.WeeklyAiSection(), 12, 600).TextColor(ink2)
-			ui.Box(c.Key("gap")).Grow(1)
-			f.host.PanelLabel(c, nil, l.WeeklyAiLocal(), 10, 0).TextColor(ink3)
+	ui.Column().Key("weekly-ai").Style(s.Width(w)).Children(func() {
+		ui.Row().Key("weekly-ai-head").Style(s.Width(w), s.Height(20), s.Align(s.Center)).Children(func() {
+			f.host.PanelLabel("weekly-ai-name", l.WeeklyAiSection(), 12, 600).Style(s.TextColor(ink2))
+			ui.Box().Key("gap").Style(s.Grow(1))
+			f.host.PanelLabel(nil, l.WeeklyAiLocal(), 10, 0).Style(s.TextColor(ink3))
 		})
 		switch {
 		case f.scanBusy.Load() && !same:
 			// A fresh week is being read; this week has no usable answer
 			// yet, so do not show another week's numbers or an old error.
-			f.aiNote(c, w, l.WeeklyAiScanning())
+			f.aiNote(w, l.WeeklyAiScanning())
 		case f.scanWeek.Equal(start) && f.aiErr != nil:
-			f.aiNote(c, w, l.WeeklyAiScanFailed())
+			f.aiNote(w, l.WeeklyAiScanFailed())
 			if msg := strings.TrimSpace(f.aiErr.Error()); msg != "" {
-				ui.Text(c, msg).FontSize(9.5).TextColor(ink3).MaxWidth(w).Margin(4, 0, 0, 0)
+				ui.Text(msg).Style(s.FontSize(9.5), s.TextColor(ink3), s.MaxWidth(w), s.Margin(4, 0, 0, 0))
 			}
 		case !same:
 			// No summary for this week yet: the picker just moved and
 			// the scan has not started.
-			f.aiNote(c, w, l.WeeklyAiScanning())
+			f.aiNote(w, l.WeeklyAiScanning())
 		case f.aiSummary.Total.Empty() && len(f.aiFailed) > 0:
-			f.aiNote(c, w, l.WeeklyAiSourcesUnreadable(len(f.aiFailed)))
+			f.aiNote(w, l.WeeklyAiSourcesUnreadable(len(f.aiFailed)))
 			if len(f.aiUnreadable) > 0 {
-				f.aiUnreadableNote(c, w)
+				f.aiUnreadableNote(w)
 			}
-			f.aiNote(c, w, l.WeeklyAiNote())
+			f.aiNote(w, l.WeeklyAiNote())
 		case f.aiSummary.Total.Empty():
-			f.aiNote(c, w, l.WeeklyAiNoData())
+			f.aiNote(w, l.WeeklyAiNoData())
 			if len(f.aiUnreadable) > 0 {
-				f.aiUnreadableNote(c, w)
+				f.aiUnreadableNote(w)
 			}
-			f.aiNote(c, w, l.WeeklyAiNote())
+			f.aiNote(w, l.WeeklyAiNote())
 		default:
-			f.aiMetrics(c, w, f.aiSummary)
-			f.aiTrack(c, w, f.aiSummary)
+			f.aiMetrics(w, f.aiSummary)
+			f.aiTrack(w, f.aiSummary)
 			if len(f.aiUnreadable) > 0 {
-				f.aiUnreadableNote(c, w)
+				f.aiUnreadableNote(w)
 			} else if len(f.aiFailed) > 0 {
-				ui.Text(c, l.WeeklyAiSourcesPartial(len(f.aiFailed))).FontSize(10).
-					TextColor(warning).MaxWidth(w).Margin(6, 0, 0, 0)
+				ui.Text(l.WeeklyAiSourcesPartial(len(f.aiFailed))).Style(s.FontSize(10), s.TextColor(warning), s.MaxWidth(w), s.Margin(6, 0, 0, 0))
 			}
 			if n := f.aiSummary.Total.Unpriced; n > 0 {
-				ui.Text(c, l.WeeklyAiUnpriced(strconv.FormatInt(n, 10))).FontSize(10).
-					TextColor(warning).MaxWidth(w).Margin(6, 0, 0, 0)
+				ui.Text(l.WeeklyAiUnpriced(strconv.FormatInt(n, 10))).Style(s.FontSize(10), s.TextColor(warning), s.MaxWidth(w), s.Margin(6, 0, 0, 0))
 			}
-			f.aiNote(c, w, l.WeeklyAiNote())
+			f.aiNote(w, l.WeeklyAiNote())
 		}
 	})
 }
 
 // aiNote is one quiet line inside the AI section.
-func (f *Weekly) aiNote(c *ui.Context, w float32, text string) {
-	ui.Text(c, text).FontSize(10.5).TextColor(ink3).MaxWidth(w).Margin(8, 0, 0, 0)
+func (f *Weekly) aiNote(w float32, text string) {
+	ui.Text(text).Style(s.FontSize(10.5), s.TextColor(ink3), s.MaxWidth(w), s.Margin(8, 0, 0, 0))
 }
 
 // aiUnreadableNote names the sources this week could not read. It is one of
 // the section's quiet notes, not a warning: the numbers already say a source
 // is missing, and the local usage page says it in the same secondary grey.
-func (f *Weekly) aiUnreadableNote(c *ui.Context, w float32) {
-	f.aiNote(c, w, l10n.TLoc(c).WeeklyAiUnreadableTools(aiusage.JoinToolNames(f.aiUnreadable)))
+func (f *Weekly) aiUnreadableNote(w float32) {
+	f.aiNote(w, l10n.TLoc().WeeklyAiUnreadableTools(aiusage.JoinToolNames(f.aiUnreadable)))
 }
 
 // aiMetrics is the token total beside the estimated cost. Both are one
 // number with one inline label, so the two sit on the same baseline; the
 // estimate's caveat stays in the section note below.
-func (f *Weekly) aiMetrics(c *ui.Context, w float32, sum aiusage.Summary) {
-	l := l10n.TLoc(c)
+func (f *Weekly) aiMetrics(w float32, sum aiusage.Summary) {
+	l := l10n.TLoc()
 	tokens := aiusage.FormatTokens(aiusage.TotalTokens(sum.Total))
-	ui.Row(c.Key("weekly-ai-metrics")).Width(w).Margin(12, 0, 0, 0).Gap(42).AlignItems(ui.End).Children(func() {
-		ui.Row(c.Key("tok")).AlignItems(ui.End).Gap(4).Children(func() {
-			f.host.PanelLabel(c, nil, tokens, 23, 620).TextColor(ink)
-			f.host.PanelLabel(c, nil, "Token", 11, 0).TextColor(ink2).Margin(0, 0, 2, 0)
+	ui.Row().Key("weekly-ai-metrics").Style(s.Width(w), s.Margin(12, 0, 0, 0), s.Gap(42), s.Align(s.End)).Children(func() {
+		ui.Row().Key("tok").Style(s.Align(s.End), s.Gap(4)).Children(func() {
+			f.host.PanelLabel(nil, tokens, 23, 620).Style(s.TextColor(ink))
+			f.host.PanelLabel(nil, "Token", 11, 0).Style(s.TextColor(ink2), s.Margin(0, 0, 2, 0))
 		})
-		ui.Row(c.Key("cost")).AlignItems(ui.End).Gap(4).Children(func() {
+		ui.Row().Key("cost").Style(s.Align(s.End), s.Gap(4)).Children(func() {
 			value := "—"
 			if sum.Total.Cost > 0 {
 				value = fmt.Sprintf("≈$%.2f", sum.Total.Cost)
 			}
-			f.host.PanelLabel(c, nil, value, 23, 620).TextColor(ink)
-			f.host.PanelLabel(c, nil, l.WeeklyAiCost(), 11, 0).TextColor(ink2).Margin(0, 0, 2, 0)
+			f.host.PanelLabel(nil, value, 23, 620).Style(s.TextColor(ink))
+			f.host.PanelLabel(nil, l.WeeklyAiCost(), 11, 0).Style(s.TextColor(ink2), s.Margin(0, 0, 2, 0))
 		})
 	})
 }
@@ -535,7 +536,7 @@ func (f *Weekly) aiMetrics(c *ui.Context, w float32, sum aiusage.Summary) {
 // aiTrack is the tool split: a 5pt bar of every source's share and a
 // legend with each one's tokens, three per row. Sources stay separate: a
 // single 其他 slice would hide which tool the time came from.
-func (f *Weekly) aiTrack(c *ui.Context, w float32, sum aiusage.Summary) {
+func (f *Weekly) aiTrack(w float32, sum aiusage.Summary) {
 	type slice struct {
 		tool  aiusage.Tool
 		value int64
@@ -562,7 +563,7 @@ func (f *Weekly) aiTrack(c *ui.Context, w float32, sum aiusage.Summary) {
 	// One source is the whole bar: a full-width stripe would only read as a
 	// divider. The legend below still names it and its tokens.
 	if len(parts) > 1 {
-		ui.Row(c.Key("weekly-ai-track")).Width(w).Height(5).Margin(16, 0, 0, 0).Gap(3).Radius(3).Children(func() {
+		ui.Row().Key("weekly-ai-track").Style(s.Width(w), s.Height(5), s.Margin(16, 0, 0, 0), s.Gap(3), s.Radius(3)).Children(func() {
 			usable := w - 3*float32(len(parts)-1)
 			used := float32(0)
 			for i, p := range parts {
@@ -576,8 +577,7 @@ func (f *Weekly) aiTrack(c *ui.Context, w float32, sum aiusage.Summary) {
 				if width <= 0 {
 					continue
 				}
-				ui.Box(c.Key("seg-" + string(p.tool))).Height(5).Radius(2).Width(width).
-					Background(weeklyToolTint(i)).Label(p.tool.Name())
+				ui.Box().Key("seg-"+string(p.tool)).Style(s.Height(5), s.Radius(2), s.Width(width), s.Background(weeklyToolTint(i))).Label(p.tool.Name())
 			}
 		})
 	}
@@ -587,14 +587,13 @@ func (f *Weekly) aiTrack(c *ui.Context, w float32, sum aiusage.Summary) {
 	}
 	for i := 0; i < len(parts); i += 3 {
 		end := min(i+3, len(parts))
-		ui.Row(c.Key("weekly-ai-legend-"+strconv.Itoa(i))).Width(w).Margin(legendTop, 0, 0, 0).
-			Gap(16).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("weekly-ai-legend-"+strconv.Itoa(i)).Style(s.Width(w), s.Margin(legendTop, 0, 0, 0), s.Gap(16), s.Align(s.Center)).Children(func() {
 			for j := i; j < end; j++ {
 				p := parts[j]
-				row := ui.Row(c.Key("leg-" + string(p.tool))).Gap(5).AlignItems(ui.Center)
+				row := ui.Row().Key("leg-"+string(p.tool)).Style(s.Gap(5), s.Align(s.Center))
 				row.Children(func() {
-					ui.Box(c.Key("dot")).Size(5, 5).Radius(3).Background(weeklyToolTint(j))
-					f.host.PanelLabel(c, nil, p.tool.Name()+" "+aiusage.FormatTokens(p.value), 10, 0).TextColor(ink2)
+					ui.Box().Key("dot").Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(weeklyToolTint(j)))
+					f.host.PanelLabel(nil, p.tool.Name()+" "+aiusage.FormatTokens(p.value), 10, 0).Style(s.TextColor(ink2))
 				})
 			}
 		})
@@ -604,12 +603,12 @@ func (f *Weekly) aiTrack(c *ui.Context, w float32, sum aiusage.Summary) {
 // weeklyToolTint is one source's bar and dot color: white stepped down by
 // rank, so the split stays one neutral family. A source beyond the list
 // reuses it.
-func weeklyToolTint(i int) ui.Color {
+func weeklyToolTint(i int) s.Color {
 	i %= len(weeklyToolSteps)
 	if i < 0 {
 		i += len(weeklyToolSteps)
 	}
-	return ui.RGBA(255, 255, 255, weeklyToolSteps[i])
+	return s.RGBA(255, 255, 255, weeklyToolSteps[i])
 }
 
 // --- Rakko completions --------------------------------------------------
@@ -627,37 +626,36 @@ func (f *Weekly) weekTracked(start time.Time) bool {
 
 // rakkoSection counts the week's completed Rakko actions. A corrupt
 // history or a week before tracking began shows dashes, not zeros.
-func (f *Weekly) rakkoSection(c *ui.Context, w float32, wk weekly.Week) {
-	l := l10n.TLoc(c)
-	ui.Column(c.Key("weekly-rakko")).Width(w).Children(func() {
-		ui.Row(c.Key("weekly-rakko-head")).Width(w).Height(20).AlignItems(ui.Center).Children(func() {
-			f.host.PanelLabel(c, "weekly-rakko-name", l.WeeklyRakkoSection(), 12, 600).TextColor(ink2)
+func (f *Weekly) rakkoSection(w float32, wk weekly.Week) {
+	l := l10n.TLoc()
+	ui.Column().Key("weekly-rakko").Style(s.Width(w)).Children(func() {
+		ui.Row().Key("weekly-rakko-head").Style(s.Width(w), s.Height(20), s.Align(s.Center)).Children(func() {
+			f.host.PanelLabel("weekly-rakko-name", l.WeeklyRakkoSection(), 12, 600).Style(s.TextColor(ink2))
 		})
 		unknown := (f.store != nil && f.store.Corrupt()) || !f.weekTracked(wk.Start)
-		ui.Row(c.Key("weekly-counts")).Width(w).Margin(12, 0, 0, 0).Justify(ui.SpaceBetween).Children(func() {
-			f.count(c, "convert", icons.Convert, wk.Rakko.Convert, l.WeeklyRakkoConvert(), unknown)
-			f.count(c, "ocr", icons.OCR, wk.Rakko.OCR, l.WeeklyRakkoText(), unknown)
-			f.count(c, "tray", icons.TrayNav, wk.Rakko.Tray, l.WeeklyRakkoTray(), unknown)
+		ui.Row().Key("weekly-counts").Style(s.Width(w), s.Margin(12, 0, 0, 0), s.Justify(s.SpaceBetween)).Children(func() {
+			f.count("convert", icons.Convert, wk.Rakko.Convert, l.WeeklyRakkoConvert(), unknown)
+			f.count("ocr", icons.OCR, wk.Rakko.OCR, l.WeeklyRakkoText(), unknown)
+			f.count("tray", icons.TrayNav, wk.Rakko.Tray, l.WeeklyRakkoTray(), unknown)
 		})
 		if unknown {
-			ui.Text(c, l.WeeklyRakkoNote()).FontSize(10).TextColor(ink3).
-				MaxWidth(w).Margin(10, 0, 0, 0)
+			ui.Text(l.WeeklyRakkoNote()).Style(s.FontSize(10), s.TextColor(ink3), s.MaxWidth(w), s.Margin(10, 0, 0, 0))
 		}
 	})
 }
 
 // count is one icon, number and label in the completion row.
-func (f *Weekly) count(c *ui.Context, key string, icon *ui.SVG, n int, label string, unknown bool) {
+func (f *Weekly) count(key string, icon *ui.SVG, n int, label string, unknown bool) {
 	value := strconv.Itoa(n)
 	if unknown {
 		value = "—"
 	}
-	ui.Row(c.Key("weekly-count-" + key)).Gap(9).AlignItems(ui.Center).
+	ui.Row().Key("weekly-count-"+key).Style(s.Gap(9), s.Align(s.Center)).
 		Label(label + " · " + value).Children(func() {
-		ui.Icon(c, icon).Size(16, 16).TextColor(ink3)
-		ui.Column(c.Key("num")).Gap(1).Children(func() {
-			f.host.PanelLabel(c, nil, value, 17, 600).TextColor(ink)
-			f.host.PanelLabel(c, nil, label, 10, 0).TextColor(ink3)
+		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(ink3))
+		ui.Column().Key("num").Style(s.Gap(1)).Children(func() {
+			f.host.PanelLabel(nil, value, 17, 600).Style(s.TextColor(ink))
+			f.host.PanelLabel(nil, label, 10, 0).Style(s.TextColor(ink3))
 		})
 	})
 }
@@ -666,30 +664,26 @@ func (f *Weekly) count(c *ui.Context, key string, icon *ui.SVG, n int, label str
 
 // footer says where the history lives and offers the pause switch, so the
 // user can stop collection without leaving the report.
-func (f *Weekly) footer(c *ui.Context, w float32) {
-	l := l10n.TLoc(c)
-	ui.Row(c.Key("weekly-foot")).Width(w).Height(weeklyFootH).
-		Padding(0, weeklyInnerX, 0, weeklyInnerX).AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Icon(c, weeklyShield).Size(11, 11).TextColor(ink3)
-		f.host.PanelLabel(c, nil, l10n.OSText(l.WeeklyLocalOnly(), l.WeeklyLocalOnlyWin()), 10, 0).TextColor(ink3)
+func (f *Weekly) footer(w float32) {
+	l := l10n.TLoc()
+	ui.Row().Key("weekly-foot").Style(s.Width(w), s.Height(weeklyFootH), s.Padding(0, weeklyInnerX, 0, weeklyInnerX), s.Align(s.Center), s.Gap(6)).Children(func() {
+		ui.Icon(weeklyShield).Style(s.Width(11), s.Height(11), s.TextColor(ink3))
+		f.host.PanelLabel(nil, l10n.OSText(l.WeeklyLocalOnly(), l.WeeklyLocalOnlyWin()), 10, 0).Style(s.TextColor(ink3))
 		if !f.consent() {
 			// The app-use section's ask owns turning tracking on; two switches
 			// for one choice would only compete.
 			return
 		}
-		ui.Box(c.Key("gap")).Grow(1)
+		ui.Box().Key("gap").Style(s.Grow(1))
 		text := l.WeeklyPause()
-		b := ui.ButtonBase(c.Key("weekly-toggle")).Height(22).Radius(11).Padding(0, 9, 0, 9).
+		b := ui.ButtonBase().Key("weekly-toggle").Style(s.Height(22), s.Radius(11), s.Padding(0, 9, 0, 9), s.Hover(s.Background(fill1))).
 			Label(text).Description(text)
-		if b.Hovered() {
-			b.Background(fill1)
-		}
 		b.Children(func() {
-			f.host.PanelLabel(c, nil, text, 10, 0).TextColor(ink2)
+			f.host.PanelLabel(nil, text, 10, 0).Style(s.TextColor(ink2))
 		})
-		if b.Clicked() {
+		b.OnClick(func() {
 			f.setStats(!f.consent())
-		}
+		})
 	})
 }
 
@@ -698,28 +692,26 @@ func (f *Weekly) footer(c *ui.Context, w float32) {
 // homeEntry is the home page's 上周简报 row (design/explore/
 // notch-apps-brief-prototype.html): one quiet line under today's status.
 // It always opens the previous calendar week, as its label says.
-func (f *Weekly) HomeEntry(c *ui.Context) {
-	l := l10n.TLoc(c)
+func (f *Weekly) HomeEntry() {
+	c := ui.Current()
+	l := l10n.TLoc()
 	now := c.Now()
 	start := weekly.WeekStart(now).AddDate(0, 0, -7)
-	ui.Box(c.Key("home-weekly-rule")).FillWidth().Height(1).Background(fill1).Margin(4, 0, 0, 0)
-	b := ui.ButtonBase(c.Key("home-weekly")).FillWidth().Height(28).Radius(6).
+	ui.Box().Key("home-weekly-rule").Style(s.Width(s.Fill), s.Height(1), s.Background(fill1), s.Margin(4, 0, 0, 0))
+	b := ui.ButtonBase().Key("home-weekly").Style(s.Width(s.Fill), s.Height(28), s.Radius(6), s.Hover(s.Background(fill1))).
 		Label(l.WeeklyEntryTitle()).Description(l.WeeklyEntryTitle())
-	if b.Hovered() {
-		b.Background(fill1)
-	}
 	b.Children(func() {
-		ui.Row(c.Key("row")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, weeklySymbol).Size(15, 15).TextColor(ink3)
-			f.host.PanelLabel(c, nil, l.WeeklyEntryTitle(), 12, 0).TextColor(ink2)
-			ui.Box(c.Key("gap")).Grow(1)
-			f.host.PanelLabel(c, nil, weeklyShortRange(start), 10.5, 0).TextColor(ink3)
-			ui.Icon(c, weeklyRight).Size(12, 12).TextColor(ink3)
+		ui.Row().Key("row").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(weeklySymbol).Style(s.Width(15), s.Height(15), s.TextColor(ink3))
+			f.host.PanelLabel(nil, l.WeeklyEntryTitle(), 12, 0).Style(s.TextColor(ink2))
+			ui.Box().Key("gap").Style(s.Grow(1))
+			f.host.PanelLabel(nil, weeklyShortRange(start), 10.5, 0).Style(s.TextColor(ink3))
+			ui.Icon(weeklyRight).Style(s.Width(12), s.Height(12), s.TextColor(ink3))
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		f.OpenLastWeekPage()
-	}
+	})
 }
 
 // --- formatting ---------------------------------------------------------

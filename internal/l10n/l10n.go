@@ -16,14 +16,15 @@ import (
 // Loc returns the messages of the language of c's window. A view that is
 // built again every frame follows a language change with no restart; a
 // headless Tester's SetLocale drives what a test reads.
-func Loc(c *ui.Context) locales.Messages { return locales.In(c.Locale()) }
+func Loc() locales.Messages { c := ui.Current(); return locales.In(c.Locale()) }
 
 // TLoc returns the messages of the language of c's window, formatted the way
 // the user's regional settings say: dates and times follow the 12- or
 // 24-hour clock and the first day of the week, whatever the language. A
 // headless Tester has no region, so a test sees its language's CLDR default.
-func TLoc(c *ui.Context) locales.Messages {
-	tag, r := c.Locale(), c.Region()
+func TLoc() locales.Messages {
+	c := ui.Current()
+	tag, r := c.Locale(), c.Region().Get()
 	if tag == "" || r == (i18n.Region{}) {
 		return locales.In(tag)
 	}

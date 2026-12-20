@@ -5,7 +5,7 @@ package update
 // only this window draws stay here.
 
 import (
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"rakko/internal/theme"
 )
@@ -25,6 +25,6 @@ var (
 	// The dark faces the design gives this window: its page panel is a
 	// step lighter than the Settings window's, and its notes card a step
 	// above that.
-	updatePanel = ui.Hex("#0E0F11")
-	updateCard  = ui.Hex("#18191C")
+	updatePanel = s.Hex("#0E0F11")
+	updateCard  = s.Hex("#18191C")
 )

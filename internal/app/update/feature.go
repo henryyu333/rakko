@@ -21,6 +21,7 @@ type Feature struct {
 	host  Host
 	seams Seams
 
+	updateViewState                        *updateViewState
 	update                                 *mygo.Update // version the feed offers, waiting for the user
 	updateChecking, updateInstalling       bool
 	updateInstalled                        bool    // swapped into place; runs at the next launch
@@ -33,17 +34,17 @@ type Feature struct {
 	updateWinStage                         updateStage       // which face it shows
 	updateBytes, updateTotal               int64             // download counts; total may be 0
 	updateInstallCancel, updateCheckCancel context.CancelFunc
-	updateInstallQuiet                     bool           // the auto-install path is downloading: no surface, no toast
-	updateQuietReady                       bool           // a quiet install finished: only Settings says so
-	updateFailDetail                       string         // the failed face's reason; "" = the generic one
-	updateCheckDead                        bool           // the running check's window was canceled: bury its outcome
-	updateNotes                            ui.ScrollState // release notes scroll, reset on each open
-	updatePrompted                         string         // the version already prompted for this launch
-	updateWinMarked                        bool           // window logically open (headless mark or native)
-	updateWinTitleH                        float32        // the title bar height the Windows update window measured; 0 = not yet
-	updateCanceled                         bool           // the download's cancel was clicked: the result unwinds quietly
-	updatePromptPending                    updateStage    // deferred auto-prompt's face; updateStageChecking = none
-	updatePromptAt                         time.Time      // a deferred auto-prompt's earliest moment; zero = none
+	updateInstallQuiet                     bool            // the auto-install path is downloading: no surface, no toast
+	updateQuietReady                       bool            // a quiet install finished: only Settings says so
+	updateFailDetail                       string          // the failed face's reason; "" = the generic one
+	updateCheckDead                        bool            // the running check's window was canceled: bury its outcome
+	updateNotes                            *ui.ScrollState // release notes scroll, reset on each open
+	updatePrompted                         string          // the version already prompted for this launch
+	updateWinMarked                        bool            // window logically open (headless mark or native)
+	updateWinTitleH                        float32         // the title bar height the Windows update window measured; 0 = not yet
+	updateCanceled                         bool            // the download's cancel was clicked: the result unwinds quietly
+	updatePromptPending                    updateStage     // deferred auto-prompt's face; updateStageChecking = none
+	updatePromptAt                         time.Time       // a deferred auto-prompt's earliest moment; zero = none
 }
 
 // New is the feature with the real OS seams.
@@ -127,11 +128,13 @@ func (f *Feature) ReadyVersion() (string, bool) {
 }
 
 // SetAutoCheck saves the autoCheckUpdates preference and, when it was just
-// turned on, checks at the next tick instead of waiting a day.
-func (f *Feature) SetAutoCheck(on bool) { f.setAutoCheckUpdates(on) }
+// turned on, checks at the next tick instead of waiting a day. It reports
+// whether the saved setting now matches on.
+func (f *Feature) SetAutoCheck(on bool) bool { return f.setAutoCheckUpdates(on) }
 
-// SetAutoInstall saves the 以后自动下载并安装更新 preference.
-func (f *Feature) SetAutoInstall(on bool) { f.setUpdateAutoInstall(on) }
+// SetAutoInstall saves the 以后自动下载并安装更新 preference and reports
+// whether the saved setting now matches on.
+func (f *Feature) SetAutoInstall(on bool) bool { return f.setUpdateAutoInstall(on) }
 
 // Window is the update window, nil while closed. The shell needs it for
 // the global key rules and the title's language.
@@ -216,10 +219,13 @@ func (f *Feature) SetFixtureForTest(x Fixture) {
 	}
 	f.updateWinStage = x.Stage
 	f.updateFailDetail = x.FailDetail
+	f.bumpUpdateView()
+	f.syncUpdateProgress()
+	f.host.RepaintPrefs()
 }
 
 // ViewForTest is the window's content for a tester drawing it headless.
-func (f *Feature) ViewForTest(c *ui.Context) { f.updateView(c) }
+func (f *Feature) ViewForTest() { f.updateView() }
 
 // SizeForTest is the current face's page size.
 func (f *Feature) SizeForTest() (w, h int) { return f.updateWinSize(f.updateWinStage) }
@@ -236,4 +242,6 @@ func (f *Feature) CloseForTest() {
 	f.updateWinStage = updateStageChecking
 	f.updatePromptAt = time.Time{}
 	f.updatePromptPending = updateStageChecking
+	f.bumpUpdateView()
+	f.syncUpdateProgress()
 }

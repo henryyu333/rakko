@@ -53,7 +53,7 @@ func TestDefaultSearchModeOpensTheBar(t *testing.T) {
 
 		// An empty bar already says which mode it is in, except 全部.
 		a.visible, a.focusMode, a.level = true, true, 1
-		v := ui.NewTester(a.view, homeW, int(bandH+homeBarH)+8)
+		v := newRealTester(a.view, float32(homeW), float32(int(bandH+homeBarH)+8))
 		v.SetLocale("zh-Hans")
 		v.Frame()
 		l := a.appLoc()
@@ -81,7 +81,7 @@ func TestTabChangesOneSearchOnly(t *testing.T) {
 	}
 
 	a.visible, a.focusMode, a.level = true, true, 1
-	v := ui.NewTester(a.view, homeW, int(bandH+homeBarH)+8)
+	v := newRealTester(a.view, float32(homeW), float32(int(bandH+homeBarH)+8))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -152,7 +152,7 @@ func TestBrokenSettingsDisableTheSearchModeRow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	v := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -177,6 +177,7 @@ func TestBrokenSettingsDisableTheSearchModeRow(t *testing.T) {
 	// With a readable file the same click saves the choice.
 	a.settingsBroken = false
 	os.Remove(path)
+	a.prefsFeature().Repaint()
 	v.Frame()
 	if err := v.Click(l.SearchModeFiles()); err != nil {
 		t.Fatalf("clicking 文件 failed: %v", err)

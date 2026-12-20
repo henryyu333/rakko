@@ -9,11 +9,13 @@ package tools
 // menu and the corner resize live in tools_edit.go.
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -157,7 +159,7 @@ type Page struct {
 	// native window. Production never sets it.
 	headlessPreview bool
 
-	Scroll   ui.ScrollState
+	Scroll   *ui.ScrollState
 	Viewport ui.Rect      // previous frame's scroll viewport, in window coordinates
 	Preview  PreviewStack // transient drag window; absent from layout and live pins
 
@@ -177,7 +179,7 @@ type Page struct {
 	// The resize gesture, the library's own scroll position and the card
 	// context menu (nil while closed).
 	RS              *Resize
-	LibScroll       ui.ScrollState
+	LibScroll       *ui.ScrollState
 	LibScrollTarget float32
 	Menu            *Menu
 	LP              *LibPress
@@ -188,16 +190,178 @@ type Page struct {
 	// that run outside a build.
 	ReduceMotion bool
 
+	// Reactive state for the mounted page. tick updates style bindings,
+	// overlay layers and widget interiors without remounting the card
+	// roots that capture pointer presses; listRev rebuilds the grid only
+	// when its card list changes; editSig follows EditingMode.
+	viewCtx     *ui.Context
+	tick        *ui.Signal[int]
+	listRev     *ui.Signal[int]
+	editSig     *ui.Signal[bool]
+	cellMap     map[string]toolCell
+	gridW       float32
+	gridH       float32
+	slotVisible bool
+	slotCell    toolCell
+
 	SysmonHoveredThisFrame bool
 	SysmonPopOpen          bool
 	SysmonPopHovered       bool
 	SysmonCellRect         ui.Rect
 }
 
+func (p *Page) ensureSignals() {
+	if p.tick == nil {
+		p.tick = ui.NewSignal(0)
+	}
+	if p.listRev == nil {
+		p.listRev = ui.NewSignal(0)
+	}
+	if p.editSig == nil {
+		p.editSig = ui.NewSignal(p.EditingMode)
+	}
+	if p.cellMap == nil {
+		p.cellMap = map[string]toolCell{}
+	}
+}
+
+func (p *Page) bumpTick() {
+	if p.tick != nil {
+		p.tick.Set(p.tick.Peek() + 1)
+	}
+}
+
+func (p *Page) bumpList() {
+	if p.listRev != nil {
+		p.listRev.Set(p.listRev.Peek() + 1)
+	}
+}
+
+func (p *Page) liveTick() int {
+	if p.tick == nil {
+		return 0
+	}
+	return p.tick.Get()
+}
+
+func (p *Page) liveListRev() int {
+	if p.listRev == nil {
+		return 0
+	}
+	return p.listRev.Get()
+}
+
+func (p *Page) liveEditing() bool {
+	// Handlers publish the switch through editSig and notify(); reading the
+	// signal here rebuilds the editing chrome, while the plain field read
+	// keeps fixtures that set EditingMode before mounting in sync.
+	if p.editSig != nil {
+		_ = p.editSig.Get()
+	}
+	return p.EditingMode
+}
+
+// NotifyHost is the shell's hook: a widget asked to invalidate the panel,
+// so the mounted page bindings and overlay layers follow its state.
+func (p *Page) NotifyHost() {
+	p.notify()
+}
+
+func (p *Page) notify() {
+	p.refreshCells()
+	p.bumpTick()
+}
+
+func (p *Page) nowTime() time.Time {
+	if p.viewCtx != nil {
+		return p.viewCtx.Now()
+	}
+	return time.Now()
+}
+
+func (p *Page) after(d time.Duration, fn func()) func() {
+	if p.viewCtx != nil {
+		return p.viewCtx.After(d, fn)
+	}
+	go func() {
+		time.Sleep(d)
+		fn()
+	}()
+	return func() {}
+}
+
+// refreshCells snapshots the grid the page currently packs (including a
+// live reorder preview or resize) so style bindings can follow it without
+// rebuilding card roots during a pointer capture.
+func (p *Page) refreshCells() {
+	g := p.grid()
+	cells := make(map[string]toolCell, len(g.cells))
+	for _, cell := range g.cells {
+		cells[cell.id] = cell
+	}
+	p.cellMap = cells
+	p.gridW = float32(g.cols)*CellW + float32(g.cols-1)*CellGap
+	p.gridH = 0
+	for _, cell := range g.cells {
+		p.gridH = max(p.gridH, cell.y+cell.h)
+	}
+	p.StageWNow = p.gridW
+	d := p.Press
+	p.slotVisible = d != nil && d.Dragging && d.Index >= 0 && !p.overLibrary() && p.slotShows()
+	p.slotCell = toolCell{}
+	if p.slotVisible {
+		for _, cell := range g.cells {
+			if cell.id == d.ID {
+				p.slotCell = cell
+				break
+			}
+		}
+	}
+}
+
+func (p *Page) cellFor(id string, fallback toolCell) toolCell {
+	if c, ok := p.cellMap[id]; ok {
+		return c
+	}
+	return fallback
+}
+
+func (p *Page) setEditing(on bool) {
+	p.EditingMode = on
+	if p.editSig != nil && p.editSig.Peek() != on {
+		p.editSig.Set(on)
+	}
+	if on {
+		if p.ChromeAt.IsZero() {
+			p.ChromeAt = p.nowTime()
+		}
+	} else {
+		p.ChromeAt = time.Time{}
+	}
+	p.notify()
+	if p.host != nil {
+		p.host.InvalidatePanel()
+	}
+}
+
+func (p *Page) scheduleSettleEnd(d *Press, delay time.Duration) {
+	p.after(delay, func() {
+		if p.Press != d {
+			return
+		}
+		p.Press = nil
+		p.DragCols, p.DragRows = 0, 0
+		p.notify()
+		if p.host != nil {
+			p.host.InvalidatePanel()
+		}
+	})
+}
+
 // NewPage builds the tool page from the shell's contract, the tool
 // widgets' feature, and the cards other features contribute.
 func NewPage(host PageHost, f *Feature, providers ...CardProvider) *Page {
-	p := &Page{host: host, f: f, metrics: host.Metrics()}
+	p := &Page{host: host, f: f, metrics: host.Metrics(), Scroll: ui.NewScrollState(), LibScroll: ui.NewScrollState()}
 	p.catalog = append(p.localCards(), providerCards(providers)...)
 	slices.SortStableFunc(p.catalog, func(a, b Card) int { return a.Order - b.Order })
 	p.byID = make(map[string]*Card, len(p.catalog))
@@ -385,12 +549,16 @@ func (p *Page) cancelGestures() {
 	p.closeMenu()
 	p.Press, p.LP, p.RS = nil, nil, nil
 	p.DragCols, p.DragRows = 0, 0
+	p.notify()
 }
 
 // endEditing leaves the editing mode with no gesture left behind.
 func (p *Page) endEditing() {
 	p.cancelGestures()
 	p.EditingMode = false
+	if p.editSig != nil && p.editSig.Peek() {
+		p.editSig.Set(false)
+	}
 	p.JiggleID = ""
 	p.ChromeAt = time.Time{}
 	p.SysmonHoveredThisFrame = false
@@ -399,33 +567,46 @@ func (p *Page) endEditing() {
 	if p.host != nil && p.f.sysmon != nil {
 		p.f.sysmon.SetPopoverOpen(false)
 	}
+	p.notify()
+	if p.host != nil {
+		p.host.InvalidatePanel()
+	}
 }
 
 // actions is the page's own row: the pencil, or 完成 while editing.
-func (p *Page) actions(c *ui.Context) []ui.Element {
+func (p *Page) actions() []ui.Element {
 	a := p.host
+	p.ensureSignals()
 	live := a.CurrentPage() == "tools"
-	if p.EditingMode {
-		return []ui.Element{p.toolDoneButton(c, live, "edit-done")}
-	}
-	b := a.IconButton(c, "edit", pencilSymbol, l10n.Loc(c).ToolsEdit())
-	if live && b.Clicked() {
-		p.EditingMode = true
-		p.Menu = nil
-	}
-	return []ui.Element{b}
+	ui.Show(func() bool { return p.liveEditing() }, func() {
+		p.toolDoneButton(live, "edit-done")
+	}, func() {
+		b := p.host.IconButton("edit", pencilSymbol, l10n.Loc().ToolsEdit())
+		if live {
+			b.OnClick(func() {
+				p.editingPressed()
+			})
+		}
+	})
+	return nil
+}
+
+func (p *Page) editingPressed() {
+	p.Menu = nil
+	p.setEditing(true)
 }
 
 // toolDoneButton is the 完成 pill at the page's action row.
-func (p *Page) toolDoneButton(c *ui.Context, live bool, key string) ui.Element {
+func (p *Page) toolDoneButton(live bool, key string) ui.Element {
 	h := p.metrics.PageActionH
-	b := ui.Row(c.Key(key)).Height(h).Padding(0, 10, 0, 10).Radius(h / 2).
-		Background(accent).Center().Label(l10n.Loc(c).Done())
-	if live && b.Clicked() {
-		p.endEditing()
+	b := ui.Row().Key(key).Style(style.Height(h), style.Padding(0, 10, 0, 10), style.Radius(h/2), style.Background(accent), style.Align(style.Center), style.Justify(style.Center)).Label(l10n.Loc().Done())
+	if live {
+		b.OnClick(func() {
+			p.endEditing()
+		})
 	}
 	b.Children(func() {
-		p.host.PanelLabel(c, nil, l10n.Loc(c).Done(), 12, 600).TextColor(ink)
+		p.host.PanelLabel(nil, l10n.Loc().Done(), 12, 600).Style(style.TextColor(ink))
 	})
 	return b
 }
@@ -457,61 +638,131 @@ func (p *Page) placed(id string) bool {
 	return false
 }
 
+// Body is the page's stable content host: the grid remounts only when the
+// stored card list changes, while card roots, style bindings and widget
+// interiors follow per-state signals without dropping a captured press.
+func (p *Page) Body(_ bool, live bool) ui.Element {
+	p.ensureSignals()
+	if c := ui.Current(); c != nil {
+		p.viewCtx = c
+	}
+	host := ui.Box().Key("tools-page").Style(style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true)
+	host.Children(func() {
+		ui.Dynamic(func() {
+			_ = p.liveListRev()
+			p.body(live)
+		})
+	})
+	return host
+}
+
 // body is the page's content box: the card grid at the width its packing
 // needs, the card library under it while editing, and the lifted card on
 // top of both.
-func (p *Page) body(c *ui.Context, _ bool, live bool) ui.Element {
-	p.SysmonHoveredThisFrame = false
-	g := p.grid()
-	editing := p.EditingMode
-	p.ReduceMotion = c.Preferences().ReduceMotion
-	if editing && p.ChromeAt.IsZero() {
-		p.ChromeAt = c.Now()
-	} else if !editing {
-		p.ChromeAt = time.Time{}
-	}
-	d := p.Press
-	contentH := float32(0)
-	for _, cell := range g.cells {
-		contentH = max(contentH, cell.y+cell.h)
-	}
-	stageW := float32(g.cols)*CellW + float32(g.cols-1)*CellGap
-	p.StageWNow = stageW
-	return ui.Column(c.Key("tools-stage")).Grow(1).MinHeight(0).Children(func() {
-		scroll := ui.Scroll(c.Key("cards")).Grow(1).MinHeight(0).TrackScroll(&p.Scroll)
-		p.Viewport = scroll.Bounds()
-		// The visible drawer is drawn over the shell; the grid keeps this
-		// spacer so a card can never sit under the drawer.
-		scroll.PointerPosition() // pointer tracking: the wheel and the rails
+func (p *Page) body(live bool) {
+	p.refreshCells()
+	stage := ui.Column().Key("tools-stage").Style(style.Grow(1), style.MinHeight(0))
+	stage.Children(func() {
+		scroll := ui.ScrollView().Key("cards").Style(style.Grow(1), style.MinHeight(0)).TrackScroll(p.Scroll)
+		ui.AfterFrame(func() {
+			if b := scroll.Bounds(); b.W > 0 || b.H > 0 {
+				p.Viewport = b
+			}
+		})
 		scroll.Children(func() {
-			// A box in normal flow carries the grid's real height: an
-			// absolute child of the scroll itself counts toward neither
-			// the scrollable content nor the offset, so a grid past the
-			// visible rows could neither scroll nor be reached.
-			ui.Box(c.Key("cards-stack")).Width(stageW).Height(contentH).Children(func() {
-				if d != nil && d.Dragging && d.Index >= 0 && !p.overLibrary() && p.slotShows() {
-					for _, cell := range g.cells {
-						if cell.id == d.ID {
-							p.toolSlot(c, cell, d)
-							break
+			stack := ui.Box().Key("cards-stack").Style(
+				style.Width(func() float32 { return p.gridWidthAt() }),
+				style.Height(func() float32 { return p.gridHeightAt() }),
+			)
+			stack.Children(func() {
+				ui.Box().Key("tool-slot").Style(
+					style.Position(style.Absolute),
+					style.Left(func() float32 { p.tickForLayout(); return p.slotCell.x }),
+					style.Top(func() float32 { p.tickForLayout(); return p.slotCell.y }),
+					style.Width(func() float32 { p.tickForLayout(); return p.slotCell.w }),
+					style.Height(func() float32 { p.tickForLayout(); return p.slotCell.h }),
+					style.Radius(CardRadius), style.BorderWidth(1.5), style.BorderColor(style.RGBA(255, 255, 255, 0.22)),
+					style.BorderStyle(style.Dashed), style.Background(style.RGBA(255, 255, 255, 0.025)),
+					style.Opacity(func() float32 {
+						p.tickForLayout()
+						if p.slotVisible {
+							return 1
 						}
-					}
-				}
+						return 0
+					}),
+				).IgnoreInput(true)
+				g := p.grid()
 				for _, cell := range g.cells {
-					// The grid never blurs: the cards are the content, and
-					// a row cut by the viewport stays as sharp as the rest
-					// (the tray and clipboard pages keep the edge melt).
-					p.toolCell(c, cell, editing, live)
+					p.toolCell(cell, live)
 				}
-				if p.RS != nil {
-					p.toolResizeBand(c)
-				}
+				ui.Box().Key("resize-band").Style(
+					style.Position(style.Absolute),
+					style.Left(func() float32 {
+						p.tickForLayout()
+						if p.RS != nil {
+							return p.RS.CellX
+						}
+						return 0
+					}),
+					style.Top(func() float32 {
+						p.tickForLayout()
+						if p.RS != nil {
+							return p.RS.CellY
+						}
+						return 0
+					}),
+					style.Width(func() float32 {
+						p.tickForLayout()
+						if p.RS != nil {
+							return p.RS.BandW
+						}
+						return 0
+					}),
+					style.Height(func() float32 {
+						p.tickForLayout()
+						if p.RS != nil {
+							return p.RS.BandH
+						}
+						return 0
+					}),
+					style.Radius(CardRadius), style.BorderWidth(1.5), style.BorderColor(accent.Alpha(0.75)),
+					style.Background(accent.Alpha(0.10)),
+					style.Opacity(func() float32 {
+						p.tickForLayout()
+						if p.RS != nil {
+							return 1
+						}
+						return 0
+					}),
+				).IgnoreInput(true)
 			})
 		})
-		if editing {
-			ui.Box(c.Key("library-space")).FillWidth().Height(toolLibraryH)
-		}
+		ui.Box().Key("library-space").Style(
+			style.Width(style.Fill),
+			style.Height(func() float32 {
+				if p.liveEditing() {
+					return toolLibraryH
+				}
+				return 0
+			}),
+		)
 	})
+}
+
+func (p *Page) tickForLayout() {
+	if p.tick != nil {
+		p.tick.Get()
+	}
+}
+
+func (p *Page) gridWidthAt() float32 {
+	p.tickForLayout()
+	return p.gridW
+}
+
+func (p *Page) gridHeightAt() float32 {
+	p.tickForLayout()
+	return p.gridH
 }
 
 // overlayOrigin is the window point the page overlay's (0, 0) sits at: the
@@ -526,13 +777,21 @@ func (p *Page) overlayOrigin() (float32, float32) {
 // (outside page-content and shell clips) while the pointer stays inside the
 // panel's drawn shape, and drives the fly-back animation of a cancelled
 // library-tile drag.
-func (p *Page) drawLiftedCard(c *ui.Context) {
+func (p *Page) drawLiftedCard() {
+	c := p.viewCtx
+	if c == nil {
+		cc := ui.Current()
+		if cc == nil {
+			return
+		}
+		c = cc
+	}
 	d := p.Press
 	if d == nil {
 		return
 	}
 	if d.FreshCancel && d.Settling {
-		p.drawFreshCancel(c, d)
+		p.drawFreshCancel(d)
 		return
 	}
 	if !d.Dragging || p.Preview.Window() != nil {
@@ -549,51 +808,26 @@ func (p *Page) drawLiftedCard(c *ui.Context) {
 	}
 	v := ComputeDragCardVisual(spec, cardW, d.GrabDX, d.GrabDY, liftK, m, p.ReduceMotion)
 	left := p.Viewport.X + d.PX - v.CurGrabX
-	top := p.Viewport.Y + d.PY - p.Scroll.Y - v.CurGrabY
+	top := p.Viewport.Y + d.PY - p.Scroll.Y() - v.CurGrabY
 	d.VisReady = true
 	d.VisWinX, d.VisWinY, d.VisW, d.VisH = left, top, v.W, v.H
 	d.VisScale, d.VisRot = v.Scale, tilt
 	ox, oy := p.overlayOrigin()
-	p.DrawDragCard(c, spec, "tools-lift", cardW, left-ox, top-oy, v, m, tilt)
-	c.AnimationFrame()
+	p.DrawDragCard(spec, "tools-lift", cardW, left-ox, top-oy, v, m, tilt)
 }
 
-func (p *Page) drawFreshCancel(c *ui.Context, d *Press) {
-	if reduceMotion(c) || d.FreshTileRect.W <= 0 || d.FreshTileRect.H <= 0 {
-		p.Press = nil
-		p.DragCols, p.DragRows = 0, 0
+func (p *Page) drawFreshCancel(d *Press) {
+	if reduceMotion() || d.FreshTileRect.W <= 0 || d.FreshTileRect.H <= 0 {
 		return
 	}
 	spec := p.dragSpec(d.ID)
 	cardW := p.host.Pins().CardWidth(d.ID, spec.Cols())
-	m := DragMorphValue(d.MorphFrom, 0, d.MorphAt, c.Now(), p.ReduceMotion)
+	m := DragMorphValue(d.MorphFrom, 0, d.MorphAt, p.nowTime(), p.ReduceMotion)
 	v := ComputeDragCardVisual(spec, cardW, d.GrabDX, d.GrabDY, 1, m, p.ReduceMotion)
 	ox, oy := p.overlayOrigin()
 	tx := d.FreshTileRect.X + (d.FreshTileRect.W-v.W)/2 - ox
 	ty := d.FreshTileRect.Y + (d.FreshTileRect.H-v.H)/2 - oy
-	fly := ui.Box(c.Key("tools-fresh-cancel")).Absolute().IgnoreInput(true)
-	var vx, vy float32
-	if !d.SettleJump {
-		fly.Jump("fx", d.VisWinX-ox)
-		fly.Jump("fy", d.VisWinY-oy)
-		fly.Jump("fsc", d.SettleScale)
-		fly.Jump("frot", d.SettleRot)
-		fly.Jump("fop", 1)
-		vx, vy = d.SettleVX, d.SettleVY
-		d.SettleJump = true
-	}
-	fx := fly.AnimateTo("fx", tx, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15, Velocity: vx}})
-	fy := fly.AnimateTo("fy", ty, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15, Velocity: vy}})
-	fsc := fly.AnimateTo("fsc", 0.72, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15}})
-	frot := fly.AnimateTo("frot", 0, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15}})
-	fop := fly.AnimateTo("fop", 0, ui.Animation{Duration: DurSettle, Ease: ui.EaseOut})
-	v.Scale = fsc
-	card := p.DrawDragCard(c, spec, "tools-lift", cardW, fx, fy, v, m, frot)
-	card.Opacity(fop)
-	if fly.Settled("fx") && fly.Settled("fy") && fly.Settled("fsc") && fly.Settled("frot") {
-		p.Press = nil
-		p.DragCols, p.DragRows = 0, 0
-	}
+	p.DrawDragCard(spec, "tools-lift", cardW, tx, ty, v, m, 0)
 }
 
 // slotShows reports whether the dashed landing slot belongs in this frame:
@@ -618,76 +852,55 @@ func (p *Page) overLibrary() bool {
 	if r.W <= 0 || r.H <= 0 {
 		return false
 	}
-	x0 := r.X - p.Viewport.X + p.Scroll.X
-	y0 := r.Y - p.Viewport.Y + p.Scroll.Y
+	x0 := r.X - p.Viewport.X + p.Scroll.X()
+	y0 := r.Y - p.Viewport.Y + p.Scroll.Y()
 	return d.PX >= x0 && d.PX <= x0+r.W && d.PY >= y0 && d.PY <= y0+r.H
 }
 
-// toolSlot is the dashed placeholder at the cell the dragged card would
-// take. It follows the same spring as the cards that make room for it.
-func (p *Page) toolSlot(c *ui.Context, cell toolCell, d *Press) {
-	slot := ui.Box(c.Key("tool-slot")).Absolute().Width(cell.w).Height(cell.h).
-		Radius(CardRadius).BorderWidth(1.5).BorderColor(ui.RGBA(255, 255, 255, 0.22)).
-		BorderStyle(ui.BorderDashed).Background(ui.RGBA(255, 255, 255, 0.025)).IgnoreInput(true)
-	var x, y float32
-	if reduceMotion(c) {
-		x, y = slot.Jump("sx", cell.x), slot.Jump("sy", cell.y)
-	} else {
-		x = slot.AnimateTo("sx", cell.x, toolMoveSpring)
-		y = slot.AnimateTo("sy", cell.y, toolMoveSpring)
-	}
-	slot.Left(x).Top(y)
+// toolSlot is kept for the public layout contract; the dashed landing slot
+// is a stable bound element inside the grid now.
+func (p *Page) toolSlot(cell toolCell, d *Press) {
+	_ = cell
+	_ = d
 }
 
 // toolCell draws one packed cell: a parked card (in-flow, possibly a
-// reorder's invisible press target), or the card itself. A fresh library
-// card has no cell of its own: the slot and the lifted copy show it.
-func (p *Page) toolCell(c *ui.Context, cell toolCell, editing, live bool) {
+// reorder's invisible press target), or the card itself. The card root stays
+// mounted across pointer moves, resizes and edits; style bindings follow the
+// current cell map so a captured press is never dropped.
+func (p *Page) toolCell(cell toolCell, live bool) {
 	d := p.Press
 	if d != nil && d.Fresh && d.ID == cell.id {
 		return
 	}
 	spec := p.cardSpec(cell)
-	parked := d != nil && d.ID == cell.id && (d.Dragging || d.Settling)
-	card := p.Card(c, spec, surfFor(editing))
-	cx, cy := cell.x, cell.y
-	switch {
-	case parked && d.Settling:
-		sw, sh := p.toolSettle(c, card, d, cell)
-		card.Absolute().Width(sw).Height(sh)
-		cx, cy = d.CardX, d.CardY
-	case parked:
-		// Keep the invisible capture element directly at cell.x, cell.y so
-		// event-to-stage mapping never drifts behind a spring during slot swaps.
-		cx, cy = cell.x, cell.y
-		d.CardX, d.CardY = cx, cy
-		card.Absolute().Left(cx).Top(cy).Width(cell.w).Height(cell.h).Opacity(0)
-	default:
-		// A card follows a re-packed grid on the design's 300 ms spring;
-		// Reduce Motion puts it in its new cell at once.
-		if reduceMotion(c) {
-			card.Jump("cx", cell.x)
-			card.Jump("cy", cell.y)
-		} else {
-			cx = card.AnimateTo("cx", cell.x, toolMoveSpring)
-			cy = card.AnimateTo("cy", cell.y, toolMoveSpring)
-		}
-		card.Absolute().Left(cx).Top(cy).Width(cell.w).Height(cell.h)
-	}
+	card := p.Card(spec, SurfacePanel, "cell-"+cell.id)
+	id := cell.id
+	cur := func() toolCell { return p.cellFor(id, cell) }
+	card.Style(
+		style.Position(style.Absolute),
+		style.Left(func() float32 { p.tickForLayout(); return cur().x }),
+		style.Top(func() float32 { p.tickForLayout(); return cur().y }),
+		style.Width(func() float32 { p.tickForLayout(); return cur().w }),
+		style.Height(func() float32 { p.tickForLayout(); return cur().h }),
+	)
 	if live {
-		if cell.id == "sysmon" && !editing && !parked {
-			_, _, over := card.PointerPosition()
-			if over {
-				p.SysmonHoveredThisFrame = true
-				p.SysmonCellRect = ui.Rect{
-					X: p.metrics.SheetPadX + cx,
-					Y: p.contentTop() + cy - p.Scroll.Y,
-					W: cell.w,
-					H: cell.h,
+		if cell.id == "sysmon" {
+			card.OnHover(func(in bool) {
+				p.SysmonHoveredThisFrame = in
+				if in {
+					c := p.cellFor(id, cell)
+					p.SysmonCellRect = ui.Rect{
+						X: p.metrics.SheetPadX + c.x,
+						Y: p.contentTop() + c.y - p.Scroll.Y(),
+						W: c.w,
+						H: c.h,
+					}
 				}
-			}
+				p.notify()
+			})
 		}
-		p.toolCardInput(c, card, cell, cx, cy, editing, live)
+		p.toolCardInput(card, cell, live)
 	}
 }
 
@@ -701,58 +914,70 @@ func surfFor(editing bool) Surface {
 
 // toolCardInput wires the pointer: down starts a press, move past the
 // slop reorders in edit or kills the click outside it, up drops or lands,
-// and the long-press deadline turns editing on. ox, oy are the card's
-// drawn position: a card still springing into its cell must map the press
-// from where it is painted, not from the cell it is heading for.
-func (p *Page) toolCardInput(c *ui.Context, card ui.Element, cell toolCell, ox, oy float32, editing, live bool) {
+// and the long-press deadline turns editing on.
+func (p *Page) toolCardInput(card ui.Element, cell toolCell, live bool) {
 	a := p.host
-	card.PointerPosition() // interactive: a hit-test and tracking target
-	card.HandleInput(func(ev ui.InputEvent) bool {
+	card.OnPointer(func(ev ui.PointerEvent) {
+		now := p.nowTime()
+		cur := p.cellFor(cell.id, cell)
 		switch ev.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			if ev.Button == 1 {
-				p.openMenu(cell.id, ox+ev.X, oy+ev.Y-p.Scroll.Y)
-				return true
+				p.openMenu(cell.id, cur.x+ev.X, cur.y+ev.Y-p.Scroll.Y())
+				return
 			}
 			if ev.Button != 0 {
-				return false
+				return
 			}
 			p.closeMenu()
 			if p.Press != nil {
-				return false
+				return
 			}
 			d := &Press{
-				ID: cell.id, DownAt: ev.Time,
-				DownX: ox + ev.X, DownY: oy + ev.Y,
-				PX: ox + ev.X, PY: oy + ev.Y,
+				ID: cell.id, DownAt: now,
+				DownX: cur.x + ev.X, DownY: cur.y + ev.Y,
+				PX: cur.x + ev.X, PY: cur.y + ev.Y,
 				GrabDX: ev.X, GrabDY: ev.Y,
-				CardX: ox, CardY: oy,
-				CardW: cell.w, CardH: cell.h, CardScale: 1,
-				LastX: ox + ev.X, LastY: oy + ev.Y,
+				CardX: cur.x, CardY: cur.y,
+				CardW: cur.w, CardH: cur.h, CardScale: 1,
+				LastX: cur.x + ev.X, LastY: cur.y + ev.Y,
 				CandIndex: -1,
 			}
 			p.Press = d
-			c.AnimationFrame() // the long-press deadline needs frames
-			return true
-		case ui.InputPointerMove:
-			defer p.syncDragPreviewAt(p.toolPointer(ev), ev.Time)
+			// The long-press deadline is a scheduled check rather than a
+			// frame-by-frame poll: it fires once if the press is still
+			// motionless and outside editing.
+			p.after(DurLongPress, func() {
+				if p.Press != d || d.Dragging || d.Settling || d.Suppress || p.EditingMode {
+					return
+				}
+				d.Suppress = true
+				p.setEditing(true)
+			})
+			p.notify()
+		case ui.PointerMove:
 			d := p.Press
 			if d == nil || d.ID != cell.id || d.Settling {
-				return d != nil && d.ID == cell.id && d.Settling
+				return
 			}
+			d.CardX, d.CardY = cur.x, cur.y
 			d.PX, d.PY = d.cardLocalToStage(ev.X, ev.Y)
 			if d.Dragging {
-				d.recordVelocity(d.PX-d.LastX, d.PY-d.LastY, ev.Time)
+				d.recordVelocity(d.PX-d.LastX, d.PY-d.LastY, now)
 				if p.overLibrary() {
 					d.Index = -1
 					d.CandIndex, d.CandSince = -1, time.Time{}
-				} else if ins := toolInsertIndexStable(a.ToolsLayout().Cards, p.DragCols, d.ID, d.Index, d.PX, d.PY, a.InactiveWidget, &d.CandIndex, &d.CandSince, ev.Time); ins >= 0 {
+				} else if ins := toolInsertIndexStable(a.ToolsLayout().Cards, p.DragCols, d.ID, d.Index, d.PX, d.PY, a.InactiveWidget, &d.CandIndex, &d.CandSince, now); ins >= 0 {
 					d.Index = ins
 				}
-				return true
+				p.refreshCells()
+				p.syncDragPreviewAt(p.toolPointer(ev), now)
+				p.bumpTick()
+				return
 			}
 			if hypot(d.PX-d.DownX, d.PY-d.DownY) <= toolDragSlop {
-				return true
+				p.bumpTick()
+				return
 			}
 			if p.EditingMode {
 				// The grid's width is pinned where the drag began: only
@@ -760,60 +985,59 @@ func (p *Page) toolCardInput(c *ui.Context, card ui.Element, cell toolCell, ox, 
 				g := p.grid()
 				p.DragCols, p.DragRows = g.cols, g.rows
 				d.Dragging = true
-				d.LiftAt = ev.Time
-				d.LastX, d.LastY, d.LastMove = d.PX, d.PY, ev.Time
+				d.Suppress = true
+				d.LiftAt = now
+				d.LastX, d.LastY, d.LastMove = d.PX, d.PY, now
 				d.CandIndex, d.CandSince = -1, time.Time{}
-				d.Index = toolInsertIndexStable(a.ToolsLayout().Cards, p.DragCols, d.ID, -1, d.PX, d.PY, a.InactiveWidget, nil, nil, ev.Time)
+				d.Index = toolInsertIndexStable(a.ToolsLayout().Cards, p.DragCols, d.ID, -1, d.PX, d.PY, a.InactiveWidget, nil, nil, now)
 				if d.Index < 0 {
 					d.Index = len(a.ToolsLayout().Cards) - 1
 				}
+				p.refreshCells()
+				p.syncDragPreviewAt(p.toolPointer(ev), now)
 			} else {
 				d.Suppress = true
 			}
-			return true
-		case ui.InputPointerUp:
+			p.bumpTick()
+		case ui.PointerCancel:
+			if d := p.Press; d != nil && d.ID == cell.id {
+				p.cancelGestures()
+			}
+		case ui.PointerRelease:
 			d := p.Press
 			if d == nil || d.ID != cell.id {
-				return false
-			}
-			if ev.Canceled {
-				// The system took the release (⌘Tab, a gesture, a menu):
-				// undo the press rather than commit its drop or tap.
-				p.cancelGestures()
-				return true
+				return
 			}
 			if d.Settling {
-				return true
+				return
 			}
 			if d.Dragging {
+				d.CardX, d.CardY = cur.x, cur.y
 				d.PX, d.PY = d.cardLocalToStage(ev.X, ev.Y)
-				p.syncDragPreviewAt(p.toolPointer(ev), ev.Time)
-				p.toolCardDropAt(d, p.toolPointer(ev), ev.Time)
-				return true
+				p.syncDragPreviewAt(p.toolPointer(ev), now)
+				p.toolCardDropAt(d, p.toolPointer(ev), now)
+				p.notify()
+				p.bumpList()
+				return
 			}
-			p.SkipClick = d.Suppress // a moved press never becomes a tap
+			p.SkipClick = d.Suppress
 			p.TapX, p.TapY = d.DownX, d.DownY
 			p.Press = nil
-			return true
+			p.bumpTick()
 		}
-		return false
 	})
-	// The long-press deadline is checked at build time: a still press asks
-	// for every frame until it crosses the slop or editing starts, so the
-	// deadline fires on the frame clock even when nothing else animates.
-	if d := p.Press; d != nil && d.ID == cell.id && !d.Dragging && !d.Settling && !d.Suppress && !p.EditingMode {
-		c.AnimationFrame()
-		if c.Now().Sub(d.DownAt) >= DurLongPress {
-			p.EditingMode = true
-			d.Suppress = true // this press only entered edit; no click, no drag yet
-		}
-	}
-	if !editing && live && card.Clicked() {
-		if p.SkipClick {
-			p.SkipClick = false
-		} else {
-			p.toolCardTappedAt(cell.id, cell, p.TapX, p.TapY)
-		}
+	if live {
+		card.OnClick(func() {
+			if p.EditingMode {
+				return
+			}
+			if p.SkipClick {
+				p.SkipClick = false
+				return
+			}
+			tapCell := p.cellFor(cell.id, cell)
+			p.toolCardTappedAt(cell.id, tapCell, p.TapX, p.TapY)
+		})
 	}
 }
 
@@ -882,7 +1106,7 @@ func (p *Page) captureSettleOrigin(d *Press, now time.Time) (startX, startY, sta
 	d.SettleStartW, d.SettleStartH = 0, 0
 	if d.VisReady {
 		startX = d.VisWinX - p.Viewport.X
-		startY = d.VisWinY - p.Viewport.Y + p.Scroll.Y
+		startY = d.VisWinY - p.Viewport.Y + p.Scroll.Y()
 		startScale = d.VisScale
 		startRot = d.VisRot
 		if d.VisW > 0 && d.VisH > 0 {
@@ -927,7 +1151,7 @@ func (p *Page) toolCardDropAt(d *Press, cursor mygo.Point, now time.Time) {
 		viewH = p.host.PageContentHeight()
 	}
 	inViewport := d.PX >= 0 && d.PX <= p.stageW() &&
-		d.PY >= p.Scroll.Y-0.5 && d.PY <= p.Scroll.Y+viewH+0.5
+		d.PY >= p.Scroll.Y()-0.5 && d.PY <= p.Scroll.Y()+viewH+0.5
 	// Commit the reorder if released inside the panel (or inside the viewport)
 	// and not beyond the scroll range on an overflow drag-out.
 	target := toolCell{id: d.ID, x: d.CardX, y: d.CardY}
@@ -993,6 +1217,7 @@ func (p *Page) toolCardDropAt(d *Press, cursor mygo.Point, now time.Time) {
 	d.SettleScale, d.SettleRot = startScale, startRot
 	d.SettleVX, d.SettleVY = svx, svy
 	d.SettleX, d.SettleY = target.x, target.y
+	p.scheduleSettleEnd(d, DurSettle)
 }
 
 // stageW is the grid's content width in the packing it shows now.
@@ -1001,159 +1226,113 @@ func (p *Page) stageW() float32 {
 	return float32(g.cols)*CellW + float32(g.cols-1)*CellGap
 }
 
-// toolSettle animates the released card from its visual position and velocity
-// to its committed cell. The press clears once the flight rests: Settled, not
-// Arrived — Arrived reports only the frame a moving value comes to rest, so a
-// flight that starts at its goal never moves and never arrives.
-func (p *Page) toolSettle(c *ui.Context, card ui.Element, d *Press, cell toolCell) (float32, float32) {
-	if reduceMotion(c) {
-		card.Jump("cx", d.SettleX)
-		card.Jump("cy", d.SettleY)
-		card.Jump("cw", cell.w)
-		card.Jump("ch", cell.h)
-		card.Jump("sc", 1)
-		card.Jump("rot", 0)
-		card.Left(d.SettleX).Top(d.SettleY)
-		d.CardX, d.CardY = d.SettleX, d.SettleY
-		p.Press = nil
-		p.DragCols, p.DragRows = 0, 0
-		return cell.w, cell.h
-	}
-	var vx, vy float32
-	if !d.SettleJump {
-		sw0, sh0 := d.SettleStartW, d.SettleStartH
-		if sw0 <= 0 {
-			sw0 = cell.w
-		}
-		if sh0 <= 0 {
-			sh0 = cell.h
-		}
-		card.Jump("cx", d.SettleStartX)
-		card.Jump("cy", d.SettleStartY)
-		card.Jump("cw", sw0)
-		card.Jump("ch", sh0)
-		card.Jump("sc", d.SettleScale)
-		card.Jump("rot", d.SettleRot)
-		vx, vy = d.SettleVX, d.SettleVY
-		d.SettleJump = true
-	}
-	cx := card.AnimateTo("cx", d.SettleX, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15, Velocity: vx}})
-	cy := card.AnimateTo("cy", d.SettleY, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15, Velocity: vy}})
-	cw := card.AnimateTo("cw", cell.w, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15}})
-	ch := card.AnimateTo("ch", cell.h, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15}})
-	sc := card.AnimateTo("sc", 1, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15}})
-	rot := card.AnimateTo("rot", 0, ui.Animation{Spring: ui.SpringOptions{Duration: DurSettle, Bounce: 0.15}})
-	card.Left(cx).Top(cy).Scale(sc, sc).Rotate(rot).TransformOrigin(0.5, 0.5)
-	d.CardX, d.CardY = cx, cy
-	if card.Settled("cx") && card.Settled("cy") && card.Settled("cw") && card.Settled("ch") && card.Settled("sc") && card.Settled("rot") {
-		p.Press = nil
-		p.DragCols, p.DragRows = 0, 0
-	}
-	return cw, ch
+// toolSettle reports the committed cell's size; the card root is styled at
+// its target cell and the press clears when the settle timer lands.
+func (p *Page) toolSettle(card ui.Element, d *Press, cell toolCell) (float32, float32) {
+	_ = card
+	_ = d
+	return cell.w, cell.h
 }
 
 // toolChrome draws the editing chrome over the whole shell: the ⊖ badge
-// at each card's top-left, nine points outside it so it never covers the
-// editing glyph, and the arc handle inside the bottom-right corner. The
-// page content clips at the grid's first row and column, and a badge at
-// the card's corner would be cut there; drawing the chrome over the shell
-// keeps the 18pt square whole. The layer only shows cards whose whole
-// rectangle is inside the scrolled viewport.
-func (p *Page) toolChrome(c *ui.Context, live bool) {
-	if !p.EditingMode || !live {
+// nine points outside each card's top-left corner, clear of the editing
+// glyph at 10pt, and the arc handle inside the bottom-right corner. This
+// layer is built when editing starts (or the card list changes); its
+// buttons' positions follow the grid cell map through bindings, so a resize
+// handle keeps its pointer capture while the packing follows the drag.
+func (p *Page) toolChrome(live bool) {
+	if !live || !p.liveEditing() {
 		return
 	}
-	a, l := p.host, l10n.Loc(c)
-	// A 1pt anchor carries the shared 220ms pop; a full-size layer would
-	// sit between the cards and the pointer and swallow their presses.
-	clock := ui.Box(c.Key("chrome-clock")).Absolute().Left(0).Top(0).Size(1, 1).IgnoreInput(true)
-	pop := float32(1)
-	if !reduceMotion(c) && !p.ChromeAt.IsZero() {
-		if c.Now().Equal(p.ChromeAt) {
-			clock.Jump("chrome", 0)
-		}
-		pop = clock.AnimateTo("chrome", 1, ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.15}})
-		if pop < 1 {
-			c.AnimationFrame()
-		}
-	}
-	top := p.contentTop()
-	for _, cell := range p.grid().cells {
-		if d := p.Press; d != nil && d.ID == cell.id && (d.Dragging || d.Settling) {
-			continue // the lifted copy carries the card, not its chrome
-		}
-		y := cell.y - p.Scroll.Y
-		visible := !(p.Viewport.H > 0 && (y < 0 || y+cell.h > p.Viewport.H+0.5))
-		activeResize := p.RS != nil && p.RS.ID == cell.id
-		if !visible && !activeResize {
-			continue // never float the chrome over the action row or the drawer
-		}
-		spec := p.cardSpec(cell)
-		x := p.metrics.SheetPadX + cell.x
-		sy := top + y
-		if !visible {
-			// The resizing card's handle is the pointer's press target;
-			// it must stay in the tree even after the packing moves the
-			// card out of the visible rows, or the release is lost.
-			if len(p.cardSizes(cell.id)) < 2 {
-				continue
+	a, l := p.host, l10n.Loc()
+	cells := p.grid().cells
+	for _, cell := range cells {
+		cell := cell
+		xAt := func() float32 {
+			p.tickForLayout()
+			if !p.chromeVisible(cell) {
+				return -2000
 			}
-			p.toolResizeHandle(c, cell, spec, x, sy, pop)
-			continue
+			return p.metrics.SheetPadX + p.cellFor(cell.id, cell).x - 9
 		}
-		minus := ui.ButtonBase(c.Key("minus-"+cell.id)).Absolute().Left(x-9).Top(sy-9).Size(18, 18).
-			Radius(9).Center().Background(surfaceBadge).Border(1.5, surface).
-			Label(l.Remove()).Tooltip(l.Remove()).Scale(pop, pop).Opacity(pop)
+		yAt := func() float32 {
+			p.tickForLayout()
+			if !p.chromeVisible(cell) {
+				return -2000
+			}
+			return p.contentTop() + p.cellFor(cell.id, cell).y - p.Scroll.Y() - 9
+		}
+		minus := ui.ButtonBase().Key("minus-"+cell.id).Style(
+			style.Position(style.Absolute),
+			style.Left(xAt), style.Top(yAt),
+			style.Width(18), style.Height(18), style.Radius(9),
+			style.Align(style.Center), style.Justify(style.Center),
+			style.Background(surfaceBadge), style.BorderWidth(1.5), style.BorderColor(surface),
+			style.Enter(style.Scale(0.2), style.Opacity(0)),
+			style.Scale(1), style.Opacity(1),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.15}}, Pose: true, Opacity: true}),
+		).Label(l.Remove()).Tooltip(l.Remove())
 		minus.Children(func() {
-			ui.Icon(c, minusSymbol).Size(8, 8).TextColor(ink)
+			ui.Icon(minusSymbol).Style(style.Width(8), style.Height(8), style.TextColor(ink))
 		})
 		remove := func() {
 			if a.MutateToolsChanged(func(l *layout.Layout) bool {
 				at := slices.IndexFunc(l.Cards, func(c layout.Card) bool { return c.ID == cell.id })
 				if at < 0 {
-					return false // already gone: the click came twice
+					return false
 				}
 				l.RemoveCard(cell.id)
 				return true
 			}) {
 				p.cancelGestures()
+				p.bumpList()
 			}
 		}
-		minus.HandleInput(func(ev ui.InputEvent) bool {
-			// Swallow the down so no card press starts; the removal itself
-			// is the badge's click (OnClick below), which only fires when
-			// the pointer is still on it — a press dragged off and
-			// released must not delete the card.
-			return ev.Kind == ui.InputPointerDown
-		})
-		// A screen reader, or automation driving the accessibility tree,
-		// presses the badge through its Invoke pattern, which reports a
-		// click rather than the pointer release InputPointerUp carries. The
-		// removal is the same, and a pointer click that reports both only
-		// removes the card once (remove finds it gone the second time).
 		minus.OnClick(remove)
-		minus.PointerPosition()
 		if len(p.cardSizes(cell.id)) < 2 {
 			continue
 		}
-		p.toolResizeHandle(c, cell, spec, x, sy, pop)
+		p.toolResizeHandle(cell, p.cardSpec(cell), xAt, yAt)
 	}
 }
 
 // toolResizeHandle builds the arc handle at the card's bottom-right. It is
 // also called for a resizing card whose re-packed cell has left the visible
 // rows: the pressed handle must stay in the tree to receive the release.
-func (p *Page) toolResizeHandle(c *ui.Context, cell toolCell, spec layout.Card, x, sy, pop float32) {
-	l := l10n.Loc(c)
-	hx, hy := x+cell.w-5-18, sy+cell.h-5-18
-	handle := ui.Box(c.Key("size-"+cell.id)).Absolute().Left(hx).Top(hy).Size(18, 18).
-		Label(l.ToolsResize()).Tooltip(l.ToolsResize()).Scale(pop, pop).Opacity(pop)
+func (p *Page) toolResizeHandle(cell toolCell, spec layout.Card, xAt, yAt func() float32) {
+	_ = xAt
+	_ = yAt
+	l := l10n.Loc()
+	hovered := ui.NewSignal(false)
+	handle := ui.Box().Key("size-"+cell.id).Style(
+		style.Position(style.Absolute),
+		style.Left(func() float32 {
+			p.tickForLayout()
+			if !p.chromeVisible(cell) {
+				return -2000
+			}
+			c := p.cellFor(cell.id, cell)
+			return p.metrics.SheetPadX + c.x + c.w - 5 - 18
+		}),
+		style.Top(func() float32 {
+			p.tickForLayout()
+			if !p.chromeVisible(cell) {
+				return -2000
+			}
+			c := p.cellFor(cell.id, cell)
+			return p.contentTop() + c.y - p.Scroll.Y() + c.h - 5 - 18
+		}),
+		style.Width(18), style.Height(18),
+		style.Enter(style.Scale(0.2), style.Opacity(0)),
+		style.Scale(1), style.Opacity(1),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.15}}, Pose: true, Opacity: true}),
+	).Label(l.ToolsResize()).Tooltip(l.ToolsResize())
+	handle.OnHover(func(in bool) { hovered.Set(in) })
 	handle.Draw(func(pt *ui.Painter, r ui.Rect) {
-		col := ui.RGBA(255, 255, 255, 0.62)
-		if handle.Hovered() || (p.RS != nil && p.RS.ID == cell.id) {
+		col := style.RGBA(255, 255, 255, 0.62)
+		if hovered.Peek() || (p.RS != nil && p.RS.ID == cell.id) {
 			col = ink
 		}
-		// the design's 18-unit arc: 3pt round stroke, white 62%
 		var arc ui.Path
 		arc.MoveTo(r.X+15, r.Y+4.5).LineTo(r.X+15, r.Y+6.5).
 			QuadTo(r.X+15, r.Y+15, r.X+6.5, r.Y+15).LineTo(r.X+4.5, r.Y+15)
@@ -1164,39 +1343,48 @@ func (p *Page) toolResizeHandle(c *ui.Context, cell toolCell, spec layout.Card, 
 		cap.Circle(r.X+4.5, r.Y+15, 1.5)
 		pt.FillPath(&cap, col)
 	})
-	bx, by := handle.Bounds().X, handle.Bounds().Y
-	handle.HandleInput(func(ev ui.InputEvent) bool {
-		wx, wy := float32(bx)+ev.X, float32(by)+ev.Y
+	ui.Watch(hovered.Get, func(_, _ bool) { handle.Repaint() })
+	handle.OnPointer(func(ev ui.PointerEvent) {
+		wx, wy := ev.Window.X, ev.Window.Y
 		switch ev.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			if ev.Button != 0 {
-				return false
+				return
 			}
-			p.beginResize(cell.id, spec, cell, wx, wy)
-			return true
-		case ui.InputPointerMove:
+			p.beginResize(cell.id, spec, p.cellFor(cell.id, cell), wx, wy)
+		case ui.PointerMove:
 			if p.RS != nil && p.RS.ID == cell.id {
 				p.moveResize(wx, wy)
-				return true
 			}
-		case ui.InputPointerUp:
+		case ui.PointerCancel:
 			if p.RS != nil && p.RS.ID == cell.id {
-				if ev.Canceled {
-					// Undo the resize: nothing is written, and with the
-					// session gone the card packs at its layout size again.
-					p.RS = nil
-					if p.host.HasWindow() {
-						p.host.InvalidatePanel()
-					}
-					return true
+				p.RS = nil
+				p.notify()
+				if p.host.HasWindow() {
+					p.host.InvalidatePanel()
 				}
+			}
+		case ui.PointerRelease:
+			if p.RS != nil && p.RS.ID == cell.id {
 				p.endResize()
-				return true
 			}
 		}
-		return false
 	})
-	handle.PointerPosition()
+}
+
+func (p *Page) chromeVisible(cell toolCell) bool {
+	if d := p.Press; d != nil && d.ID == cell.id && (d.Dragging || d.Settling) {
+		return false
+	}
+	c := p.cellFor(cell.id, cell)
+	y := c.y - p.Scroll.Y()
+	if p.Viewport.H > 0 && (y < 0 || y+c.h > p.Viewport.H+0.5) {
+		if p.RS == nil || p.RS.ID != cell.id {
+			return false
+		}
+		return len(p.cardSizes(cell.id)) >= 2
+	}
+	return true
 }
 
 // cardSpec is the card's rectangle now: the layout's, or the transient
@@ -1227,7 +1415,7 @@ func (p *Page) contentTop() float32 {
 func (p *Page) Title() string { return p.host.Loc().ToolsTitle() }
 
 // Icon is the page's band icon.
-func (p *Page) Icon(c *ui.Context, _ bool) ui.Element { return ui.Icon(c, ToolsNavSymbol) }
+func (p *Page) Icon(_ bool) ui.Element { return ui.Icon(ToolsNavSymbol) }
 
 // Width is the shell width the page needs now.
 func (p *Page) Width() float32 { return p.width() }
@@ -1242,14 +1430,36 @@ func (p *Page) MaxSize() (float32, float32) { return p.maxSize() }
 func (p *Page) MaxSizeWithin(limit float32) (float32, float32) { return p.maxSizeWithin(limit) }
 
 // Actions is the page's own action row.
-func (p *Page) Actions(c *ui.Context) []ui.Element { return p.actions(c) }
+func (p *Page) Actions() []ui.Element { return p.actions() }
 
 // Body is the page's content box.
-func (p *Page) Body(c *ui.Context, over, live bool) ui.Element { return p.body(c, over, live) }
 
 // Overlay is the page's top-most layer: the editing chrome, the lifted
 // card, the drawer, the sysmon popover and the card menu.
-func (p *Page) Overlay(c *ui.Context, live bool) { p.overlay(c, live) }
+func (p *Page) Overlay(live bool) {
+	if !live {
+		return
+	}
+	p.ensureSignals()
+	// Each layer follows only the signal it needs: the chrome stays mounted
+	// through a resize so its handle keeps the press, while the lifted copy
+	// and menu follow every tick.
+	chromeKey := func() string {
+		return fmt.Sprintf("%v/%d", p.liveEditing(), p.liveListRev())
+	}
+	ui.DynamicOn(chromeKey, func(string) { p.toolChrome(true) })
+	ui.DynamicOn(chromeKey, func(string) {
+		if p.liveEditing() {
+			p.toolLibrary(true)
+		}
+	})
+	ui.Dynamic(func() {
+		_ = p.liveTick()
+		p.drawLiftedCard()
+		p.sysmonPopoverOverlay(true)
+		p.toolMenuView(true)
+	})
+}
 
 // Editing reports the page's editing mode.
 func (p *Page) Editing() bool { return p.EditingMode }
@@ -1271,6 +1481,8 @@ func (p *Page) PointerSession() bool { return p.Press != nil }
 
 // DragActive reports a gesture that must keep the panel's overlay taking
 // the mouse: a card drag, a library drag, a resize, or a live preview.
+func (p *Page) ResizeActive() bool { return p.RS != nil }
+
 func (p *Page) DragActive() bool {
 	return (p.Press != nil && (p.Press.Dragging || p.Press.Fresh)) ||
 		(p.LP != nil && p.LP.Started) ||

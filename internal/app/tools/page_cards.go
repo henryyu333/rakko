@@ -11,6 +11,8 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/icons"
@@ -59,126 +61,152 @@ type cardPaint struct {
 // Card draws one card: the fill1 14-radius shell with the card's content
 // for its surface, the hot treatment while dragged files it accepts hover
 // it, and its own drop target so a release on it runs the card's action.
-// keySfx distinguishes a second copy of the same card among siblings (the
-// lifted copy over the parked one mid-reorder). The caller sets the card's
-// size and adds its surface's pointer wiring.
-func (p *Page) Card(c *ui.Context, spec layout.Card, surf Surface, keySfx ...string) ui.Element {
+// The root identity is stable; the interior follows tick/editSig so a
+// captured card press survives widget repaints and the edit-mode switch.
+func (p *Page) Card(spec layout.Card, surf Surface, keySfx ...string) ui.Element {
+	p.ensureSignals()
 	def := p.card(spec.ID)
-	l := l10n.Loc(c)
-	title := spec.ID
-	if def != nil {
-		title = def.Title(l)
-	}
-	if def != nil && def.Label != nil {
-		title = def.Label(c, spec)
-	}
-	if def != nil && def.ID == "awake" && p.f.awake != nil {
-		title += " · " + p.f.awake.Hero(time.Now(), l)
-	}
-	if def != nil && def.ID == "timer" && p.f.clock != nil {
-		title = p.f.clock.TimerCardTitle(l)
-	}
-	if def != nil && def.ID == "stopwatch" && p.f.clock != nil {
-		title = p.f.clock.WatchCardTitle(l)
-	}
-	if def != nil && def.ID == "sysmon" {
-		title = p.f.sysmon.CardTitle(l)
+	titleOf := func(editing bool) string {
+		l := l10n.Loc()
+		title := spec.ID
+		if def != nil {
+			title = def.Title(l)
+		}
+		if def != nil && def.Label != nil {
+			title = def.Label(spec)
+		}
+		if def != nil && def.ID == "awake" && p.f.awake != nil {
+			title += " · " + p.f.awake.Hero(time.Now(), l)
+		}
+		if def != nil && def.ID == "timer" && p.f.clock != nil {
+			title = p.f.clock.TimerCardTitle(l)
+		}
+		if def != nil && def.ID == "stopwatch" && p.f.clock != nil {
+			title = p.f.clock.WatchCardTitle(l)
+		}
+		if def != nil && def.ID == "sysmon" {
+			title = p.f.sysmon.CardTitle(l)
+		}
+		if surf != SurfaceDesktop && def != nil && !editing {
+			n, class, live := p.host.DropSnapshot()
+			if n > 0 && surfaceDragPaint(surf, live) && def.Accepts != nil && def.Accepts(class) {
+				title += " · " + DropCountText(l, n, class)
+			}
+		}
+		return title
 	}
 	key := "tc-" + spec.ID
 	if len(keySfx) > 0 {
 		key = "tc-" + keySfx[0] + "-" + spec.ID
 	}
-	card := ui.Column(c.Key(key)).Radius(14).MinWidth(0).MinHeight(0).Label(title)
+	hovered := ui.NewSignal(false)
+	rootAttrs := []s.Attr{s.Radius(14), s.MinWidth(0), s.MinHeight(0), s.Origin(0.5, 0.5)}
+	if surf != SurfaceDesktop {
+		rootAttrs = append(rootAttrs, s.Pressed(s.Scale(0.97)))
+	}
+	card := ui.Column().Key(key).Style(rootAttrs...).Label(func() string {
+		p.liveTick()
+		return titleOf(p.liveEditing() && surf == SurfacePanel)
+	})
+	card.OnHover(func(in bool) { hovered.Set(in) })
 	if def == nil {
-		// Unknown id in layout.json: keep an empty cell so the grid still
-		// shows where the card would be.
-		return card.Background(fill1)
+		card.Style(s.Background(fill1), s.Opacity(func() float32 {
+			p.liveTick()
+			if surf != SurfaceDesktop {
+				if d := p.Press; d != nil && d.ID == spec.ID && d.Dragging && !d.Fresh {
+					return 0
+				}
+			}
+			return 1
+		}))
+		return card
 	}
 	if surf != SurfaceDesktop {
-		// A pin already draws its title under the glyph, and a pointer
-		// left on the card right after the drop would make the hint pop
-		// up over the very icon it names.
-		card.Tooltip(title)
+		card.Tooltip(func() string {
+			p.liveTick()
+			return titleOf(p.liveEditing() && surf == SurfacePanel)
+		})
 	}
-	// Dragged files hover: action cards that take this class are drop
-	// targets with the accent treatment; the rest dim to 38% (design §1)
-	// and stay out of the drop's way, so a release falls through to the
-	// panel's plain 放入托盘 receive. Only a live drag dims: the snapshot
-	// outlives the release by dropHoldGrace so the drop still finds its
-	// cells, and a held set must not keep painting the page. Widgets never
-	// dim — they take no files and stay as they are.
-	n, class, live := p.host.DropSnapshot()
-	hovering := surf != SurfaceDesktop && n > 0
-	dragPaint := surfaceDragPaint(surf, live)
-	if !hovering {
-		class = DropMixed
-	}
-	accepts := hovering && def.Accepts != nil && def.Accepts(class)
-	hot := dragPaint && accepts
-	over := false
-	if hot && surf != SurfaceEdit {
-		_, over = ui.DataDragOver(card, p.host.DropOptions())
-		over = over || card.Hovered()
-	}
-	busy := def.Kind == CardAction && p.host.ToolCardBusy(def.ID)
-	if accepts && dragPaint && n > 0 {
-		// The count lives in the tip and the accessible name, not a
-		// subtitle; the corner badge draws it.
-		title += " · " + DropCountText(l, n, class)
-		card.Label(title)
-		card.Tooltip(title)
-	}
-	bg := fill1
-	if card.Hovered() {
-		bg = CardHover
-	}
-	if hot {
-		bg = accent.Alpha(0.16)
-	}
-	card.Background(card.AnimateColor("bg", bg, ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}))
-	// The pointer presses the card to 0.97 (100 ms); a card with files
-	// it accepts over it grows to 1.03 on a light spring (200 ms).
-	pressScale := float32(1)
-	if p.host.HasWindow() && !c.Preferences().ReduceMotion {
-		target, anim := float32(1), ui.Animation{Duration: 100 * time.Millisecond, Ease: ui.EaseOut}
-		switch {
-		case over:
-			target, anim = 1.03, ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.15}}
-		case card.Pressed():
-			target = 0.97
+	// Dragged files hover: action cards that take this class get the accent
+	// treatment; the rest dim to 38% (design §1). Only a live drag dims,
+	// and widgets never dim — they take no files and stay as they are.
+	dimmed := func() bool {
+		p.liveTick()
+		if surf == SurfaceDesktop {
+			return false
 		}
-		pressScale = card.AnimateTo("press", target, anim)
-	} else {
-		switch {
-		case over:
-			pressScale = 1.03
-		case card.Pressed():
-			pressScale = 0.97
+		n, class, live := p.host.DropSnapshot()
+		if n <= 0 || !surfaceDragPaint(surf, live) {
+			return false
 		}
+		busy := def.Kind == CardAction && p.host.ToolCardBusy(def.ID)
+		return cardDimmed(def, class) && !busy
 	}
-	if pressScale != 1 {
-		card.Scale(pressScale, pressScale).TransformOrigin(0.5, 0.5)
-	}
-	if surf == SurfaceEdit && len(keySfx) == 0 {
-		if d := p.Press; d != nil && d.ID == spec.ID && !d.Settling {
-			d.CardScale = pressScale
-			d.CardW = toolColW(spec.Cols())
-			d.CardH = toolRowH(spec.Height())
+	card.Style(s.Background(func() s.Color {
+		p.liveTick()
+		_ = hovered.Get()
+		if surf != SurfaceDesktop {
+			n, class, live := p.host.DropSnapshot()
+			if n > 0 && surfaceDragPaint(surf, live) && def.Accepts != nil && def.Accepts(class) {
+				return accent.Alpha(0.16)
+			}
 		}
-	}
-	if dragPaint && cardDimmed(def, class) && !busy {
-		card.Disabled(true).Opacity(0.38)
-	}
-	if surf == SurfaceEdit {
-		p.cardEditBody(c, card, def, spec)
-	} else {
-		p.cardBody(c, card, def, cardPaint{hot: hot, count: n, busy: busy}, spec, surf)
-	}
-	if accepts && surf != SurfaceEdit {
-		if drop, ok := ui.DropData(card, p.host.DropOptions()); ok {
+		if surf != SurfaceDesktop && hovered.Get() {
+			return CardHover
+		}
+		return fill1
+	}))
+	// One opacity binding: hiding the card a drag lifted takes priority over
+	// the 38% dim of cards that cannot take the dragged class, while a busy
+	// action card stays at full strength.
+	card.Style(s.Opacity(func() float32 {
+		p.liveTick()
+		if surf == SurfaceDesktop {
+			return 1
+		}
+		if d := p.Press; d != nil && d.ID == def.ID && d.Dragging && !d.Fresh {
+			return 0
+		}
+		if dimmed() {
+			return 0.38
+		}
+		return 1
+	}))
+	card.Disabled(dimmed)
+	if surf != SurfaceDesktop {
+		card.OnDataDrop(p.host.DropOptions(), func(drop transfer.Drop) {
+			n, class, live := p.host.DropSnapshot()
+			if !live || n <= 0 || def.Accepts == nil || !def.Accepts(class) {
+				return
+			}
 			p.host.CardDrop(def.ID, drop.Data)
-		}
+		})
 	}
+	card.Children(func() {
+		ui.Dynamic(func() {
+			p.liveTick()
+			editing := surf == SurfacePanel && p.liveEditing()
+			esurf := surf
+			if surf == SurfacePanel {
+				esurf = surfFor(editing)
+			}
+			holder := ui.Column().Key("tc-body").Style(s.Width(s.Fill), s.Height(s.Fill))
+			if esurf == SurfaceEdit {
+				p.cardEditBody(holder, def, spec)
+				return
+			}
+			n, class, live := p.host.DropSnapshot()
+			hovering := surf != SurfaceDesktop && n > 0
+			dragPaint := surfaceDragPaint(surf, live)
+			if !hovering {
+				class = DropMixed
+			}
+			accepts := hovering && def.Accepts != nil && def.Accepts(class)
+			hot := dragPaint && accepts
+			busy := def.Kind == CardAction && p.host.ToolCardBusy(def.ID)
+			p.cardBody(holder, def, cardPaint{hot: hot, count: n, busy: busy}, spec, esurf)
+		})
+	})
 	return card
 }
 
@@ -186,16 +214,16 @@ func (p *Page) Card(c *ui.Context, spec layout.Card, surf Surface, keySfx ...str
 // applying Card's background, hover, press, or drag-highlight wrappers, so
 // the preview window can crossfade cleanly between SurfaceEdit and
 // SurfaceDesktop.
-func (p *Page) CardDragBody(c *ui.Context, card ui.Element, spec layout.Card, surf Surface) {
+func (p *Page) CardDragBody(card ui.Element, spec layout.Card, surf Surface) {
 	def := p.card(spec.ID)
 	if def == nil {
 		return
 	}
 	if surf == SurfaceEdit {
-		p.cardEditBody(c, card, def, spec)
+		p.cardEditBody(card, def, spec)
 		return
 	}
-	p.cardBody(c, card, def, cardPaint{}, spec, surf)
+	p.cardBody(card, def, cardPaint{}, spec, surf)
 }
 
 // cardEditBody is the card's editing form (v2 §6): the status graphic at
@@ -204,17 +232,17 @@ func (p *Page) CardDragBody(c *ui.Context, card ui.Element, spec layout.Card, su
 // rectangle is the exception: its player is the card's whole content, so it
 // keeps the live rows (inset past the ⊖ badge and the size handle), and only
 // a press outside those rows starts a reorder.
-func (p *Page) cardEditBody(c *ui.Context, card ui.Element, def *Card, spec layout.Card) {
+func (p *Page) cardEditBody(card ui.Element, def *Card, spec layout.Card) {
 	card.Children(func() {
 		if def.ID == "playing" && spec.Height() > 1 {
-			p.f.player.TallCard(c, card, SurfaceEdit)
+			p.f.player.TallCard(card, SurfaceEdit)
 			return
 		}
-		glyph := p.f.cards.GlyphLead(c, card, "edit-lead", def.Icon, 20, 20, ink2)
+		glyph := p.f.cards.GlyphLead(card, "edit-lead", def.Icon, 20, 20, ink2)
 		glyph.Label("edit-glyph:" + def.ID)
-		glyph.Absolute().Left(CardPad).Top(CardPad)
-		textfit.FitText(c, def.Title(l10n.Loc(c)), 12, 600, toolColW(spec.Cols())-2*CardPad).
-			TextColor(ink).Absolute().Left(CardPad).Bottom(CardPad)
+		glyph.Style(s.Position(s.Absolute), s.Left(CardPad), s.Top(CardPad))
+		textfit.FitText(def.Title(l10n.Loc()), 12, 600, toolColW(spec.Cols())-2*CardPad).
+			Style(s.TextColor(ink), s.Position(s.Absolute), s.Left(CardPad), s.Bottom(CardPad))
 
 	})
 }
@@ -222,9 +250,9 @@ func (p *Page) cardEditBody(c *ui.Context, card ui.Element, def *Card, spec layo
 // cardBody is the live content: the feature's own widgets draw through the
 // shared skeleton; a provider's widget draws its own body; an action card
 // gets the shared glyph-and-name form.
-func (p *Page) cardBody(c *ui.Context, card ui.Element, def *Card, paint cardPaint, spec layout.Card, surf Surface) {
+func (p *Page) cardBody(card ui.Element, def *Card, paint cardPaint, spec layout.Card, surf Surface) {
 	if def.Kind == CardAction {
-		p.actionBody(c, card, def, paint, spec, surf)
+		p.actionBody(card, def, paint, spec, surf)
 		return
 	}
 	span, rows := spec.Cols(), spec.Height()
@@ -232,54 +260,53 @@ func (p *Page) cardBody(c *ui.Context, card ui.Element, def *Card, paint cardPai
 	switch def.ID {
 	case "playing":
 		if rows > 1 {
-			p.f.player.TallCard(c, card, surf)
+			p.f.player.TallCard(card, surf)
 			return
 		}
 		if surf == SurfaceDesktop {
 			span = 2
 		}
-		p.f.player.Card(c, card, w, span, surf)
+		p.f.player.Card(card, w, span, surf)
 	case "awake":
-		p.f.awake.Card(c, card, w, span, rows, surf)
+		p.f.awake.Card(card, w, span, rows, surf)
 	case "timer":
-		p.f.TimerCard(c, card, w, span, surf)
+		p.f.TimerCard(card, w, span, surf)
 	case "stopwatch":
-		p.f.StopwatchCard(c, card, w, span, surf)
+		p.f.StopwatchCard(card, w, span, surf)
 	case "sysmon":
-		p.f.sysmon.Card(c, card, w, span, rows, surf)
+		p.f.sysmon.Card(card, w, span, rows, surf)
 	default:
 		if def.Body != nil {
-			def.Body(c, card, span, surf)
+			def.Body(card, span, surf)
 			return
 		}
-		glyph := p.f.cards.GlyphLead(c, card, "def-lead", def.Icon, 20, 20, ink2)
-		glyph.Absolute().Left(CardPad).Top(CardPad)
-		textfit.FitText(c, def.Title(l10n.Loc(c)), 12, 600, w-2*CardPad).
-			TextColor(ink).Absolute().Left(CardPad).Bottom(CardPad)
+		glyph := p.f.cards.GlyphLead(card, "def-lead", def.Icon, 20, 20, ink2)
+		glyph.Style(s.Position(s.Absolute), s.Left(CardPad), s.Top(CardPad))
+		textfit.FitText(def.Title(l10n.Loc()), 12, 600, w-2*CardPad).
+			Style(s.TextColor(ink), s.Position(s.Absolute), s.Left(CardPad), s.Bottom(CardPad))
 	}
 }
 
 // actionBody is the action card: the glyph at the top left, the name at the
 // bottom left (v2 §3), and — while files it accepts hover it — a blue glyph
 // and the corner count badge.
-func (p *Page) actionBody(c *ui.Context, card ui.Element, def *Card, paint cardPaint, spec layout.Card, surf Surface) {
+func (p *Page) actionBody(card ui.Element, def *Card, paint cardPaint, spec layout.Card, surf Surface) {
 	card.Children(func() {
 		w := p.cardW(spec, surf)
 		if paint.busy {
-			p.f.cards.Spinner(c, "act-spin", def.Icon).Absolute().Left(CardPad).Top(CardPad)
+			p.f.cards.Spinner("act-spin", def.Icon).Style(s.Position(s.Absolute), s.Left(CardPad), s.Top(CardPad))
 		} else {
 			col := ink2
 			if paint.hot {
 				col = CardAccentText
 			}
-			p.f.cards.GlyphLead(c, card, "act-lead", def.Icon, 20, 20, col).
-				Absolute().Left(CardPad).Top(CardPad)
+			p.f.cards.GlyphLead(card, "act-lead", def.Icon, 20, 20, col).
+				Style(s.Position(s.Absolute), s.Left(CardPad), s.Top(CardPad))
 		}
 		if paint.hot && paint.count > 0 {
-			p.f.cards.CountBadge(c, "act-count", paint.count)
+			p.f.cards.CountBadge("act-count", paint.count)
 		}
-		textfit.FitText(c, def.Title(l10n.Loc(c)), 12, 600, w-2*CardPad).TextColor(ink).
-			Absolute().Left(CardPad).Bottom(CardPad)
+		textfit.FitText(def.Title(l10n.Loc()), 12, 600, w-2*CardPad).Style(s.TextColor(ink), s.Position(s.Absolute), s.Left(CardPad), s.Bottom(CardPad))
 
 	})
 }

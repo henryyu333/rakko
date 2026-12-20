@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 
 	"rakko/internal/geometry"
 	"rakko/internal/platform"
@@ -89,7 +90,11 @@ func (a *rakko) updateDragBand(p mygo.Point, active bool) {
 		// the next tick.
 		a.suppressed = false
 	}
+	wasHot := a.dropHot
 	a.dropHot = a.inBand && !a.suppressed
+	if wasInBand != a.inBand || wasHot != a.dropHot {
+		a.invalidatePanelView()
+	}
 }
 
 // dragGuardRegion is the notch corridor the event filter clamps, in the
@@ -185,6 +190,7 @@ func (a *rakko) syncDragGuard() {
 func (a *rakko) BeginOwnDrag() {
 	a.ownDrag = true
 	a.syncDragGuard()
+	a.invalidatePanelView()
 }
 
 func (a *rakko) stopDragGuard() {
@@ -212,6 +218,8 @@ func (a *rakko) pointerDragged() {
 		a.dragOpenTools = a.visible && a.tab == pageTools
 		a.suppressed, a.inBand = false, false // a new drag re-enters
 		a.trayFeature().ResetHoverOffer(serial)
+		a.panelOver = false
+		a.panelDragOffer = transfer.Offer{}
 	}
 	if !active {
 		if a.dragging {
@@ -242,6 +250,7 @@ func (a *rakko) pointerDragged() {
 		platform.HapticTick()
 		a.show(true)
 	}
+	a.invalidatePanelView()
 }
 
 // monitorDrag updates placement, drag protection and interaction on the main thread.
@@ -268,12 +277,16 @@ func (a *rakko) monitorDrag(now time.Time) {
 		a.dragOpenTools = a.visible && a.tab == pageTools // 同 pointerDragged
 		a.suppressed, a.inBand = false, false             // a new drag re-enters
 		a.trayFeature().ResetHoverOffer(serial)
+		a.panelOver = false
+		a.panelDragOffer = transfer.Offer{}
 	}
 	a.dragging = active
 	if !active {
 		a.suppressed = false
 		a.inBand = false
 		a.dropHot = false
+		a.panelOver = false
+		a.panelDragOffer = transfer.Offer{}
 		a.trayFeature().ForgetHoverOffer()
 		if !a.seam().DragLeftDown() {
 			a.pointerDrag = false
@@ -350,10 +363,13 @@ func (a *rakko) monitorDrag(now time.Time) {
 	if (!active && !a.visible && !holdPeek) || suppressedFS {
 		a.setPeek(false)
 	}
-	if a.win != nil && (wasDragging != a.dragging || wasDropHot != a.dropHot || wasInBand != a.inBand) {
-		// Drag state changed (e.g. mouse-up while cursor stayed over the notch):
-		// force a redraw even when peeking or window frame stayed unchanged.
-		a.win.Invalidate()
+	if wasDragging != a.dragging || wasDropHot != a.dropHot || wasInBand != a.inBand {
+		// Drag state changed (e.g., mouse-up while cursor stayed over the notch):
+		// publish it and force a redraw even when the window frame stayed put.
+		a.invalidatePanelView()
+		if a.win != nil {
+			a.win.Invalidate()
+		}
 	}
 	// 自动收起：仅拖拽唤出的托盘在未收到内容、光标离开面板与触发区
 	// edgeLeaveDelay 后缩回刘海；点击探头/托盘唤出的托盘由用户显式收起。

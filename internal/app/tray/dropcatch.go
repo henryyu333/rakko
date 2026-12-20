@@ -15,6 +15,7 @@ package tray
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/icons"
@@ -113,62 +114,131 @@ func (f *Feature) dropOtterAt(now time.Time, hot bool) float32 {
 	return float32(dropOtterPeek)
 }
 
+// dropViewState is the mounted row's drop/catch signals: hover of the row
+// or an action cell, the catch's phase and flight, and thumbnails decoded
+// after the row mounted.
+type dropViewState struct {
+	ctx         *ui.Context
+	catch       *ui.Signal[time.Time]
+	phase       *ui.Signal[int]
+	flying      *ui.Signal[bool]
+	fly         *ui.Animated
+	thumbs      *ui.Signal[int]
+	cancelFly   func()
+	cancelPhase func()
+}
+
+func (f *Feature) newDropViewState() *dropViewState {
+	catchAt := f.drop.catchAt
+	phase := 0
+	flying := false
+	if !catchAt.IsZero() {
+		elapsed := time.Since(catchAt)
+		if elapsed >= dropCatchFly+dropCatchHold {
+			phase = 2
+		} else {
+			phase = 1
+		}
+		flying = elapsed < dropCatchFly
+	}
+	return &dropViewState{
+		ctx:    ui.Current(),
+		catch:  ui.NewSignal(catchAt),
+		phase:  ui.NewSignal(phase),
+		flying: ui.NewSignal(flying),
+		thumbs: ui.NewSignal(0),
+	}
+}
+
 // dropOtter draws the otter as an Absolute child of the tray row: the
 // picture pinned to the row's bottom edge, its rise animated with the
-// design's spring. The first frame of a zone seeds it under the edge, so
-// it pops up instead of being there. A headless render and Reduce Motion
-// show it at its place at once: only the picture changes.
-func (f *Feature) dropOtter(c *ui.Context, hot bool) {
+// design's spring. A headless render shows it at its place at once; the
+// spring itself honours Reduce Motion by jumping to its target.
+func (f *Feature) dropOtter(hot *ui.Signal[bool], st *dropViewState) {
 	w, h := f.dropOtterBox()
-	pose := f.dropOtterPose(hot)
-	b := f.host.Otter(pose)
-	if b == nil {
-		b = f.dropOtterBase()
-	}
-	if b == nil {
+	if f.dropOtterBase() == nil {
 		return
 	}
-	art := ui.Box(c.Key("drop-otter")).Attach(ui.AnchorBottomRight, ui.AnchorBottomRight).
-		Right(dropOtterMargin).Width(w).Height(h)
-	target := f.dropOtterAt(c.Now(), hot)
-	if !f.host.HasWindow() || c.Preferences().ReduceMotion {
-		art.Bottom(target)
-	} else {
-		art.Bottom(art.AnimateTo("rise", target, ui.Animation{
-			Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.3},
-		}))
-		if !f.drop.riseSeeded {
-			// The value starts at its first target: seed it below the
-			// edge on the zone's first frame, and come up from there.
-			art.Bottom(art.Jump("rise", -h-2))
-			f.drop.riseSeeded = true
-			c.AnimationFrame()
+	target := func() float32 {
+		if !st.catch.Get().IsZero() {
+			if st.phase.Get() == 2 {
+				return -h - 2
+			}
+			return float32(dropOtterUp)
 		}
+		if hot.Get() {
+			return float32(dropOtterUp)
+		}
+		return float32(dropOtterPeek)
 	}
+	pose := func() OtterPose {
+		if !st.catch.Get().IsZero() {
+			return OtterCaught
+		}
+		if hot.Get() {
+			return OtterReady
+		}
+		return OtterWait
+	}
+	attrs := []s.Attr{
+		s.Attach(s.AnchorBottomRight, s.AnchorBottomRight),
+		s.Right(dropOtterMargin),
+		s.Width(w), s.Height(h),
+	}
+	if f.host.HasWindow() {
+		rise := ui.Spring(target, ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.3})
+		attrs = append(attrs, s.Bottom(func() float32 { return rise.Get() }))
+	} else {
+		attrs = append(attrs, s.Bottom(target))
+	}
+	art := ui.Box().Key("drop-otter").Style(attrs...)
 	art.Children(func() {
-		ui.Image(c.Key("art"), b).Size(w, h).Fit(ui.Contain)
+		ui.Image(func() ui.ImageSource {
+			b := f.host.Otter(pose())
+			if b == nil {
+				b = f.dropOtterBase()
+			}
+			return b
+		}).Fit(ui.Contain).Key("art").Style(s.Width(w), s.Height(h))
 	})
 }
 
 // startDropCatch begins the catch a release on the tray row earns: the
 // otter keeps the file a moment, then sinks back. The release point comes
-// from the pointer the drag left on the row, so the file is seen falling
-// from where it was let go; a drop that answered no pointer point (a test,
-// a promised-file source) starts it just left of the otter instead. Nothing
-// starts without the artwork.
-func (f *Feature) startDropCatch(row ui.Element) {
+// from the last pointer move the row saw, so the file is seen falling from
+// where it was let go; a drop that answered no pointer point starts it just
+// left of the otter instead. Nothing starts without the artwork.
+func (f *Feature) startDropCatch(st *dropViewState) {
 	if f.dropOtterBase() == nil {
 		return
 	}
-	x, y, _ := row.PointerPosition()
-	f.catchDrop(x, y)
+	f.catchDrop(f.drop.pointerX, f.drop.pointerY)
+	if st == nil {
+		return
+	}
+	if st.cancelFly != nil {
+		st.cancelFly()
+	}
+	if st.cancelPhase != nil {
+		st.cancelPhase()
+	}
+	st.catch.Set(f.drop.catchAt)
+	st.phase.Set(1)
+	st.flying.Set(true)
+	if st.fly != nil {
+		st.fly.Jump(0)
+		st.fly.Set(1)
+	}
+	if st.ctx != nil {
+		st.cancelFly = st.ctx.After(dropCatchFly, func() { st.flying.Set(false) })
+		st.cancelPhase = st.ctx.After(dropCatchFly+dropCatchHold, func() { st.phase.Set(2) })
+	}
 }
 
 // catchDrop begins the catch at (x, y) in the row's own box.
 func (f *Feature) catchDrop(x, y float32) {
 	d := &f.drop
 	d.catchAt = time.Now()
-	d.flySeeded = false
 	pw, _ := f.dropRowBox()
 	if x < 8 || y < 4 || x > pw-8 || y > dropTrayH-4 {
 		d.catchX, d.catchY = -1, -1 // no usable point: just left of the otter
@@ -181,62 +251,64 @@ func (f *Feature) catchDrop(x, y float32) {
 // thumbnail, left where the release happened, shrinking into the otter's
 // arms as it fades. It lives only for the flight; Reduce Motion skips it,
 // and so does a headless render.
-func (f *Feature) dropCatchFile(c *ui.Context, paths []string) {
-	d := &f.drop
-	if d.catchAt.IsZero() || !f.host.HasWindow() || c.Preferences().ReduceMotion {
+func (f *Feature) dropCatchFile(paths []string, st *dropViewState) {
+	c := ui.Current()
+	if !f.host.HasWindow() || ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
 		return
 	}
-	elapsed := c.Now().Sub(d.catchAt)
-	if elapsed >= dropCatchFly {
-		return
+	fly := ui.NewAnimated(0, ui.Animation{Duration: dropCatchFly})
+	st.fly = fly
+	if st.flying.Peek() {
+		fly.Jump(0)
+		fly.Set(1)
 	}
 	pw, ph := f.dropRowBox()
 	chestX := pw - dropOtterMargin - dropOtterW/2
 	chestY := ph - 18 // the arms' own line, a hand's width above the edge
-	fromX, fromY := float32(pw-dropOtterSlot), ph/2
-	if d.catchX >= 0 {
-		fromX, fromY = float32(d.catchX), float32(d.catchY)
-	}
-	cell := ui.Box(c.Key("drop-fly")).Attach(ui.AnchorTopLeft, ui.AnchorTopLeft)
-	k := cell.AnimateTo("fly", 1, ui.Animation{Duration: dropCatchFly})
-	if !d.flySeeded {
-		k = cell.Jump("fly", 0)
-		d.flySeeded = true
-		c.AnimationFrame()
-	}
-	size := dropCatchIcon * (1 - 0.5*k)
-	x := fromX + (chestX-fromX)*k
-	y := fromY + (chestY-fromY)*k
-	cell.Left(x-size/2).Top(y-size/2).Size(size, size).Radius(6).Clip().
-		Opacity(1 - max(0, (k-0.6)/0.4))
-	cell.Children(func() {
-		var bmp *ui.Bitmap
-		// The stack's own cache: the whole set, never a subset, so the
-		// flight neither prunes the other thumbnails nor restarts them.
-		if bmps := f.dropThumbs(paths); len(bmps) > 0 {
-			bmp = bmps[0]
+	sizeAt := func(k float32) float32 { return dropCatchIcon * (1 - 0.5*k) }
+	ui.Show(func() bool { return st.flying.Get() }, func() {
+		fromX, fromY := float32(pw-dropOtterSlot), ph/2
+		if f.drop.catchX >= 0 {
+			fromX, fromY = float32(f.drop.catchX), float32(f.drop.catchY)
 		}
-		if bmp != nil {
-			ui.Image(c.Key("bmp"), bmp).Size(size, size).Fit(ui.Cover)
-			return
-		}
-		ui.Icon(c, icons.File).Size(size*0.6, size*0.6).TextColor(ink2)
+		cell := ui.Box().Key("drop-fly").Style(
+			s.Attach(s.AnchorTopLeft, s.AnchorTopLeft),
+			s.Left(func() float32 {
+				k := fly.Get()
+				return fromX + (chestX-fromX)*k - sizeAt(k)/2
+			}),
+			s.Top(func() float32 {
+				k := fly.Get()
+				return fromY + (chestY-fromY)*k - sizeAt(k)/2
+			}),
+			s.Width(func() float32 { return sizeAt(fly.Get()) }),
+			s.Height(func() float32 { return sizeAt(fly.Get()) }),
+			s.Radius(6), s.Overflow(s.Clip),
+			s.Opacity(func() float32 {
+				k := fly.Get()
+				return 1 - max(0, (k-0.6)/0.4)
+			}),
+		)
+		cell.Children(func() {
+			thumb := func() *ui.Bitmap {
+				st.thumbs.Get()
+				if len(paths) == 0 {
+					return nil
+				}
+				return f.dropThumbCache[paths[0]]
+			}
+			ui.Show(func() bool { return thumb() != nil }, func() {
+				ui.Image(func() ui.ImageSource { return thumb() }).Fit(ui.Cover).Key("bmp").Style(
+					s.Width(func() float32 { return sizeAt(fly.Get()) }),
+					s.Height(func() float32 { return sizeAt(fly.Get()) }),
+				)
+			}, func() {
+				ui.Icon(icons.File).Style(
+					s.Width(func() float32 { return sizeAt(fly.Get()) * 0.6 }),
+					s.Height(func() float32 { return sizeAt(fly.Get()) * 0.6 }),
+					s.TextColor(ink2),
+				)
+			})
+		})
 	})
-}
-
-// dropCatchAsk schedules the frame each phase of the catch needs: the
-// flight's end, the hold's end (the retract starts), and the zone's close.
-// Frames in between come from the animations themselves; once the zone is
-// gone nothing asks for another.
-func dropCatchAsk(c *ui.Context, elapsed time.Duration) {
-	next := dropCatchFor
-	switch {
-	case elapsed < dropCatchFly:
-		next = dropCatchFly
-	case elapsed < dropCatchFly+dropCatchHold:
-		next = dropCatchFly + dropCatchHold
-	}
-	if wait := next - elapsed; wait > 0 {
-		c.After(wait + time.Millisecond)
-	}
 }

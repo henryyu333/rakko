@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rakko/internal/agentnotify"
 	"rakko/internal/aiusage"
@@ -52,7 +53,7 @@ func homeRakkoWith(t *testing.T, st *platform.NowPlayingState, width int, prep f
 	if prep != nil {
 		prep(a, p)
 	}
-	view := ui.NewTester(a.view, width, panelTestH)
+	view := newRealTester(a.view, float32(width), float32(panelTestH))
 	return a, view, p
 }
 
@@ -89,7 +90,7 @@ func TestHomePlayerWithoutLyrics(t *testing.T) {
 	launchSeams.RunOnMain = func(fn func()) { fn() }
 	t.Cleanup(func() { launchSeams.GoWork, launchSeams.RunOnMain = oldGo, oldMain })
 	clickVisible(t, view, "歌词（来自 lrclib.net 和网易云音乐）")
-	view.SetSize(homeLyricsW+2*earR, panelTestH)
+	view.Resize(homeLyricsW+2*earR, panelTestH)
 	view.Frame()
 	view.Frame()
 	if !a.settings.LyricsOn() || a.pageShellW() != homeLyricsW {
@@ -132,7 +133,7 @@ func TestHomeLyricsWidenAndAdvance(t *testing.T) {
 	}
 	// Turning lyrics off narrows the page again and hides the block.
 	a.setLyrics(false)
-	view.SetSize(sheetW+2*earR, panelTestH)
+	view.Resize(sheetW+2*earR, panelTestH)
 	view.Frame()
 	view.Frame()
 	if a.pageShellW() != sheetW || view.HasText("第二句") {
@@ -204,6 +205,7 @@ func TestHomeLyricsRetriesAfterPause(t *testing.T) {
 	// The page asks for a frame at the end of the pause; prepare then
 	// asks again. Move the failure back to stand at that frame.
 	p.failedAt = time.Now().Add(-homeLyricsRetry - time.Second)
+	p.host.invalidatePanelView()
 	view.Frame()
 	if calls != 2 {
 		t.Fatalf("after the pause the track was asked %d times, want 2", calls)
@@ -235,12 +237,14 @@ func TestHomeLyricsFirstRetryIsFasterThanLaterRetries(t *testing.T) {
 	}
 	// First retry should happen within a few seconds (6s), not 30s.
 	p.failedAt = time.Now().Add(-6 * time.Second)
+	p.host.invalidatePanelView()
 	view.Frame()
 	if calls != 2 {
 		t.Fatalf("after 6s on first failure calls = %d, want 2", calls)
 	}
 	// Second failure backs off longer, so 6s is not enough.
 	p.failedAt = time.Now().Add(-6 * time.Second)
+	p.host.invalidatePanelView()
 	view.Frame()
 	if calls != 2 {
 		t.Fatalf("after 6s on second failure calls = %d, want 2 (backed off)", calls)
@@ -310,6 +314,7 @@ func homeFixtureStore(t *testing.T, a *rakko) {
 	if err := st.AddClipText("git merge --ff-only fix 之后再继续", "com.apple.Terminal"); err != nil {
 		t.Fatal(err)
 	}
+	a.invalidatePanelView()
 }
 
 func mustPNG(t *testing.T, img image.Image) []byte {
@@ -338,6 +343,7 @@ func agentFixture(a *rakko, now time.Time) {
 			{Tool: agentnotify.ToolClaude, Task: "修好解析器失败的测试", At: now.Add(-20 * time.Second)},
 			{Tool: agentnotify.ToolCursor, Task: "重构设置页布局", At: now.Add(-12*time.Minute - 5*time.Second)},
 		})
+	a.invalidatePanelView()
 }
 
 func TestHomeIdleOtterAndStatus(t *testing.T) {
@@ -360,6 +366,7 @@ func TestHomeIdleOtterAndStatus(t *testing.T) {
 	ensureUsage(a).SeedAgentRuns(nil, []appusage.AgentRun{
 		{Tool: agentnotify.ToolClaude, Task: "修好解析器失败的测试", At: time.Now().Add(-20 * time.Second)},
 	})
+	a.invalidatePanelView()
 	view.Frame()
 	if !view.HasText("Claude Code 刚完成：修好解析器失败的测试") {
 		t.Fatalf("the newest finished turn is missing; texts %v", view.Texts())
@@ -377,6 +384,7 @@ func TestHomeIdleAwakeThenQuota(t *testing.T) {
 		t.Fatal("the agent line must not appear while the switch is off")
 	}
 	mountAwake(a, nil)
+	a.invalidatePanelView()
 	view.Frame()
 	if !view.HasText("Claude Code 额度剩 62%") {
 		t.Fatalf("with keep awake off the tightest quota shows; texts %v", view.Texts())
@@ -399,6 +407,7 @@ func homeHelfCompact(t *testing.T) (*rakko, *ui.Tester, *homePage) {
 		FetchCodex:  func(context.Context) aiusage.Quota { return aiusage.Quota{} },
 		LoadLast:    func() []aiusage.Quota { return []aiusage.Quota{today} },
 	})
+	a.invalidatePanelView()
 	return a, view, p
 }
 
@@ -472,7 +481,7 @@ func TestHomeScreenshots(t *testing.T) {
 		} {
 			a, view, p := state.sel(t, c)
 			view.SetLocale(map[string]string{"zh": "zh-Hans", "en": "en"}[lang])
-			view.SetSize(state.w, panelTestH)
+			view.Resize(float32(state.w), float32(panelTestH))
 			view.SetScale(2)
 			view.Frame()
 			view.Frame()
@@ -522,7 +531,7 @@ func homeShotLyrics(t *testing.T, c homeShotContent) (*rakko, *ui.Tester, *homeP
 		p.lines = lyrics.ParseLRC(stJoin(b, "\n"))
 		p.fetched = true
 	})
-	a.playerWidget().SetArtwork(shotArt(), ui.Hex("#D86B9E"))
+	a.playerWidget().SetArtwork(shotArt(), s.Hex("#D86B9E"))
 	return a, view, p
 }
 
@@ -531,7 +540,7 @@ func homeShotPlayer(t *testing.T, c homeShotContent) (*rakko, *ui.Tester, *homeP
 	st := homeTrack()
 	st.Title, st.Artist = c.title, c.artist
 	a, view, p := homeRakko(t, &st)
-	a.playerWidget().SetArtwork(shotArt(), ui.Hex("#D86B9E"))
+	a.playerWidget().SetArtwork(shotArt(), s.Hex("#D86B9E"))
 	return a, view, p
 }
 
@@ -547,6 +556,7 @@ func homeShotAgent(t *testing.T, c homeShotContent) (*rakko, *ui.Tester, *homePa
 			{Tool: agentnotify.ToolClaude, Task: c.tasks[1], At: now.Add(-20 * time.Second)},
 			{Tool: agentnotify.ToolCursor, Task: c.tasks[2], At: now.Add(-12*time.Minute - 5*time.Second)},
 		})
+	a.invalidatePanelView()
 	return a, view, p
 }
 
@@ -573,6 +583,7 @@ func homeHelfCompactWith(t *testing.T, c homeShotContent) (*rakko, *ui.Tester, *
 		FetchCodex:  func(context.Context) aiusage.Quota { return aiusage.Quota{} },
 		LoadLast:    func() []aiusage.Quota { return []aiusage.Quota{today} },
 	})
+	a.invalidatePanelView()
 	return a, view, p
 }
 
@@ -609,6 +620,7 @@ func homeShotFixtureStore(t *testing.T, a *rakko, c homeShotContent) {
 	if err := st.AddClipText(c.clip, "com.apple.Terminal"); err != nil {
 		t.Fatal(err)
 	}
+	a.invalidatePanelView()
 }
 
 // auditHome fails when a text on the page is cut or drawn outside the
@@ -672,14 +684,14 @@ func TestHomeSwitchAwayAndBack(t *testing.T) {
 		t.Fatalf("home with lyrics = %.0f, want %d", a.pageShellW(), homeLyricsW)
 	}
 	a.setTab(pageTray)
-	view.SetSize(sheetW+2*earR, panelTestH)
+	view.Resize(sheetW+2*earR, panelTestH)
 	view.Frame()
 	view.Frame()
 	if a.pageShellW() != sheetW {
 		t.Fatalf("tray page = %.0f, want %d", a.pageShellW(), sheetW)
 	}
 	a.openHomePage()
-	view.SetSize(homeLyricsW+2*earR, panelTestH)
+	view.Resize(homeLyricsW+2*earR, panelTestH)
 	view.Frame()
 	view.Frame()
 	if a.pageShellW() != homeLyricsW || !view.HasText("第二句") {
@@ -729,6 +741,7 @@ func TestHomeLyricsRetryNeverStops(t *testing.T) {
 	// once the settled pause has passed.
 	p.failCount = 9
 	p.failedAt = time.Now().Add(-homeLyricsRetry - time.Second)
+	p.host.invalidatePanelView()
 	view.Frame()
 	if calls != 2 {
 		t.Fatalf("after ten failures the track was asked %d times; a give-up limit survived", calls)
@@ -765,6 +778,7 @@ func TestHomeLyricsSongChangeCancelsInflightLookup(t *testing.T) {
 	next.Title = "以父之名"
 	next.Received = time.Now()
 	a.playerWidget().Seed(next, true)
+	a.invalidatePanelView()
 	view.Frame()
 	select {
 	case <-first.Done():

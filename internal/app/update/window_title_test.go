@@ -54,7 +54,7 @@ func TestUpdateWindowButtonsFitTheMeasuredTitleBar(t *testing.T) {
 		if want := updateSmallH + updateTitleExtra(titleBarH); h != want {
 			t.Fatalf("title bar %v: window height %d, want %d", titleBarH, h, want)
 		}
-		v := ui.NewTester(f.updateView, w, h)
+		v := ui.NewTester(f.updateView, float32(w), float32(h))
 		v.SetLocale("zh-Hans")
 		v.SetTitleBar(ui.TitleBar{Height: titleBarH})
 		v.Frame()
@@ -87,7 +87,7 @@ func TestUpdateBarMeasuresTheTitleBarAndRefitsOnce(t *testing.T) {
 		t.Fatalf("unmeasured height %d, want the documented default %d", h, updateSmallH+updateWindowsTitleExtra)
 	}
 	w, h := f.updateWinSize(updateStageDownloading)
-	v := ui.NewTester(f.updateView, w, h)
+	v := ui.NewTester(f.updateView, float32(w), float32(h))
 	v.SetLocale("zh-Hans")
 	v.SetTitleBar(ui.TitleBar{Height: 36})
 	v.Frame()

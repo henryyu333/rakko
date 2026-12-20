@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/settings"
 )
@@ -221,7 +220,7 @@ func TestUpwardPanelCapsuleTakesClicksAtTheClampedAxis(t *testing.T) {
 		t.Fatalf("the panel did not clamp upward at the right edge: %+v", place)
 	}
 	f := a.desiredFrame()
-	view := ui.NewTester(a.view, f.Width, f.Height)
+	view := newRealTester(a.view, float32(f.Width), float32(f.Height))
 	view.Frame()
 	for _, label := range []string{"托盘", "剪贴板", "工具", "设置", "收起"} {
 		r, ok := view.Find(label)
@@ -411,9 +410,10 @@ func TestUpwardContentUnfoldsFromTheIslandEdge(t *testing.T) {
 	a.visible = true
 	big := a.desiredFrame()
 	a.visible = false
-	view := ui.NewTester(a.view, big.Width, big.Height)
+	view := newRealTester(a.view, float32(big.Width), float32(big.Height))
 	view.Frame() // the closed strip the spring starts from
 	a.visible = true
+	a.invalidatePanelView()
 	// Mid-flight: the shell is still short of the search bar's 76.
 	h := a.fx.h
 	for i := 0; i < 40 && h < 48; i++ {

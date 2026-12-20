@@ -15,6 +15,7 @@ import (
 	"sort"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -53,6 +54,67 @@ const (
 	// re-decodes icons that fell out of a too-small cache.
 	switchIconFloor = 48
 )
+
+// appViewState holds what the mounted wings and popover follow as the mode
+// changes: selection, which pane is open, and a revision of the derived
+// rows and installed-scan state. The model mutators publish into these
+// signals after they change the plain state the tests inspect.
+type appViewState struct {
+	sel    *ui.Signal[int]
+	more   *ui.Signal[bool]
+	manage *ui.Signal[bool]
+	rows   *ui.Signal[int]
+}
+
+func (f *Feature) ensureViewState() *appViewState {
+	if f.view == nil {
+		f.view = &appViewState{
+			sel:    ui.NewSignal(f.apps.sel),
+			more:   ui.NewSignal(f.apps.more),
+			manage: ui.NewSignal(f.apps.manage),
+			rows:   ui.NewSignal(0),
+		}
+	}
+	return f.view
+}
+
+func (f *Feature) syncView() {
+	v := f.view
+	if v == nil {
+		return
+	}
+	v.sel.Set(f.apps.sel)
+	v.more.Set(f.apps.more)
+	v.manage.Set(f.apps.manage)
+}
+
+func (f *Feature) bumpRows() {
+	v := f.view
+	if v == nil {
+		return
+	}
+	v.rows.Set(v.rows.Peek() + 1)
+}
+
+func (f *Feature) appsScrollState() *ui.ScrollState {
+	if f.apps.appsScroll == nil {
+		f.apps.appsScroll = ui.NewScrollState()
+	}
+	return f.apps.appsScroll
+}
+
+func (f *Feature) resetAppsScroll() {
+	f.apps.appsScroll = ui.NewScrollState()
+}
+
+// appPicked reports whether e is the keyboard-selected seat right now.
+func (f *Feature) appPicked(e appEntry) bool {
+	sel := f.appSelRows()
+	if f.apps.sel < 0 || f.apps.sel >= len(sel) {
+		return false
+	}
+	return sel[f.apps.sel].bundleID == e.bundleID
+}
 
 // appGeom is the wings' placement for the current display: how many seats
 // each wing can draw beside the anchor, their widths, and how far the drawn
@@ -318,70 +380,66 @@ func (f *Feature) switchIcon(bundleID string) *ui.Bitmap {
 // frame; k is the peek reveal. The row lays out at the final wing sizes —
 // possibly asymmetric on a cornered island — so the anchor column always
 // lands on the strip's axis while the shell shifts around it.
-func (f *Feature) appsView(c *ui.Context, shellW, shellH, k float32) {
-	l := l10n.Loc(c)
+func (f *Feature) appsView(shellW, shellH, k float32) {
+	v := f.ensureViewState()
+	l := l10n.Loc()
 	baseW, _ := f.host.AnchorSize()
 	g := f.appGeom()
-	left, right := f.appShownRows()
-	sel := f.appSelRows()
-	selIx := map[string]int{}
-	for i, e := range sel {
-		selIx[e.bundleID] = i
-	}
-	picked := func(e appEntry) bool {
-		i, ok := selIx[e.bundleID]
-		return ok && f.apps.sel == i
-	}
-	body := ui.Row(c.Key("apps-wings")).Width(shellW).Height(shellH).
-		Opacity(min(max(k*k, 0), 1)).AlignItems(ui.Center)
+	body := ui.Row().Key("apps-wings").Style(s.Width(shellW), s.Height(shellH), s.Opacity(min(max(k*k, 0), 1)), s.Align(s.Center))
 	body.Children(func() {
 		// 左翼：固定位，左对齐贴翼外缘；固定没占满时留一个添加入口。
-		lw := ui.Row(c.Key("apps-left")).Width(g.sideL).Height(shellH).
-			Padding(0, appPadX, 0, appPadX).Gap(appGap).AlignItems(ui.Center).Justify(ui.Start)
+		lw := ui.Row().Key("apps-left").Style(s.Width(g.sideL), s.Height(shellH), s.Padding(0, appPadX, 0, appPadX), s.Gap(appGap), s.Align(s.Center), s.Justify(s.Start))
 		lw.Children(func() {
-			for _, e := range left {
-				f.appButton(c, e, picked(e))
-			}
-			if len(left) < g.ls && len(left) < settings.PinnedAppsMax {
-				f.appsAddSeat(c)
-			}
+			ui.For(func() []appEntry {
+				v.rows.Get()
+				left, _ := f.appShownRows()
+				return left
+			}, func(e appEntry) string { return e.bundleID }, func(e appEntry) {
+				f.appButton(e)
+			})
+			ui.Show(func() bool {
+				v.rows.Get()
+				left, _ := f.appShownRows()
+				return len(left) < g.ls && len(left) < settings.PinnedAppsMax
+			}, func() { f.appsAddSeat() })
 		})
 		// 中央锚带：刘海或灵动岛本身，底部一个收起箭头。锚带其余位置
 		// 的点击仍是搜索——中央路径不变。
-		mid := ui.Column(c.Key("apps-mid")).Width(baseW).Height(shellH).
-			Justify(ui.End).AlignItems(ui.Center)
+		mid := ui.Column().Key("apps-mid").Style(s.Width(baseW), s.Height(shellH), s.Justify(s.End), s.Align(s.Center))
 		mid.Children(func() {
-			row := ui.Row(c.Key("apps-midrow")).Gap(4).AlignItems(ui.Center)
+			row := ui.Row().Key("apps-midrow").Style(s.Gap(4), s.Align(s.Center))
 			row.Children(func() {
-				b := ui.ButtonBase(c.Key("apps-close")).Size(38, 22).Radius(7).Center().
-					Label(l.AppsCollapse()).Description(l.AppsCollapse())
-				wingTip(c, b, l.AppsCollapse())
-				if b.Hovered() {
-					b.Background(fill2)
-				}
-				b.Children(func() { ui.Icon(c, icons.ChevronUp).Size(12, 12).TextColor(ink2) })
-				if b.Clicked() {
+				b := ui.ButtonBase().Key("apps-close").Style(
+					s.Width(38), s.Height(22), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
+					s.Hover(s.Background(fill2)),
+				).Label(l.AppsCollapse()).Description(l.AppsCollapse())
+				wingTip(b, l.AppsCollapse())
+				b.Children(func() { ui.Icon(icons.ChevronUp).Style(s.Width(12), s.Height(12), s.TextColor(ink2)) })
+				b.OnClick(func() {
 					f.endAppSwitch()
-				}
+				})
 				if g.rs == 0 {
 					// 屏幕挤掉右翼时「更多」退到锚点下沿、收起箭头旁——
 					// 壳体带内、硬件刘海之下，溢出座位始终可达。
-					f.appsMoreButton(c)
+					f.appsMoreButton()
 				}
 			})
 		})
-		if mid.Clicked() {
+		mid.OnClick(func() {
 			f.host.ShowPanel() // 中央即搜索：收起两翼走原展开路径
-		}
+		})
 		// 右翼：其他运行中应用右对齐，末位固定是「更多」。
-		rw := ui.Row(c.Key("apps-right")).Width(g.sideR).Height(shellH).
-			Padding(0, appPadX, 0, appPadX).Gap(appGap).AlignItems(ui.Center).Justify(ui.End)
+		rw := ui.Row().Key("apps-right").Style(s.Width(g.sideR), s.Height(shellH), s.Padding(0, appPadX, 0, appPadX), s.Gap(appGap), s.Align(s.Center), s.Justify(s.End))
 		rw.Children(func() {
-			for _, e := range right {
-				f.appButton(c, e, picked(e))
-			}
+			ui.For(func() []appEntry {
+				v.rows.Get()
+				_, right := f.appShownRows()
+				return right
+			}, func(e appEntry) string { return e.bundleID }, func(e appEntry) {
+				f.appButton(e)
+			})
 			if g.rs > 0 {
-				f.appsMoreButton(c)
+				f.appsMoreButton()
 			}
 		})
 	})
@@ -391,9 +449,21 @@ func (f *Feature) appsView(c *ui.Context, shellW, shellH, k float32) {
 // icon, a running dot under it, and the app's name as tooltip and
 // accessible label. A missing pinned app draws dimmed and does nothing —
 // it can only be removed from the manage list.
-func (f *Feature) appButton(c *ui.Context, e appEntry, selected bool) {
-	l := l10n.Loc(c)
-	b := ui.ButtonBase(c.Key("app-"+e.bundleID)).Size(appBtn, appBtn).Radius(10).Center()
+func (f *Feature) appButton(e appEntry) {
+	v := f.ensureViewState()
+	l := l10n.Loc()
+	attrs := []s.Attr{
+		s.Width(appBtn), s.Height(appBtn), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+	}
+	if !e.missing {
+		attrs = append(attrs, s.Hover(s.Background(fill2)))
+	}
+	attrs = append(attrs, s.When(func() bool {
+		v.sel.Get()
+		v.rows.Get()
+		return f.appPicked(e)
+	}, s.Background(fill3), s.Hover(s.Background(fill3))))
+	b := ui.ButtonBase().Key("app-" + e.bundleID).Style(attrs...)
 	label := l.AppsSwitchTo(e.name)
 	if e.pid == 0 && !e.missing {
 		label = l.AppsLaunch(e.name)
@@ -409,33 +479,31 @@ func (f *Feature) appButton(c *ui.Context, e appEntry, selected bool) {
 	// camera housing hides it. A Label keeps the a11y name, a Description
 	// tells what the button does, and the tip carries nothing else.
 	b.Label(label).Description(label)
-	wingTip(c, b, label)
-	switch {
-	case selected:
-		b.Background(fill3)
-	case b.Hovered() && !e.missing:
-		b.Background(fill2)
-	}
+	wingTip(b, label)
 	b.Children(func() {
-		ui.Column(c).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Column().Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			if icon := f.switchIcon(e.bundleID); icon != nil {
-				im := ui.Image(c.Key("ic-"+e.bundleID), icon).Size(appIcon, appIcon)
+				iconAttrs := []s.Attr{s.Width(appIcon), s.Height(appIcon)}
 				if e.missing {
-					im.Opacity(0.35)
+					iconAttrs = append(iconAttrs, s.Opacity(0.35))
 				}
+				ui.Image(icon).Key("ic-" + e.bundleID).Style(iconAttrs...)
 			} else {
-				g := ui.Icon(c, icons.Apps).Size(24, 24).TextColor(ink2)
+				iconAttrs := []s.Attr{s.Width(24), s.Height(24), s.TextColor(ink2)}
 				if e.missing {
-					g.Opacity(0.35)
+					iconAttrs = append(iconAttrs, s.Opacity(0.35))
 				}
+				ui.Icon(icons.Apps).Style(iconAttrs...)
 			}
 		})
 		if e.pid > 0 {
-			ui.Box(c.Key("dot-"+e.bundleID)).Absolute().Bottom(4).Left(appBtn/2-2).Size(4, 4).Radius(2).Background(ink2)
+			ui.Box().Key("dot-"+e.bundleID).Style(s.Position(s.Absolute), s.Bottom(4), s.Left(appBtn/2-2), s.Width(4), s.Height(4), s.Radius(2), s.Background(ink2))
 		}
 	})
-	if !e.missing && b.Clicked() {
-		f.switchToApp(e)
+	if !e.missing {
+		b.OnClick(func() {
+			f.switchToApp(e)
+		})
 	}
 }
 
@@ -446,58 +514,65 @@ func (f *Feature) appButton(c *ui.Context, e appEntry, selected bool) {
 // notch's columns (the camera housing). The look is the theme's own
 // tooltip (Inverse fill, InverseText, a soft shadow); the placement is the
 // only difference from Element.Tooltip, which would go above the anchor.
-func wingTip(c *ui.Context, b ui.Element, text string) {
+func wingTip(b ui.Element, text string) {
+	c := ui.Current()
 	if text == "" {
 		return
 	}
-	t := c.Theme()
-	ui.TooltipBase(c, b, func(tip ui.Element) {
-		// AnchorBottom→AnchorTop puts the tip's top edge at the button's
-		// bottom; the top margin is the gap under the shell the design's
-		// label spacing asks for (buttons end ~7pt above the shell's
-		// bottom edge, so 10pt lands the tip just clear of it).
-		tip.AttachTo(b, ui.AnchorBottom, ui.AnchorTop).Margin(10, 0, 0, 0)
-		tip.Padding(t.Space(1.25), t.Space(2)).Radius(t.Space(1.25)).
-			Background(t.Inverse).TextColor(t.InverseText).FontSize(t.FontSize-1).
-			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
-		tip.Children(func() { ui.Text(c, text).SingleLine() })
+	t := ui.Untrack(func() *ui.Theme { return c.Theme() })
+	// SideBottom places the tip's top edge at the button's bottom; the 10pt
+	// offset is the gap under the shell the design's label spacing asks for
+	// (buttons end ~7pt above the shell's bottom edge, so 10pt lands the
+	// tip just clear of it).
+	ui.TooltipBase(b, text, func(tip ui.Element) {
+		tip.Style(
+			s.Padding(t.Space(1.25), t.Space(2)),
+			s.Radius(t.Space(1.25)),
+			s.Background(s.Palette.Inverse),
+			s.TextColor(s.Palette.InverseText),
+			s.FontSize(t.FontSize-1),
+			s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: s.RGBA(0, 0, 0, 0.2)}),
+		)
+		ui.Text(text).Style(s.SingleLine(true))
 	})
+	b.TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: s.Center, Offset: 10})
 }
 
 // appsAddSeat is the left wing's 添加入口: a plus seat that opens the
 // manage popover. It only appears while a pinned seat is unused.
-func (f *Feature) appsAddSeat(c *ui.Context) ui.Element {
-	l := l10n.Loc(c)
-	b := ui.ButtonBase(c.Key("apps-add")).Size(appBtn, appBtn).Radius(10).Center().
-		Label(l.AppsEdit()).Description(l.AppsEdit())
-	wingTip(c, b, l.AppsEdit())
-	if b.Hovered() {
-		b.Background(fill2)
-	}
-	b.Children(func() { ui.Icon(c, icons.Plus).Size(18, 18).TextColor(ink2) })
-	if b.Clicked() {
+func (f *Feature) appsAddSeat() ui.Element {
+	l := l10n.Loc()
+	b := ui.ButtonBase().Key("apps-add").Style(
+		s.Width(appBtn), s.Height(appBtn), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(fill2)),
+	).Label(l.AppsEdit()).Description(l.AppsEdit())
+	wingTip(b, l.AppsEdit())
+	b.Children(func() { ui.Icon(icons.Plus).Style(s.Width(18), s.Height(18), s.TextColor(ink2)) })
+	b.OnClick(func() {
 		f.appsManageOpen()
-	}
+	})
 	return b
 }
 
 // appsMoreButton is the right wing's last seat: it opens the popover with
 // the overflow running apps and the manage entry.
-func (f *Feature) appsMoreButton(c *ui.Context) {
-	l := l10n.Loc(c)
-	b := ui.ButtonBase(c.Key("apps-more")).Size(appBtn, appBtn).Radius(10).Center().
+func (f *Feature) appsMoreButton() {
+	v := f.ensureViewState()
+	l := l10n.Loc()
+	attrs := []s.Attr{
+		s.Width(appBtn), s.Height(appBtn), s.Radius(10), s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(fill2)),
+	}
+	attrs = append(attrs, s.When(func() bool {
+		return v.more.Get()
+	}, s.Background(fill3), s.Hover(s.Background(fill3))))
+	b := ui.ButtonBase().Key("apps-more").Style(attrs...).
 		Label(l.AppsMore()).Description(l.AppsMore())
-	wingTip(c, b, l.AppsMore())
-	switch {
-	case f.apps.more:
-		b.Background(fill3)
-	case b.Hovered():
-		b.Background(fill2)
-	}
-	b.Children(func() { ui.Icon(c, icons.More).Size(18, 18).TextColor(ink2) })
-	if b.Clicked() {
+	wingTip(b, l.AppsMore())
+	b.Children(func() { ui.Icon(icons.More).Style(s.Width(18), s.Height(18), s.TextColor(ink2)) })
+	b.OnClick(func() {
 		f.toggleAppsMore()
-	}
+	})
 }
 
 // toggleAppsMore flips the 更多 popover; opening it refreshes the snapshot
@@ -508,8 +583,9 @@ func (f *Feature) toggleAppsMore() {
 	if f.apps.more {
 		f.refreshAppList()
 		f.apps.manage = false
-		f.apps.appsScroll = ui.ScrollState{}
+		f.resetAppsScroll()
 	}
+	f.syncView()
 	f.host.InvalidatePanel()
 }
 
@@ -519,7 +595,8 @@ func (f *Feature) toggleAppsMore() {
 // through setPinnedApps so a broken settings.json keeps it read-only.
 func (f *Feature) appsManageOpen() {
 	f.apps.more, f.apps.manage = true, true
-	f.apps.appsScroll = ui.ScrollState{}
+	f.resetAppsScroll()
+	f.syncView()
 	f.ensureInstalled()
 	f.host.InvalidatePanel()
 }
@@ -567,68 +644,83 @@ func (f *Feature) appsPopSpot(shellH float32) mygo.Rectangle {
 // appsPopView draws the 更多 / 编辑常用应用 pane hung under the shell, the
 // same glass and rim the page capsule uses. The pane's box is recorded in
 // screen coordinates so the outside-press test owns it.
-func (f *Feature) appsPopView(c *ui.Context, shellH float32) {
-	if !f.apps.more {
-		f.apps.popRect = mygo.Rectangle{}
-		return
-	}
-	r := f.appsPopSpot(shellH)
-	f.apps.popRect = r
-	l := l10n.Loc(c)
-	lr := ui.Rect{X: float32(r.X - f.host.PanelFrame().X), Y: float32(r.Y - f.host.PanelFrame().Y), W: float32(r.Width), H: float32(r.Height)}
-	paint.GlassBase(c, "apps-pop-base", lr, appPopR, 1)
-	pane := ui.Column(c.Key("apps-pop")).Absolute().Left(lr.X).Top(lr.Y).Width(lr.W).Height(lr.H).
-		Radius(appPopR).Draw(paint.Glass(appPopR)).Border(0.5, paint.GlassRim).Clip()
-	pane.Children(func() {
-		if f.apps.manage {
-			f.appsManagePane(c, l)
-		} else {
-			f.appsMorePane(c, l)
+func (f *Feature) appsPopView(shellH float32) {
+	v := f.ensureViewState()
+	spot := ui.NewMemo(func() mygo.Rectangle {
+		v.more.Get()
+		v.manage.Get()
+		v.rows.Get()
+		if !f.apps.more {
+			return mygo.Rectangle{}
 		}
+		return f.appsPopSpot(shellH)
+	})
+	ui.Watch(func() mygo.Rectangle { return spot.Get() }, func(r, _ mygo.Rectangle) {
+		f.apps.popRect = r
+	})
+	ui.Show(func() bool { return v.more.Get() }, func() {
+		ui.Dynamic(func() {
+			r := spot.Get()
+			if r.Width <= 0 {
+				return
+			}
+			l := l10n.Loc()
+			lr := ui.Rect{X: float32(r.X - f.host.PanelFrame().X), Y: float32(r.Y - f.host.PanelFrame().Y), W: float32(r.Width), H: float32(r.Height)}
+			paint.GlassBase("apps-pop-base", lr, appPopR, 1)
+			pane := ui.Column().Key("apps-pop").Style(s.Position(s.Absolute), s.Left(lr.X), s.Top(lr.Y), s.Width(lr.W), s.Height(lr.H), s.Radius(appPopR), s.BorderWidth(0.5), s.BorderColor(paint.GlassRim), s.Overflow(s.Clip)).Draw(paint.Glass(appPopR))
+			pane.Children(func() {
+				ui.Show(func() bool { return v.manage.Get() }, func() {
+					f.appsManagePane(l)
+				}, func() {
+					f.appsMorePane(l)
+				})
+			})
+		})
 	})
 }
 
 // popHead is the popover's title row: the name plus a dismiss button.
-func popHead(c *ui.Context, key, title string, icon *ui.SVG, onTap func()) {
-	ui.Row(c.Key(key+"-head")).Height(appPopHead).FillWidth().Padding(0, 8, 0, 12).
-		AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).SingleLine().FontSize(11).TextColor(ink2).Grow(1)
-		b := ui.ButtonBase(c.Key(key+"-headbtn")).Size(26, 26).Radius(7).Center().Label(title).Tooltip(title)
-		if b.Hovered() {
-			b.Background(fill1)
-		}
-		b.Children(func() { ui.Icon(c, icon).Size(14, 14).TextColor(ink2) })
-		if b.Clicked() {
+func popHead(key, title string, icon *ui.SVG, onTap func()) {
+	ui.Row().Key(key+"-head").Style(s.Height(appPopHead), s.Width(s.Fill), s.Padding(0, 8, 0, 12), s.Align(s.Center)).Children(func() {
+		ui.Text(title).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(ink2), s.Grow(1))
+		b := ui.ButtonBase().Key(key+"-headbtn").Style(
+			s.Width(26), s.Height(26), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
+			s.Hover(s.Background(fill1)),
+		).Label(title).Tooltip(title)
+		b.Children(func() { ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(ink2)) })
+		b.OnClick(func() {
 			onTap()
-		}
+		})
 	})
 }
 
 // appPopRow is one app line in a popover: icon, name, and trailing controls
 // supplied by the caller. Returns the row so the caller can add a click.
-func (f *Feature) appPopRow(c *ui.Context, e appEntry, controls func()) ui.Element {
-	row := ui.Row(c.Key("row-"+e.bundleID)).Height(appPopRowH).FillWidth().
-		Padding(0, 8, 0, 8).Gap(10).AlignItems(ui.Center)
+func (f *Feature) appPopRow(e appEntry, controls func()) ui.Element {
+	row := ui.Row().Key("row-"+e.bundleID).Style(s.Height(appPopRowH), s.Width(s.Fill), s.Padding(0, 8, 0, 8), s.Gap(10), s.Align(s.Center))
 	row.Children(func() {
 		if icon := f.switchIcon(e.bundleID); icon != nil {
-			im := ui.Image(c.Key("ic-"+e.bundleID), icon).Size(28, 28)
+			iconAttrs := []s.Attr{s.Width(28), s.Height(28)}
 			if e.missing {
-				im.Opacity(0.35)
+				iconAttrs = append(iconAttrs, s.Opacity(0.35))
 			}
+			ui.Image(icon).Key("ic-" + e.bundleID).Style(iconAttrs...)
 		} else {
-			g := ui.Icon(c, icons.Apps).Size(20, 20).TextColor(ink2)
+			iconAttrs := []s.Attr{s.Width(20), s.Height(20), s.TextColor(ink2)}
 			if e.missing {
-				g.Opacity(0.35)
+				iconAttrs = append(iconAttrs, s.Opacity(0.35))
 			}
+			ui.Icon(icons.Apps).Style(iconAttrs...)
 		}
 		name := e.name
 		if e.missing {
-			name += " · " + l10n.Loc(c).AppsUninstalled()
+			name += " · " + l10n.Loc().AppsUninstalled()
 		}
-		t := ui.Text(c, name).SingleLine().FontSize(12).TextColor(ink).Grow(1).MinWidth(0)
+		textAttrs := []s.Attr{s.SingleLine(true), s.FontSize(12), s.TextColor(ink), s.Grow(1), s.MinWidth(0)}
 		if e.missing {
-			t.TextColor(ink3)
+			textAttrs = append(textAttrs, s.TextColor(ink3))
 		}
+		ui.Text(name).Style(textAttrs...)
 		if controls != nil {
 			controls()
 		}
@@ -638,44 +730,51 @@ func (f *Feature) appPopRow(c *ui.Context, e appEntry, controls func()) ui.Eleme
 
 // appsMorePane is the overflow list: the other running apps plus the
 // 编辑常用应用 entry at the bottom.
-func (f *Feature) appsMorePane(c *ui.Context, l locales.Messages) {
-	popHead(c, "apps-more", l.AppsOtherRunning(), icons.Close, func() { f.toggleAppsMore() })
-	rows := f.moreRows()
-	if len(rows) == 0 {
-		ui.Text(c, l.AppsNoOtherRunning()).FontSize(11).TextColor(ink3).Height(appPopRowH).Padding(0, 12, 0, 12)
-	} else {
-		ui.Scroll(c.Key("apps-more-scroll")).Grow(1).MinHeight(0).MaxHeight(float32(len(rows)) * appPopRowH).
-			TrackScroll(&f.apps.appsScroll).Children(func() {
-			ui.Column(c.Key("apps-more-list")).Children(func() {
-				for _, e := range rows {
-					e := e
-					row := f.appPopRow(c, e, nil)
-					if row.Clicked() {
+func (f *Feature) appsMorePane(l locales.Messages) {
+	v := f.ensureViewState()
+	popHead("apps-more", l.AppsOtherRunning(), icons.Close, func() { f.toggleAppsMore() })
+	ui.Show(func() bool {
+		v.rows.Get()
+		return len(f.moreRows()) == 0
+	}, func() {
+		ui.Text(l.AppsNoOtherRunning()).Style(s.FontSize(11), s.TextColor(ink3), s.Height(appPopRowH), s.Padding(0, 12, 0, 12))
+	}, func() {
+		ui.ScrollView().Key("apps-more-scroll").Style(
+			s.Grow(1), s.MinHeight(0),
+			s.MaxHeight(func() float32 {
+				v.rows.Get()
+				return float32(len(f.moreRows())) * appPopRowH
+			}),
+		).TrackScroll(f.appsScrollState()).Children(func() {
+			ui.Column().Key("apps-more-list").Children(func() {
+				ui.For(func() []appEntry {
+					v.rows.Get()
+					return f.moreRows()
+				}, func(e appEntry) string { return e.bundleID }, func(e appEntry) {
+					row := f.appPopRow(e, nil)
+					row.Style(s.Hover(s.Background(fill1)))
+					row.OnClick(func() {
 						f.switchToApp(e)
-					}
-					if row.Hovered() {
-						row.Background(fill1)
-					}
-				}
+					})
+				})
 			})
 		})
-	}
-	ui.Column(c.Key("apps-more-foot")).Height(appPopFoot).Justify(ui.Center).Children(func() {
-		ui.Box(c.Key("apps-more-sep")).Height(1).FillWidth().Margin(0, 0, 4, 0).Background(fill2)
-		b := ui.ButtonBase(c.Key("apps-manage")).Height(30).FillWidth().Radius(8).Padding(0, 8, 0, 8).
-			Label(l.AppsEdit()).Tooltip(l.AppsEdit())
-		if b.Hovered() {
-			b.Background(fill1)
-		}
+	})
+	ui.Column().Key("apps-more-foot").Style(s.Height(appPopFoot), s.Justify(s.Center)).Children(func() {
+		ui.Box().Key("apps-more-sep").Style(s.Height(1), s.Width(s.Fill), s.Margin(0, 0, 4, 0), s.Background(fill2))
+		b := ui.ButtonBase().Key("apps-manage").Style(
+			s.Height(30), s.Width(s.Fill), s.Radius(8), s.Padding(0, 8, 0, 8),
+			s.Hover(s.Background(fill1)),
+		).Label(l.AppsEdit()).Tooltip(l.AppsEdit())
 		b.Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icons.Pin).Size(15, 15).TextColor(ink2)
-				ui.Text(c, l.AppsEdit()).SingleLine().FontSize(12).TextColor(ink2)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(icons.Pin).Style(s.Width(15), s.Height(15), s.TextColor(ink2))
+				ui.Text(l.AppsEdit()).Style(s.SingleLine(true), s.FontSize(12), s.TextColor(ink2))
 			})
 		})
-		if b.Clicked() {
+		b.OnClick(func() {
 			f.appsManageOpen()
-		}
+		})
 	})
 }
 
@@ -684,57 +783,67 @@ func (f *Feature) appsMorePane(c *ui.Context, l locales.Messages) {
 // with a pin toggle. The installed scan's state is a real status row —
 // loading, a retryable failure, or nothing when the catalogue is in —
 // while the pinned and running candidates stay usable underneath.
-func (f *Feature) appsManagePane(c *ui.Context, l locales.Messages) {
-	popHead(c, "apps-manage", l.AppsManageTitle(), icons.ChevronDown, func() {
+func (f *Feature) appsManagePane(l locales.Messages) {
+	v := f.ensureViewState()
+	popHead("apps-manage", l.AppsManageTitle(), icons.ChevronDown, func() {
 		f.apps.manage = false
-		f.apps.appsScroll = ui.ScrollState{}
+		f.resetAppsScroll()
+		f.syncView()
 		f.host.InvalidatePanel()
 	})
-	switch {
-	case f.apps.installedLoad:
-		ui.Text(c, l.AppsManageLoading()).FontSize(11).TextColor(ink3).Height(appPopRowH).Padding(0, 12, 0, 12)
-	case f.apps.installedErr != nil:
-		ui.Row(c.Key("apps-scan-err")).Height(appPopRowH).FillWidth().Padding(0, 8, 0, 12).Gap(8).
-			AlignItems(ui.Center).Children(func() {
-			ui.Text(c, l.AppsManageFailed()).SingleLine().FontSize(11).TextColor(ink3).Grow(1).MinWidth(0)
-			b := ui.ButtonBase(c.Key("apps-scan-retry")).Size(26, 26).Radius(7).Center().
-				Label(l.AppsRetry()).Tooltip(l.AppsRetry())
-			if b.Hovered() {
-				b.Background(fill1)
-			}
-			b.Children(func() { ui.Icon(c, icons.Refresh).Size(14, 14).TextColor(ink2) })
-			if b.Clicked() {
+	ui.Show(func() bool {
+		v.rows.Get()
+		return f.apps.installedLoad
+	}, func() {
+		ui.Text(l.AppsManageLoading()).Style(s.FontSize(11), s.TextColor(ink3), s.Height(appPopRowH), s.Padding(0, 12, 0, 12))
+	})
+	ui.Show(func() bool {
+		v.rows.Get()
+		return !f.apps.installedLoad && f.apps.installedErr != nil
+	}, func() {
+		ui.Row().Key("apps-scan-err").Style(s.Height(appPopRowH), s.Width(s.Fill), s.Padding(0, 8, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(l.AppsManageFailed()).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(ink3), s.Grow(1), s.MinWidth(0))
+			b := ui.ButtonBase().Key("apps-scan-retry").Style(
+				s.Width(26), s.Height(26), s.Radius(7), s.Align(s.Center), s.Justify(s.Center),
+				s.Hover(s.Background(fill1)),
+			).Label(l.AppsRetry()).Tooltip(l.AppsRetry())
+			b.Children(func() { ui.Icon(icons.Refresh).Style(s.Width(14), s.Height(14), s.TextColor(ink2)) })
+			b.OnClick(func() {
 				f.ensureInstalled()
-			}
-		})
-	}
-	rows := f.manageRows()
-	if len(rows) == 0 {
-		ui.Text(c, l.AppsManageEmpty()).FontSize(11).TextColor(ink3).Height(appPopRowH).Padding(0, 12, 0, 12)
-		return
-	}
-	ui.Scroll(c.Key("apps-manage-scroll")).Grow(1).MinHeight(0).TrackScroll(&f.apps.appsScroll).Children(func() {
-		ui.Column(c.Key("apps-manage-list")).Children(func() {
-			for _, r := range rows {
-				r := r
-				f.appManageRow(c, r)
-			}
+			})
 		})
 	})
-	ui.Column(c.Key("apps-manage-foot")).Height(appPopFoot).Justify(ui.Center).Children(func() {
-		ui.Box(c.Key("apps-manage-sep")).Height(1).FillWidth().Margin(0, 0, 4, 0).Background(fill2)
-		b := ui.ButtonBase(c.Key("apps-manage-done")).Height(30).FillWidth().Radius(8).Padding(0, 8, 0, 8).
-			Label(l.AppsDone()).Tooltip(l.AppsDone())
-		if b.Hovered() {
-			b.Background(fill1)
-		}
-		b.Children(func() {
-			ui.Text(c, l.AppsDone()).SingleLine().FontSize(12).TextColor(ink2)
+	ui.Show(func() bool {
+		v.rows.Get()
+		return len(f.manageRows()) == 0
+	}, func() {
+		ui.Text(l.AppsManageEmpty()).Style(s.FontSize(11), s.TextColor(ink3), s.Height(appPopRowH), s.Padding(0, 12, 0, 12))
+	}, func() {
+		ui.ScrollView().Key("apps-manage-scroll").Style(s.Grow(1), s.MinHeight(0)).TrackScroll(f.appsScrollState()).Children(func() {
+			ui.Column().Key("apps-manage-list").Children(func() {
+				ui.For(func() []manageRow {
+					v.rows.Get()
+					return f.manageRows()
+				}, func(r manageRow) string { return r.bundleID }, func(r manageRow) {
+					f.appManageRow(r)
+				})
+			})
 		})
-		if b.Clicked() {
-			f.apps.manage = false
-			f.host.InvalidatePanel()
-		}
+		ui.Column().Key("apps-manage-foot").Style(s.Height(appPopFoot), s.Justify(s.Center)).Children(func() {
+			ui.Box().Key("apps-manage-sep").Style(s.Height(1), s.Width(s.Fill), s.Margin(0, 0, 4, 0), s.Background(fill2))
+			b := ui.ButtonBase().Key("apps-manage-done").Style(
+				s.Height(30), s.Width(s.Fill), s.Radius(8), s.Padding(0, 8, 0, 8),
+				s.Hover(s.Background(fill1)),
+			).Label(l.AppsDone()).Tooltip(l.AppsDone())
+			b.Children(func() {
+				ui.Text(l.AppsDone()).Style(s.SingleLine(true), s.FontSize(12), s.TextColor(ink2))
+			})
+			b.OnClick(func() {
+				f.apps.manage = false
+				f.syncView()
+				f.host.InvalidatePanel()
+			})
+		})
 	})
 }
 
@@ -742,58 +851,60 @@ func (f *Feature) appsManagePane(c *ui.Context, l locales.Messages) {
 // first row's 上移 and the last row's 下移 stay visible but dimmed — and
 // other candidates get a pin toggle that's visibly full when the list is.
 // A broken settings.json dims every control: the list stays read-only.
-func (f *Feature) appManageRow(c *ui.Context, r manageRow) {
-	l := l10n.Loc(c)
-	f.appPopRow(c, r.appEntry, func() {
+func (f *Feature) appManageRow(r manageRow) {
+	l := l10n.Loc()
+	f.appPopRow(r.appEntry, func() {
 		if r.order >= 0 {
-			up := f.appRowBtn(c, "up-"+r.bundleID, icons.ChevronUp, l.AppsMoveUp(), r.order == 0)
-			if up {
+			f.appRowBtn("up-"+r.bundleID, icons.ChevronUp, l.AppsMoveUp(), r.order == 0, func() {
 				f.movePinned(r.bundleID, -1)
-			}
-			down := f.appRowBtn(c, "down-"+r.bundleID, icons.ChevronDown, l.AppsMoveDown(), r.last)
-			if down {
+			})
+			f.appRowBtn("down-"+r.bundleID, icons.ChevronDown, l.AppsMoveDown(), r.last, func() {
 				f.movePinned(r.bundleID, 1)
-			}
-			rm := f.appRowBtn(c, "rm-"+r.bundleID, icons.Minus, l.AppsUnpin(r.name), false)
-			if rm {
+			})
+			f.appRowBtn("rm-"+r.bundleID, icons.Minus, l.AppsUnpin(r.name), false, func() {
 				f.unpinApp(r.bundleID)
-			}
+			})
 			return
 		}
 		label := l.AppsPin(r.name)
 		if r.full {
 			label = l.AppsPinFull()
 		}
-		pin := ui.ButtonBase(c.Key("pin-"+r.bundleID)).Size(26, 26).Radius(7).Center().
-			Label(label).Tooltip(label)
-		if r.full || f.host.SettingsBroken() {
-			pin.Opacity(0.35) // 满额/设置损坏：按钮仍在但暗下去，点击不悄悄丢弃
-		} else if pin.Hovered() {
-			pin.Background(fill1)
+		disabled := r.full || f.host.SettingsBroken()
+		attrs := []s.Attr{s.Width(26), s.Height(26), s.Radius(7), s.Align(s.Center), s.Justify(s.Center)}
+		if disabled {
+			// 满额/设置损坏：按钮仍在但暗下去，点击不悄悄丢弃
+			attrs = append(attrs, s.Opacity(0.35))
+		} else {
+			attrs = append(attrs, s.Hover(s.Background(fill1)))
 		}
-		pin.Children(func() { ui.Icon(c, icons.Pin).Size(15, 15).TextColor(ink2) })
-		if !r.full && !f.host.SettingsBroken() && pin.Clicked() {
-			f.pinApp(r.bundleID)
+		pin := ui.ButtonBase().Key("pin-" + r.bundleID).Style(attrs...).
+			Label(label).Tooltip(label)
+		pin.Children(func() { ui.Icon(icons.Pin).Style(s.Width(15), s.Height(15), s.TextColor(ink2)) })
+		if !disabled {
+			pin.OnClick(func() {
+				f.pinApp(r.bundleID)
+			})
 		}
 	})
 }
 
 // appRowBtn is one 26pt control at a manage row's right edge; disabled rows
-// — first/last seats, or a broken settings.json — still draw dimmed and
-// report clicked=false.
-func (f *Feature) appRowBtn(c *ui.Context, key string, icon *ui.SVG, label string, dim bool) (clicked bool) {
+// — first/last seats, or a broken settings.json — still draw dimmed and do
+// nothing when pressed.
+func (f *Feature) appRowBtn(key string, icon *ui.SVG, label string, dim bool, onTap func()) {
 	dim = dim || f.host.SettingsBroken()
-	b := ui.ButtonBase(c.Key(key)).Size(26, 26).Radius(7).Center().Label(label).Tooltip(label)
+	attrs := []s.Attr{s.Width(26), s.Height(26), s.Radius(7), s.Align(s.Center), s.Justify(s.Center)}
 	if dim {
-		b.Opacity(0.35)
-	} else if b.Hovered() {
-		b.Background(fill1)
+		attrs = append(attrs, s.Opacity(0.35))
+	} else {
+		attrs = append(attrs, s.Hover(s.Background(fill1)))
 	}
-	b.Children(func() { ui.Icon(c, icon).Size(14, 14).TextColor(ink2) })
-	if !dim && b.Clicked() {
-		return true
+	b := ui.ButtonBase().Key(key).Style(attrs...).Label(label).Tooltip(label)
+	b.Children(func() { ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(ink2)) })
+	if !dim && onTap != nil {
+		b.OnClick(onTap)
 	}
-	return false
 }
 
 // overAppsPop reports whether p (screen) is inside the popover's drawn box.

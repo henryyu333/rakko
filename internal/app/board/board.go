@@ -15,9 +15,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
@@ -129,7 +130,7 @@ type Feature struct {
 	propGeoMenu       bool
 	propHeadStartMenu bool
 	propHeadEndMenu   bool
-	propScroll        ui.ScrollState
+	propScroll        *ui.ScrollState
 	lastLightInk      bool
 	lastDegradedCount int
 	lastMaskArea      float64
@@ -152,6 +153,22 @@ type Feature struct {
 	lastEditing       doc.ID
 	t0                time.Time
 	bitmaps           map[doc.ID]*ui.Bitmap
+
+	// View reactivity: uiRev changes whenever the window should repaint or
+	// restyle; menu signals are the open state the 1.0 popovers follow.
+	uiRev        *ui.Signal[int]
+	menuTitle    *ui.Signal[bool]
+	menuPage     *ui.Signal[bool]
+	menuZoom     *ui.Signal[bool]
+	menuMore     *ui.Signal[bool]
+	menuShape    *ui.Signal[bool]
+	menuTool     *ui.Signal[bool]
+	menuPropGeo  *ui.Signal[bool]
+	menuHeadFrom *ui.Signal[bool]
+	menuHeadTo   *ui.Signal[bool]
+	viewW        float32
+	viewH        float32
+	titleBar     ui.TitleBar
 }
 
 // New opens the whiteboard store under the host's data directory and loads
@@ -166,6 +183,7 @@ func NewWithSeams(host Host, seams Seams) (*Feature, error) {
 	}
 	seams = seams.withDefaults()
 	b := &Feature{host: host, seams: seams, t0: time.Now(), bitmaps: map[doc.ID]*ui.Bitmap{}}
+	b.ensureViewSignals()
 	st, err := doc.Open(host.DataDir(), host.Loc().BoardDefaultName())
 	if err != nil {
 		return nil, err
@@ -331,28 +349,28 @@ func boardMeasure(text, font string, size, width float64, weight int, italic boo
 	boardMeasureMu.Unlock()
 
 	const lineMult = 1.3
-	f := ui.Font{Family: boardFontFamily(font), Size: float32(size), Weight: weight, Italic: italic, LineHeight: lineMult}
-	tl := ui.ShapeText(text, f, float32(width))
+	st := s.Of(s.Font(boardFontFamily(font)), s.FontSize(float32(size)), s.FontWeight(s.Weight(weight)), s.Italic(italic), s.LineHeight(lineMult))
+	tl := ui.ShapeText(text, st, float32(width))
 	lineH := size * lineMult
-	units := utf16.Encode([]rune(text))
-	lines := tl.Lines()
+	runes := []rune(text)
+	lines := tl.Lines
 	out := editor.TextBlock{Line: lineH}
 	for i, ln := range lines {
-		end := min(ln.End, len(units))
+		end := min(ln.End, len(runes))
 		start := min(ln.Start, end)
-		s := string(utf16.Decode(units[start:end]))
-		trimmed := strings.TrimRight(s, " \t\r\n")
-		w := float64(ln.Rect.W)
-		if trimmed != s {
-			c := tl.Caret(start + len(utf16.Encode([]rune(trimmed))))
-			w = float64(c.X - ln.Rect.X)
+		str := string(runes[start:end])
+		trimmed := strings.TrimRight(str, " \t\r\n")
+		w := float64(ln.Width)
+		if trimmed != str {
+			cx, _, _ := tl.Caret(start + utf8.RuneCountInString(trimmed))
+			w = float64(cx - ln.X)
 		}
 		out.Lines = append(out.Lines, editor.TextLine{Text: trimmed, Y: float64(i) * lineH, W: w})
-		if float64(ln.Rect.W) > out.W {
-			out.W = float64(ln.Rect.W)
+		if float64(ln.Width) > out.W {
+			out.W = float64(ln.Width)
 		}
 	}
-	if len(out.Lines) == 0 || (strings.HasSuffix(text, "\n") && (len(lines) == 0 || lines[len(lines)-1].End <= len(units))) {
+	if len(out.Lines) == 0 || (strings.HasSuffix(text, "\n") && (len(lines) == 0 || lines[len(lines)-1].End <= len(runes))) {
 		if len(out.Lines) == 0 || out.Lines[len(out.Lines)-1].Text != "" || strings.HasSuffix(text, "\n\n") || text == "\n" {
 			out.Lines = append(out.Lines, editor.TextLine{Y: float64(len(out.Lines)) * lineH})
 		}
@@ -710,7 +728,7 @@ func (b *Feature) selectBoard(id string) error {
 	b.renaming = false
 	b.confirmDelete = false
 	b.confirmPageDelete = false
-	b.toolMenu = false
+	b.closeAllMenus()
 	b.invalidate()
 	return err
 }
@@ -733,7 +751,7 @@ func (b *Feature) newBoardDoc() error {
 	b.renaming = false
 	b.confirmDelete = false
 	b.confirmPageDelete = false
-	b.toolMenu = false
+	b.closeAllMenus()
 	b.invalidate()
 	return err
 }
@@ -758,6 +776,7 @@ func (b *Feature) startRename() {
 	b.renaming = true
 	b.renameDraft = b.ed.Doc.Name
 	b.renameBoot = false
+	b.canvasFocus = false
 	b.invalidate()
 }
 
@@ -768,16 +787,19 @@ func (b *Feature) commitRename() {
 	name := strings.TrimSpace(b.renameDraft)
 	b.renaming = false
 	b.renameBoot = false
+	b.canvasFocus = false
 	if name != "" && b.ed != nil && name != b.ed.Doc.Name {
 		b.ed.SetName(name)
 		_ = b.flush()
 	}
 	b.refreshChrome()
+	b.invalidate()
 }
 
 func (b *Feature) cancelRename() {
 	b.renaming = false
 	b.renameBoot = false
+	b.canvasFocus = false
 	b.invalidate()
 }
 
@@ -824,6 +846,7 @@ func (b *Feature) startPageRename() {
 	b.renamingPage = true
 	b.renamePageDraft = b.pageTitle(b.host.Loc(), pg)
 	b.renamePageBoot = false
+	b.canvasFocus = false
 	b.invalidate()
 }
 
@@ -834,6 +857,7 @@ func (b *Feature) commitPageRename() {
 	name := strings.TrimSpace(b.renamePageDraft)
 	b.renamingPage = false
 	b.renamePageBoot = false
+	b.canvasFocus = false
 	if name != "" && b.ed != nil {
 		b.ed.RenamePage(b.ed.Page, name)
 	}
@@ -843,6 +867,7 @@ func (b *Feature) commitPageRename() {
 func (b *Feature) cancelPageRename() {
 	b.renamingPage = false
 	b.renamePageBoot = false
+	b.canvasFocus = false
 	b.invalidate()
 }
 
@@ -882,20 +907,21 @@ func (b *Feature) trashCurrent() error {
 // invalidate repaints only the board window: pointer moves and canvas edits
 // must not repaint the panel and every pinned card.
 func (b *Feature) invalidate() {
+	b.ensureViewSignals()
+	b.recalcStageRect()
 	if b.win != nil {
 		b.win.Invalidate()
 	}
+	b.uiRev.Set(b.uiRev.Peek() + 1)
 }
 
 // refreshChrome updates the parts that follow a commit or a rename: the window
 // title, the panel, and the board's pinned card.
 func (b *Feature) refreshChrome() {
-	if b.win != nil {
-		if b.ed != nil {
-			b.win.SetTitle(b.currentTitle(b.host.Loc()))
-		}
-		b.win.Invalidate()
+	if b.win != nil && b.ed != nil {
+		b.win.SetTitle(b.currentTitle(b.host.Loc()))
 	}
+	b.invalidate()
 	b.host.InvalidatePanel()
 	b.host.InvalidatePins("board")
 }
@@ -1044,7 +1070,7 @@ func (b *Feature) onClose(*mygo.CloseEvent) {
 		a.Report(err)
 	}
 	b.bitmaps = map[doc.ID]*ui.Bitmap{}
-	b.toolMenu = false
+	b.closeAllMenus()
 	b.renaming = false
 	b.confirmDelete = false
 	b.confirmPageDelete = false

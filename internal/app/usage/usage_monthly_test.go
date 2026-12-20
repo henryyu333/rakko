@@ -90,7 +90,7 @@ func monthlyPage(t *testing.T, cards []aiusage.Tool, now time.Time) (*fixtureHos
 		Now:        func() time.Time { return now },
 		GoWork:     func(fn func()) { fn() },
 	}, testSeams(h, func(fn func()) { fn() }))
-	h.view = func(c *ui.Context) { f.Body(c, false, false) }
+	h.view = func() { f.Body(false, false) }
 	return h, f
 }
 
@@ -101,7 +101,7 @@ func monthlyView(h *fixtureHost) *ui.Tester {
 	if len(h.settings.AIUsage.SelectedQuotaTools()) > 2 {
 		w = WideSheetW
 	}
-	view := ui.NewTester(h.view, int(w), theme.SheetH)
+	view := ui.NewTester(h.view, float32(int(w)), float32(theme.SheetH))
 	view.SetLocale("zh-Hans")
 	view.Frame()
 	view.Frame()
@@ -232,7 +232,7 @@ func TestFiveHourPlusMonthCardShowsMonth(t *testing.T) {
 	if !ok {
 		t.Fatal("missing 5h+month card")
 	}
-	view.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	view.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	view.Frame()
 	view.Frame()
 	if !view.HasText("本月") || !view.HasText("5 小时 · 内圈") {
@@ -252,7 +252,7 @@ func TestTwoWindowHoverKeepsRingsAndLegend(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Codex card")
 	}
-	view.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	view.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	view.Frame()
 	view.Frame()
 	for _, want := range []string{"每周 · 外圈", "5 小时 · 内圈"} {
@@ -292,8 +292,9 @@ func TestOpenCodeGoMonthlyStandardCardShowsAllThree(t *testing.T) {
 		{"used", false, []string{"37% 已用", "52% 已用", "40% 已用"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, _, view := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
+			h, f, view := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
 			h.settings.AIUsage.QuotaLeft = tc.left
+			f.SettingsChanged()
 			view.Frame()
 			view.Frame()
 			for _, want := range append([]string{"OpenCode Go", "5 小时", "本周", "本月"}, tc.want...) {
@@ -328,8 +329,9 @@ func TestOpenCodeGoMonthlyCompactRowShowsAllThree(t *testing.T) {
 
 func TestOpenCodeGoMonthlyLowWarns(t *testing.T) {
 	now := time.Date(2026, 11, 19, 14, 0, 0, 0, time.Local)
-	h, _, view := threeCardPage(t, now, openCodeGoMonthly(now, 22, 68, 93))
+	h, f, view := threeCardPage(t, now, openCodeGoMonthly(now, 22, 68, 93))
 	h.settings.AIUsage.QuotaLeft = true
+	f.SettingsChanged()
 	view.Frame()
 	view.Frame()
 	for _, want := range []string{"快用完了", "7% 剩余", "本月"} {
@@ -360,14 +362,15 @@ func TestTwoWindowCardKeepsItsPaceLine(t *testing.T) {
 
 func TestOpenCodeGoMonthlyHoverDetailLegendAndRows(t *testing.T) {
 	now := time.Date(2026, 11, 19, 14, 0, 0, 0, time.Local)
-	h, _, view := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
+	h, f, view := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
 	h.settings.AIUsage.QuotaLeft = true
+	f.SettingsChanged()
 	view.Frame()
 	rect, ok := view.Find("OpenCode Go")
 	if !ok {
 		t.Fatal("missing OpenCode Go card")
 	}
-	view.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	view.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	view.Frame()
 	view.Frame()
 	for _, want := range []string{"本月", "本周", "5 小时", "63% 剩余", "48% 剩余", "60% 剩余"} {
@@ -429,14 +432,17 @@ func TestV1192OpenCodeMonthlyEvidence(t *testing.T) {
 		return view
 	}
 
-	h, _, _ := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
+	h, f, _ := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
 	h.settings.AIUsage.QuotaLeft = true
+	f.SettingsChanged()
 	save("usage-opencode-month-left.png", h)
 	h.settings.AIUsage.QuotaLeft = false
+	f.SettingsChanged()
 	save("usage-opencode-month-used.png", h)
 
-	lowH, _, _ := threeCardPage(t, now, openCodeGoMonthly(now, 22, 68, 93))
+	lowH, lowF, _ := threeCardPage(t, now, openCodeGoMonthly(now, 22, 68, 93))
 	lowH.settings.AIUsage.QuotaLeft = true
+	lowF.SettingsChanged()
 	save("usage-opencode-month-low.png", lowH)
 
 	allEight := []aiusage.Tool{
@@ -446,16 +452,18 @@ func TestV1192OpenCodeMonthlyEvidence(t *testing.T) {
 	ca, cf := monthlyPage(t, allEight, now)
 	storeQuota(cf, openCodeGoMonthly(now, 37, 52, 40))
 	ca.settings.AIUsage.QuotaLeft = true
+	cf.SettingsChanged()
 	save("usage-opencode-month-compact.png", ca)
 
 	// Two-window plans must keep both coloured rings and their legend.
-	p0H, _, p0 := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
+	p0H, p0F, p0 := threeCardPage(t, now, openCodeGoMonthly(now, 37, 52, 40))
 	p0H.settings.AIUsage.QuotaLeft = true
+	p0F.SettingsChanged()
 	p0.SetScale(2)
 	p0.Frame()
 	p0.Frame()
 	if rect, ok := p0.Find("Codex"); ok {
-		p0.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+		p0.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 		p0.Frame()
 		p0.Frame()
 	}
@@ -482,7 +490,7 @@ func TestV1192OpenCodeMonthlyEvidence(t *testing.T) {
 		t.Fatalf("multi-plan standard grid lost the month rows; texts=%v", mview.Texts())
 	}
 	if rect, ok := mview.Find("Cursor"); ok {
-		mview.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+		mview.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 		mview.Frame()
 		mview.Frame()
 	}
@@ -522,7 +530,7 @@ func TestV1192OpenCodeMonthlyEvidence(t *testing.T) {
 	if !ok {
 		t.Fatal("missing OpenCode Go card for the hover shot")
 	}
-	v.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	v.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	v.Frame()
 	v.Frame()
 	if outDir != "" {

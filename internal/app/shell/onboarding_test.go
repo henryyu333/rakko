@@ -39,7 +39,7 @@ func onboardingRakko(t *testing.T) (*rakko, *ui.Tester) {
 	o := a.prefsFeature().EnsureOnboarding()
 	a.registerPage(newOnboardingPage(o))
 	a.tab, a.tabFrom = pageOnboarding, pageOnboarding
-	return a, ui.NewTester(a.view, sheetW, panelTestH)
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH))
 }
 
 // stubKeys keeps the global hotkeys out of a headless test.
@@ -120,7 +120,7 @@ func TestOnboardingFinishAndSkipPersist(t *testing.T) {
 func TestOnboardingWritesNoFilesIntoTheDataDir(t *testing.T) {
 	a, view := onboardingRakko(t)
 	for i := range a.prefsFeature().Guide().Steps() {
-		a.prefsFeature().Guide().Step = i
+		a.prefsFeature().Guide().GoTo(i)
 		view.Frame()
 		view.Frame()
 	}
@@ -155,7 +155,7 @@ func TestOnboardingWritesNoFilesIntoTheDataDir(t *testing.T) {
 func TestOnboardingPermsStepStartsUsing(t *testing.T) {
 	t.Run("button", func(t *testing.T) {
 		a, view := onboardingRakko(t)
-		a.prefsFeature().Guide().Step = len(a.prefsFeature().Guide().Steps()) - 1
+		a.prefsFeature().Guide().GoTo(len(a.prefsFeature().Guide().Steps()) - 1)
 		if !a.prefsFeature().Guide().Last() || a.prefsFeature().Guide().Current() != appprefs.OnbStepPerms {
 			t.Fatalf("last step = %q, want %q", a.prefsFeature().Guide().Current(), appprefs.OnbStepPerms)
 		}
@@ -228,7 +228,7 @@ func TestOnboardingCapsuleStaysHiddenWhilePending(t *testing.T) {
 func TestOnboardingPermissionRowAsksOnlyItsOwn(t *testing.T) {
 	st, clk := stubPermissions(t)
 	a, view := onboardingRakko(t)
-	a.prefsFeature().Guide().Step = 1 // the permissions step when installed
+	a.prefsFeature().Guide().GoTo(1) // the permissions step when installed
 	if a.prefsFeature().Guide().Current() != appprefs.OnbStepPerms {
 		t.Fatalf("step = %s, want the permissions", a.prefsFeature().Guide().Current())
 	}
@@ -256,7 +256,7 @@ func TestEnglishOnboardingPagesSayEnglishAndFit(t *testing.T) {
 	view.SetLocale("en")
 	drain := fitSink(t)
 	for i := range a.prefsFeature().Guide().Steps() {
-		a.prefsFeature().Guide().Step = i
+		a.prefsFeature().Guide().GoTo(i)
 		view.Frame()
 		drain() // the first frame of a step has no boxes to measure
 		view.Frame()
@@ -282,7 +282,7 @@ func TestOnboardingMoveKeySettlesTheBundle(t *testing.T) {
 	}
 	a, _ := onboardingRakko(t)
 	a.prefsFeature().Guide().Origin = appprefs.OriginDownloads
-	a.prefsFeature().Guide().Step = 1
+	a.prefsFeature().Guide().GoTo(1)
 	if a.prefsFeature().Guide().Current() != appprefs.OnbStepMove {
 		t.Fatalf("step = %s, want the move", a.prefsFeature().Guide().Current())
 	}

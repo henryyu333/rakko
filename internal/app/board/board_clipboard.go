@@ -12,12 +12,13 @@ import (
 // moment the board copied shapes. A paste compares it with the clipboard now:
 // unchanged means the user still wants the board's own clipboard, changed means
 // something newer (a screenshot, text) takes the paste.
-func clipboardFingerprint(c *ui.Context) string {
+func clipboardFingerprint() string {
+	c := ui.Current()
 	if c == nil {
 		return ""
 	}
-	svc := c.Services()
-	formats := svc.ClipboardFormats()
+	svc := c.Clipboard()
+	formats := svc.Formats()
 	var b strings.Builder
 	for _, f := range formats {
 		b.WriteString(string(f))
@@ -35,7 +36,7 @@ func clipboardFingerprint(c *ui.Context) string {
 	if len(want) == 0 {
 		return b.String()
 	}
-	data := svc.ReadClipboardData(want...)
+	data := svc.Data(want...)
 	for _, f := range want {
 		raw, err := data.Read(f)
 		if err != nil || len(raw) == 0 {
@@ -51,22 +52,22 @@ func clipboardFingerprint(c *ui.Context) string {
 // copySelection copies to the board's own clipboard and remembers which system
 // clipboard contents were there, so an unchanged clipboard keeps pasting the
 // shapes rather than an old image.
-func (b *Feature) copySelection(c *ui.Context) bool {
+func (b *Feature) copySelection() bool {
 	if b.ed == nil || !b.ed.Copy() {
 		return false
 	}
-	b.clipStamp = b.seams.ClipboardFingerprint(c)
+	b.clipStamp = b.seams.ClipboardFingerprint()
 	return true
 }
 
-func (b *Feature) cutSelection(c *ui.Context) bool {
+func (b *Feature) cutSelection() bool {
 	if b.ed == nil || !b.ed.Cut() {
 		return false
 	}
-	b.clipStamp = b.seams.ClipboardFingerprint(c)
+	b.clipStamp = b.seams.ClipboardFingerprint()
 	return true
 }
 
-func (b *Feature) internalClipboardCurrent(c *ui.Context) bool {
-	return b.ed != nil && b.ed.HasClipboard() && b.clipStamp == b.seams.ClipboardFingerprint(c)
+func (b *Feature) internalClipboardCurrent() bool {
+	return b.ed != nil && b.ed.HasClipboard() && b.clipStamp == b.seams.ClipboardFingerprint()
 }

@@ -78,7 +78,7 @@ type PageHost interface {
 	OpenHomePage()
 
 	// IconButton is one 22pt circular icon button for a page's action row.
-	IconButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element
+	IconButton(key string, icon *ui.SVG, label string) ui.Element
 
 	// ToolCardBusy reports whether the card's own conversion is running.
 	ToolCardBusy(id string) bool
@@ -223,7 +223,7 @@ type Card struct {
 	Title        func(locales.Messages) string
 	// Label is the accessible name and hover tip when it differs from the
 	// title; nil uses Title.
-	Label func(c *ui.Context, spec layout.Card) string
+	Label func(spec layout.Card) string
 	Icon  *ui.SVG
 	// Available keeps a card out of the library while its feature is off;
 	// nil means always.
@@ -233,7 +233,7 @@ type Card struct {
 	Accepts func(class DropClass) bool
 	// Body draws a widget card's content. The size and surface are the
 	// card's; the card element is already the fill1 shell.
-	Body func(c *ui.Context, card ui.Element, span int, surf Surface)
+	Body func(card ui.Element, span int, surf Surface)
 }
 
 // DropClass is what the dragged paths are, as a group. The shell maps its

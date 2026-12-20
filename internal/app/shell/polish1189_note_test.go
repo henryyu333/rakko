@@ -30,7 +30,7 @@ func TestPolish1189NoteAndEmptyShots(t *testing.T) {
 	t.Cleanup(n.Shutdown)
 	n.SetDraft("1. 快捷键悬停 × 一键清除\n2. 截图序号反色与续号\n3. 剪贴板悬停置顶与删除\n4. 便利贴置顶更明确，留出顶部呼吸感")
 	n.SetTop(true)
-	note := ui.NewTester(a.note.View, appnote.Width, appnote.Height)
+	note := newRealTester(a.note.View, float32(appnote.Width), float32(appnote.Height))
 	note.SetScale(2)
 	note.Frame()
 	note.Frame()
@@ -54,7 +54,7 @@ func TestNoteBarFadesUntilHovered(t *testing.T) {
 	}
 	t.Cleanup(n.Shutdown)
 	n.SetDraft("idle bar")
-	view := ui.NewTester(a.note.View, appnote.Width, appnote.Height)
+	view := newRealTester(a.note.View, float32(appnote.Width), float32(appnote.Height))
 	view.SetScale(2)
 	view.Frame()
 	view.Frame()
@@ -77,7 +77,7 @@ func TestNoteBarFadesUntilHovered(t *testing.T) {
 		return sum / float64(count)
 	}
 	idle := lum(view.Image())
-	view.Move(r.X+r.W/2, r.Y+r.H/2)
+	view.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	view.Frame()
 	view.Frame()
 	hovered := lum(view.Image())

@@ -246,7 +246,7 @@ func TestConvertChipFollowsTheViewLanguage(t *testing.T) {
 	f.job = &convertJob{target: ToJPEG}
 	f.job.total.Store(2)
 	f.job.done.Store(1)
-	view := ui.NewTester(func(c *ui.Context) { f.Chip(c) }, 200, 40)
+	view := ui.NewTester(func() { f.Chip() }, 200, 40)
 	view.SetLocale("en")
 	view.Frame()
 	if !view.HasText(locales.In("en").ConvToJPEG()) {

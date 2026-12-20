@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/agentnotify"
@@ -38,11 +39,11 @@ const (
 // The warning and danger text tones from the design; the shell's own
 // warning colour is the fill.
 var (
-	approvalWarnText   = ui.Hex("#FFB340")
-	approvalDangerText = ui.Hex("#FF6961")
-	approvalHoldBase   = ui.Hex("#B96F00")
-	approvalHoldFill   = ui.Hex("#FFC561")
-	approvalHoldInk    = ui.Hex("#140D02")
+	approvalWarnText   = s.Hex("#FFB340")
+	approvalDangerText = s.Hex("#FF6961")
+	approvalHoldBase   = s.Hex("#B96F00")
+	approvalHoldFill   = s.Hex("#FFC561")
+	approvalHoldInk    = s.Hex("#140D02")
 )
 
 var (
@@ -52,6 +53,67 @@ var (
 	approvalClockSym  = ui.MustParseSVG([]byte(`<svg viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M7 4.3V7l1.9 1.2" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>`))
 	approvalReturnSym = ui.MustParseSVG([]byte(`<svg viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><path d="M5 3.2 2.2 7 5 10.8M9 3.2 11.8 7 9 10.8" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
 )
+
+func (ap *ApprovalCard) ensureViewSignals() {
+	if ap.viewRev == nil {
+		ap.viewRev = ui.NewSignal(0)
+	}
+	if ap.reasonSig == nil {
+		ap.reasonSig = ui.NewSignal(ap.reason)
+	}
+	if ap.scroll == nil {
+		ap.scroll = ui.NewScrollState()
+	}
+}
+
+func (ap *ApprovalCard) bumpView() {
+	ap.ensureViewSignals()
+	ap.viewRev.Set(ap.viewRev.Peek() + 1)
+}
+
+func (ap *ApprovalCard) liveView() int {
+	if ap.viewRev == nil {
+		return 0
+	}
+	return ap.viewRev.Get()
+}
+
+func (ap *ApprovalCard) reasonInput() *ui.Signal[string] {
+	ap.ensureViewSignals()
+	return ap.reasonSig
+}
+
+func (ap *ApprovalCard) scrollState() *ui.ScrollState {
+	ap.ensureViewSignals()
+	return ap.scroll
+}
+
+// startHoldTicker advances the deliberate hold while the risky allow
+// button is pressed, repainting the fill each frame.
+func (ap *ApprovalCard) startHoldTicker() {
+	if ap.holdTicking || ap.state != approvalHolding {
+		return
+	}
+	ctx := ui.Current()
+	if ctx == nil {
+		return
+	}
+	ap.holdTicking = true
+	var tick func()
+	tick = func() {
+		if ap.state != approvalHolding {
+			ap.holdTicking = false
+			return
+		}
+		if ap.owner.approvalFeature().holdTick(ap, time.Now()) {
+			ap.holdTicking = false
+			return
+		}
+		ap.bumpView()
+		ctx.After(16*time.Millisecond, tick)
+	}
+	ctx.After(16*time.Millisecond, tick)
+}
 
 // Size is the shell a card needs: the notch band plus the body, or the
 // island's floating box.
@@ -143,32 +205,59 @@ func (ap *ApprovalCard) detailHeight() float32 {
 }
 
 // Draw draws the request at the shell's final size.
-func (ap *ApprovalCard) Draw(ctx *ui.Context, shellW, shellH, k float32) ui.Element {
-	l := l10n.Loc(ctx)
-	now := ctx.Now()
+func (ap *ApprovalCard) Draw(shellW, shellH, k float32) ui.Element {
+	ctx := ui.Current()
+	ap.ensureViewSignals()
+	clockNow := ctx.Now
+	l := l10n.Loc()
 	top, padBot := float32(max(32, ap.owner.host.NotchHeight())), float32(approvalPadBot)
 	if ap.owner.host.Island() {
 		top, padBot = 6, 0
 	}
-	card := ui.Column(ctx.Key("approval-card")).Width(shellW).Height(shellH).
-		Padding(top, approvalPadX, padBot, approvalPadX).Gap(approvalGap).
-		Clip().Opacity(min(max(k*k, 0), 1)).Label(ap.StatusLine(l))
-	card.Children(func() {
-		ap.row1(ctx, now)
-		ap.sentence(ctx)
-		if len(ap.analysis.Risks) > 0 {
-			ap.risks(ctx)
-		}
-		ap.detail(ctx)
-		ap.tail(ctx, now)
+	card := ui.Column().Key("approval-card").Style(s.Width(shellW), s.Height(shellH), s.Padding(top, approvalPadX, padBot, approvalPadX), s.Gap(approvalGap), s.Overflow(s.Clip), s.Opacity(min(max(k*k, 0), 1))).Label(func() string {
+		_ = ap.liveView()
+		return ap.StatusLine(l)
 	})
-	// The age and the armed window are time-driven.
+	// The age and the armed window are time-driven: tick once a second while
+	// the card can still take a decision.
 	if ap.state.active() {
-		ctx.After(time.Second)
+		stopped := false
+		var cancel func()
+		var tick func()
+		tick = func() {
+			if stopped || !ap.state.active() {
+				return
+			}
+			if ap.state == approvalArmed && clockNow().After(ap.armedUntil) {
+				ap.state = approvalShown
+			}
+			ap.bumpView()
+			cancel = ctx.After(time.Second, tick)
+		}
+		cancel = ctx.After(time.Second, tick)
+		ui.OnCleanup(func() {
+			stopped = true
+			if cancel != nil {
+				cancel()
+			}
+		})
 	}
-	if ap.state == approvalArmed && now.After(ap.armedUntil) {
-		ap.state = approvalShown
-	}
+	card.Children(func() {
+		ui.Dynamic(func() {
+			_ = ap.liveView()
+			if ap.owner != nil {
+				_ = ap.owner.liveView()
+			}
+			now := clockNow()
+			ap.row1(now)
+			ap.sentence()
+			if len(ap.analysis.Risks) > 0 {
+				ap.risks()
+			}
+			ap.detail()
+			ap.tail(now)
+		})
+	})
 	return card
 }
 
@@ -193,7 +282,7 @@ func approvalResultLabel(l locales.Messages, state approvalState) (string, bool)
 }
 
 // approvalAgeColor warns once the request has waited 30 seconds.
-func approvalAgeColor(age int) ui.Color {
+func approvalAgeColor(age int) s.Color {
 	if age >= 30 {
 		return approvalWarnText
 	}
@@ -213,53 +302,45 @@ func approvalStatusLine(l locales.Messages, ap *ApprovalCard, now time.Time) str
 	return l.LiveStatusAgentAsk(ap.ask.Tool.Name(), what) + " · " + l.LiveApprovalAge(age)
 }
 
-func (ap *ApprovalCard) row1(ctx *ui.Context, now time.Time) {
-	l := l10n.Loc(ctx)
+func (ap *ApprovalCard) row1(now time.Time) {
+	l := l10n.Loc()
 	age := int(now.Sub(ap.at).Seconds())
 	ageColor := approvalAgeColor(age)
-	row := ui.Row(ctx.Key("approval-row1")).FillWidth().Height(approvalRow1H).Gap(6).AlignItems(ui.Center)
+	row := ui.Row().Key("approval-row1").Style(s.Width(s.Fill), s.Height(approvalRow1H), s.Gap(6), s.Align(s.Center))
 	row.Children(func() {
 		logo, tint, mark := AgentLogo(ap.ask.Tool)
-		icons.Mark(ctx, logo, tint, mark)
-		ui.Text(ctx, ap.ask.Tool.Name()).SingleLine().FontSize(13).FontWeight(600).TextColor(ink).
-			Shrink(1).MinWidth(0).Ellipsis("…")
-		ui.Box(ctx.Key("approval-dot")).Size(3, 3).Radius(1.5).Background(ink3)
-		ui.Text(ctx, approvalProject(ap.ask.Cwd)).SingleLine().FontSize(12).FontWeight(400).
-			TextColor(ink3).Shrink(1).MinWidth(0).Ellipsis("…")
+		icons.Mark(logo, tint, mark)
+		ui.Text(ap.ask.Tool.Name()).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(600), s.TextColor(ink), s.Shrink(1), s.MinWidth(0), s.Ellipsis("…"))
+		ui.Box().Key("approval-dot").Style(s.Width(3), s.Height(3), s.Radius(1.5), s.Background(ink3))
+		ui.Text(approvalProject(ap.ask.Cwd)).Style(s.SingleLine(true), s.FontSize(12), s.FontWeight(400), s.TextColor(ink3), s.Shrink(1), s.MinWidth(0), s.Ellipsis("…"))
 		if n := ap.owner.approvalFeature().queueCount(ap.id); n > 0 {
-			badge := ui.Box(ctx.Key("approval-queue")).Height(17).MinWidth(17).Radius(9).
-				Padding(0, 5).Center().Background(fill2)
+			badge := ui.Box().Key("approval-queue").Style(s.Height(17), s.MinWidth(17), s.Radius(9), s.Padding(0, 5), s.Align(s.Center), s.Justify(s.Center), s.Background(fill2))
 			badge.Children(func() {
-				ui.Text(ctx, "+"+strconv.Itoa(n)).SingleLine().FontSize(10).FontWeight(650).
-					FontFeatures("tnum").TextColor(ink2)
+				ui.Text("+"+strconv.Itoa(n)).Style(s.SingleLine(true), s.FontSize(10), s.FontWeight(650), s.FontFeatures("tnum"), s.TextColor(ink2))
 			})
 		}
-		ui.Box(ctx).Grow(1)
-		ui.Text(ctx, l.LiveApprovalAge(age)).SingleLine().FontSize(11).
-			FontWeight(500).FontFeatures("tnum").TextColor(ageColor)
+		ui.Box().Style(s.Grow(1))
+		ui.Text(l.LiveApprovalAge(age)).Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(ageColor))
 	})
 }
 
-func (ap *ApprovalCard) sentence(ctx *ui.Context) {
-	l := l10n.Loc(ctx)
-	ui.Text(ctx, ap.analysis.Sentence(l)).FontSize(13).FontWeight(500).TextColor(ink2).
-		MaxLines(2).FixedLineHeight(approvalLineH).Margin(0, 0, 0, 27).
-		Shrink(1).MinWidth(0)
+func (ap *ApprovalCard) sentence() {
+	l := l10n.Loc()
+	ui.Text(ap.analysis.Sentence(l)).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(ink2), s.MaxLines(2), s.FixedLineHeight(approvalLineH), s.Margin(0, 0, 0, 27), s.Shrink(1), s.MinWidth(0))
 }
 
-func (ap *ApprovalCard) risks(ctx *ui.Context) {
-	l := l10n.Loc(ctx)
-	row := ui.Row(ctx.Key("approval-risks")).FillWidth().Wrap().Gap(4).AlignItems(ui.Center)
+func (ap *ApprovalCard) risks() {
+	l := l10n.Loc()
+	row := ui.Row().Key("approval-risks").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Center))
 	row.Children(func() {
 		for _, r := range ap.analysis.Risks {
-			bg, fg := ui.RGBA(255, 159, 10, 0.16), approvalWarnText
+			bg, fg := s.RGBA(255, 159, 10, 0.16), approvalWarnText
 			if r.Danger {
-				bg, fg = ui.RGBA(255, 69, 58, 0.17), approvalDangerText
+				bg, fg = s.RGBA(255, 69, 58, 0.17), approvalDangerText
 			}
-			chip := ui.Box(ctx.Key("approval-risk-"+strconv.Itoa(int(r.Kind)))).Height(approvalRiskH).
-				Radius(6).Padding(0, 8).Center().Background(bg)
+			chip := ui.Box().Key("approval-risk-"+strconv.Itoa(int(r.Kind))).Style(s.Height(approvalRiskH), s.Radius(6), s.Padding(0, 8), s.Align(s.Center), s.Justify(s.Center), s.Background(bg))
 			chip.Children(func() {
-				ui.Text(ctx, r.Label(l)).SingleLine().FontSize(11).FontWeight(600).TextColor(fg)
+				ui.Text(r.Label(l)).Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.TextColor(fg))
 			})
 		}
 	})
@@ -267,49 +348,46 @@ func (ap *ApprovalCard) risks(ctx *ui.Context) {
 
 // detail is the collapsed one-line block or the expanded raw data.
 // Clicking it never decides anything.
-func (ap *ApprovalCard) detail(ctx *ui.Context) {
-	l := l10n.Loc(ctx)
+func (ap *ApprovalCard) detail() {
+	l := l10n.Loc()
 	h := ap.detailHeight()
 	bg := fill1
 	if len(ap.analysis.Risks) > 0 {
-		bg = ui.RGBA(255, 159, 10, 0.07)
+		bg = s.RGBA(255, 159, 10, 0.07)
 	}
-	box := ui.Box(ctx.Key("approval-detail")).FillWidth().Height(h).Radius(7).Padding(6, 8).
-		Background(bg).Clip().Label(approvalDetailLabel(ap))
+	box := ui.Box().Key("approval-detail").Style(s.Width(s.Fill), s.Height(h), s.Radius(7), s.Padding(6, 8), s.Background(bg), s.Overflow(s.Clip)).Label(approvalDetailLabel(ap))
 	if ap.state.active() {
-		if box.Clicked() {
+		box.OnClick(func() {
 			ap.expanded = !ap.expanded
+			ap.bumpView()
 			ap.owner.host.Invalidate()
-		}
+		})
 	}
 	if !ap.expanded || !ap.state.active() {
 		box.Children(func() {
-			row := ui.Row(ctx.Key("approval-detail-one")).FillWidth().Gap(8).AlignItems(ui.Center)
+			row := ui.Row().Key("approval-detail-one").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
 			row.Children(func() {
-				ui.Text(ctx, approvalCollapsed(l, ap)).Font(approvalMono).FontSize(12).TextColor(ink).
-					SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				ui.Icon(ctx, approvalChevSym).Size(12, 12).TextColor(ink3)
+				ui.Text(approvalCollapsed(l, ap)).Style(s.Font(approvalMono), s.FontSize(12), s.TextColor(ink), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				ui.Icon(approvalChevSym).Style(s.Width(12), s.Height(12), s.TextColor(ink3))
 			})
 		})
 		return
 	}
 	box.Children(func() {
-		row := ui.Row(ctx.Key("approval-detail-expanded")).FillWidth().Gap(8).AlignItems(ui.Start)
+		row := ui.Row().Key("approval-detail-expanded").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start))
 		row.Children(func() {
-			scroll := ui.Scroll(ctx).FillWidth().Grow(1).TrackScroll(&ap.scroll).Height(h - 12)
-			scroll.Children(func() {
+			scroll := ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Height(h-12))
+			scroll.TrackScroll(ap.scrollState()).Children(func() {
 				switch ap.analysis.Detail.Kind {
 				case agentnotify.DetailFiles:
-					ap.files(ctx)
+					ap.files()
 				case agentnotify.DetailURL:
-					ui.Text(ctx, ap.analysis.Detail.URL).Font(approvalMono).FontSize(12).
-						TextColor(ink)
+					ui.Text(ap.analysis.Detail.URL).Style(s.Font(approvalMono), s.FontSize(12), s.TextColor(ink))
 				default:
-					ui.Text(ctx, ap.analysis.Detail.Command).Font(approvalMono).FontSize(12).
-						FixedLineHeight(16).TextColor(ink)
+					ui.Text(ap.analysis.Detail.Command).Style(s.Font(approvalMono), s.FontSize(12), s.FixedLineHeight(16), s.TextColor(ink))
 				}
 			})
-			ui.Icon(ctx, approvalChevSym).Size(12, 12).TextColor(ink3).Rotate(180)
+			ui.Icon(approvalChevSym).Style(s.Width(12), s.Height(12), s.TextColor(ink3), s.Rotate(180))
 		})
 	})
 }
@@ -330,94 +408,99 @@ func approvalCollapsed(l locales.Messages, ap *ApprovalCard) string {
 	}
 }
 
-func (ap *ApprovalCard) files(ctx *ui.Context) {
-	l := l10n.Loc(ctx)
-	column := ui.Column(ctx.Key("approval-files")).FillWidth().Gap(3)
+func (ap *ApprovalCard) files() {
+	l := l10n.Loc()
+	column := ui.Column().Key("approval-files").Style(s.Width(s.Fill), s.Gap(3))
 	column.Children(func() {
 		for _, f := range ap.analysis.Detail.Files {
-			row := ui.Row(ctx.Key("approval-file-" + f.Path)).FillWidth().AlignItems(ui.Baseline).Gap(8)
+			row := ui.Row().Key("approval-file-"+f.Path).Style(s.Width(s.Fill), s.Align(s.Baseline), s.Gap(8))
 			row.Children(func() {
-				ui.Text(ctx, f.Path).SingleLine().FontSize(12).TextColor(ink).
-					Ellipsis("…").Shrink(1).MinWidth(0)
-				ui.Box(ctx).Grow(1)
+				ui.Text(f.Path).Style(s.SingleLine(true), s.FontSize(12), s.TextColor(ink), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				ui.Box().Style(s.Grow(1))
 				if f.CountsKnown {
 					if f.Add > 0 {
-						ui.Text(ctx, "+"+strconv.Itoa(f.Add)).SingleLine().FontSize(11).
-							FontFeatures("tnum").TextColor(success)
+						ui.Text("+"+strconv.Itoa(f.Add)).Style(s.SingleLine(true), s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(success))
 					}
 					if f.Del > 0 {
-						ui.Text(ctx, "−"+strconv.Itoa(f.Del)).SingleLine().FontSize(11).
-							FontFeatures("tnum").TextColor(approvalDangerText)
+						ui.Text("−"+strconv.Itoa(f.Del)).Style(s.SingleLine(true), s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(approvalDangerText))
 					}
 				}
 			})
 		}
 		if ap.analysis.Detail.More > 0 {
-			ui.Text(ctx, l.LiveApprovalMore(ap.analysis.Detail.More)).SingleLine().
-				FontSize(11).TextColor(ink3)
+			ui.Text(l.LiveApprovalMore(ap.analysis.Detail.More)).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(ink3))
 		}
 	})
 }
 
 // tail is the buttons, the deny input or the result line.
-func (ap *ApprovalCard) tail(ctx *ui.Context, now time.Time) {
-	l := l10n.Loc(ctx)
+func (ap *ApprovalCard) tail(now time.Time) {
+	_ = now
+	l := l10n.Loc()
 	f := ap.owner.approvalFeature()
 	switch ap.state {
 	case approvalAllowed, approvalDenied, approvalExpired, approvalTerminal:
-		ap.result(ctx)
+		ap.result()
 		return
 	}
 	if ap.state == approvalDenying {
-		column := ui.Column(ctx.Key("approval-deny")).FillWidth().Gap(approvalGap)
+		column := ui.Column().Key("approval-deny").Style(s.Width(s.Fill), s.Gap(approvalGap))
 		column.Children(func() {
-			ui.TextInput(ctx, &ap.reason).FillWidth().Height(approvalBtnH).
-				FontSize(13).Padding(0, 10).Radius(approvalBtnR).
-				Background(fill1).Placeholder(l.LiveApprovalReason()).Focus()
-			row := ui.Row(ctx.Key("approval-deny-row")).FillWidth().Gap(8).Justify(ui.End)
+			sig := ap.reasonInput()
+			in := ui.TextInput(sig)
+			in.Placeholder(l.LiveApprovalReason())
+			in.OnChange(func() {
+				ap.reason = sig.Peek()
+			})
+			in.Style(s.Width(s.Fill), s.Height(approvalBtnH), s.FontSize(13), s.Padding(0, 10), s.Radius(approvalBtnR), s.Background(fill1), s.CaretColor(accent)).AutoFocus()
+			row := ui.Row().Key("approval-deny-row").Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End))
 			row.Children(func() {
-				if approvalTextButton(ctx, "approval-cancel", l.LiveApprovalCancel(), ink2).Clicked() {
+				approvalTextButton("approval-cancel", l.LiveApprovalCancel(), ink2).OnClick(func() {
 					ap.state = approvalShown
+					ap.bumpView()
 					ap.owner.host.LeaveFocusMode()
-				}
-				if approvalFillButton(ctx, "approval-deny-ok", l.LiveApprovalDeny(), fill2, ink, 500).Clicked() {
-					f.decide(ap.id, agentnotify.DecisionDeny, ap.reason)
-				}
+					ap.owner.host.Invalidate()
+				})
+				approvalFillButton("approval-deny-ok", l.LiveApprovalDeny(), fill2, ink, 500).OnClick(func() {
+					f.decide(ap.id, agentnotify.DecisionDeny, sig.Peek())
+				})
 			})
 		})
 		return
 	}
-	row := ui.Row(ctx.Key("approval-actions")).FillWidth().Gap(8).AlignItems(ui.Center)
+	row := ui.Row().Key("approval-actions").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
 	row.Children(func() {
-		if approvalFillButton(ctx, "approval-deny", l.LiveApprovalDeny(), fill2, ink, 500).Clicked() {
+		approvalFillButton("approval-deny", l.LiveApprovalDeny(), fill2, ink, 500).OnClick(func() {
 			ap.state = approvalDenying
+			ap.bumpView()
 			// Only the reason field takes the keyboard; the card itself
 			// never does. The hand-back happens on cancel or on the answer.
 			ap.owner.host.TakeKeyboard()
 			ap.owner.host.Invalidate()
-		}
-		term := ui.Box(ctx.Key("approval-terminal")).Height(approvalBtnH).Radius(approvalBtnR).
-			Padding(0, 8).Center().Role(ui.RoleButton).Label(l.LiveApprovalTerminal())
-		term.Children(func() {
-			ui.Text(ctx, l.LiveApprovalTerminal()).FontSize(13).FontWeight(500).TextColor(ink2)
 		})
-		if term.Clicked() {
+		term := ui.Box().Key("approval-terminal").Style(s.Height(approvalBtnH), s.Radius(approvalBtnR), s.Padding(0, 8), s.Align(s.Center), s.Justify(s.Center)).Role(ui.RoleButton).Label(l.LiveApprovalTerminal())
+		term.Children(func() {
+			ui.Text(l.LiveApprovalTerminal()).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(ink2))
+		})
+		term.OnClick(func() {
 			f.decide(ap.id, agentnotify.DecisionPass, "")
-		}
-		ui.Box(ctx).Grow(1)
-		ap.allow(ctx, now)
+		})
+		ui.Box().Style(s.Grow(1))
+		ap.allow(now)
 	})
 }
 
 // allow draws the one button whose meaning depends on risk: a plain click,
 // a 600 ms hold, or the keyboard's second press.
-func (ap *ApprovalCard) allow(ctx *ui.Context, now time.Time) {
-	l := l10n.Loc(ctx)
+func (ap *ApprovalCard) allow(now time.Time) {
+	ctx := ui.Current()
+	clockNow := ctx.Now
+	l := l10n.Loc()
 	f := ap.owner.approvalFeature()
 	risky := len(ap.analysis.Risks) > 0
 	label := l.LiveApprovalAllow()
 	base := accent
-	fg := ui.RGB(255, 255, 255)
+	fg := s.RGB(255, 255, 255)
 	if risky {
 		label = l.LiveApprovalHold()
 		base = warning
@@ -426,49 +509,47 @@ func (ap *ApprovalCard) allow(ctx *ui.Context, now time.Time) {
 	if ap.state == approvalArmed {
 		label = l10n.OSText(l.LiveApprovalAgain(), l.LiveApprovalAgainWin())
 	}
-	progress := ap.holdProgress(now)
 	if ap.state == approvalHolding {
 		base = approvalHoldBase
 	}
-	btn := ui.Box(ctx.Key("approval-allow")).Height(approvalBtnH).MinWidth(92).Radius(approvalBtnR).
-		Padding(0, 12).Center().Role(ui.RoleButton).Label(label)
+	btn := ui.Box().Key("approval-allow").Style(s.Height(approvalBtnH), s.MinWidth(92), s.Radius(approvalBtnR), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center)).Role(ui.RoleButton).Label(label)
 	btn.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.FillPath(paint.RoundPath(r.X, r.Y, r.W, r.H, approvalBtnR), base)
+		progress := ap.holdProgress(clockNow())
 		if progress > 0 {
 			p.FillPath(paint.RoundPath(r.X, r.Y, r.W*progress, r.H, approvalBtnR), approvalHoldFill)
 		}
+		if ap.state == approvalHolding {
+			p.RepaintNext()
+		}
 	})
 	btn.Children(func() {
-		ui.Text(ctx, label).SingleLine().FontSize(13).FontWeight(600).TextColor(fg)
+		ui.Text(label).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(600), s.TextColor(fg))
 	})
 	if risky {
-		switch {
-		case ap.state == approvalHolding:
-			// Headless (the gallery) has no pointer to hold the button; the
-			// frozen progress frame is what it draws.
-			if ap.owner.host.HasWindow() && !btn.Pressed() {
-				ap.holdRelease()
-			} else if f.holdTick(ap, now) {
+		btn.OnPress(func(down bool) {
+			if down {
+				if ap.state == approvalShown || ap.state == approvalArmed {
+					ap.BeginHold(time.Now())
+					ap.owner.host.Invalidate()
+					ap.startHoldTicker()
+				}
 				return
-			} else {
-				ctx.AnimationFrame()
 			}
-		default:
-			if btn.Pressed() {
-				ap.state = approvalHolding
-				ap.holdFrom = now
+			if ap.state == approvalHolding {
+				ap.holdRelease()
 				ap.owner.host.Invalidate()
 			}
-		}
+		})
 		return
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		f.decide(ap.id, agentnotify.DecisionAllow, "")
-	}
+	})
 }
 
-func (ap *ApprovalCard) result(ctx *ui.Context) {
-	l := l10n.Loc(ctx)
+func (ap *ApprovalCard) result() {
+	l := l10n.Loc()
 	label := l.LiveApprovalAllowed()
 	color := success
 	var icon *ui.SVG
@@ -482,30 +563,27 @@ func (ap *ApprovalCard) result(ctx *ui.Context) {
 	default:
 		icon = approvalCheckSym
 	}
-	row := ui.Row(ctx.Key("approval-result")).FillWidth().Height(approvalBtnH).
-		Justify(ui.Center).AlignItems(ui.Center).Gap(6).Label(label)
+	row := ui.Row().Key("approval-result").Style(s.Width(s.Fill), s.Height(approvalBtnH), s.Justify(s.Center), s.Align(s.Center), s.Gap(6)).Label(label)
 	row.Children(func() {
-		ui.Icon(ctx, icon).Size(14, 14).TextColor(color)
-		ui.Text(ctx, label).SingleLine().FontSize(13).FontWeight(600).TextColor(color)
+		ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(color))
+		ui.Text(label).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(600), s.TextColor(color))
 	})
 }
 
 // approvalFillButton is a 32 pt button with a background.
-func approvalFillButton(c *ui.Context, key, text string, bg, fg ui.Color, weight int) ui.Element {
-	btn := ui.Box(c.Key(key)).Height(approvalBtnH).Radius(approvalBtnR).Padding(0, 12).
-		Center().Background(bg).Role(ui.RoleButton).Label(text)
+func approvalFillButton(key, text string, bg, fg s.Color, weight int) ui.Element {
+	btn := ui.Box().Key(key).Style(s.Height(approvalBtnH), s.Radius(approvalBtnR), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center), s.Background(bg)).Role(ui.RoleButton).Label(text)
 	btn.Children(func() {
-		ui.Text(c, text).SingleLine().FontSize(13).FontWeight(weight).TextColor(fg)
+		ui.Text(text).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(s.Weight(weight)), s.TextColor(fg))
 	})
 	return btn
 }
 
 // approvalTextButton is the quiet action: no fill until hovered.
-func approvalTextButton(c *ui.Context, key, text string, fg ui.Color) ui.Element {
-	btn := ui.Box(c.Key(key)).Height(approvalBtnH).Radius(approvalBtnR).Padding(0, 8).
-		Center().Role(ui.RoleButton).Label(text)
+func approvalTextButton(key, text string, fg s.Color) ui.Element {
+	btn := ui.Box().Key(key).Style(s.Height(approvalBtnH), s.Radius(approvalBtnR), s.Padding(0, 8), s.Align(s.Center), s.Justify(s.Center)).Role(ui.RoleButton).Label(text)
 	btn.Children(func() {
-		ui.Text(c, text).SingleLine().FontSize(13).FontWeight(500).TextColor(fg)
+		ui.Text(text).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(500), s.TextColor(fg))
 	})
 	return btn
 }

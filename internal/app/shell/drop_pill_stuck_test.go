@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
 	"rakko/internal/settings"
@@ -37,10 +36,10 @@ func TestDropPillDoesNotStickOnStaleDataDragOver(t *testing.T) {
 	a.peeking = true
 	a.peekProgress, a.peekFrom = 1, 1
 
-	view := ui.NewTester(func(c *ui.Context) {
+	view := newRealTester(func() {
 		shellW, shellH := a.peekSize()
-		a.peekView(c, shellW, shellH, 0, 1, 0, true /* stale over */, false)
-	}, sheetW, 120)
+		a.peekView(shellW, shellH, 0, 1, 0, true /* stale over */, false)
+	}, float32(sheetW), 120)
 	view.Frame()
 	if view.HasText("松开放入") {
 		t.Fatal("peekView stayed on 松开放入 with stale DataDragOver after drag ended")
@@ -51,10 +50,10 @@ func TestDropPillDoesNotStickOnStaleDataDragOver(t *testing.T) {
 	a.peeking = false
 	mountSysMon(a, apptools.NewSysMon(a, apptools.SysMonSeams{}))
 	a.settings.SysMon.WingsEnabled = true
-	view = ui.NewTester(func(c *ui.Context) {
+	view = newRealTester(func() {
 		shellW, shellH := a.peekSize()
-		a.peekView(c, shellW, shellH, 0, 1, 0, true /* stale over */, false)
-	}, sheetW, 120)
+		a.peekView(shellW, shellH, 0, 1, 0, true /* stale over */, false)
+	}, float32(sheetW), 120)
 	view.Frame()
 	if view.HasText("松开放入") {
 		t.Fatal("sysmon wings hijacked by stale DataDragOver into 松开放入")
@@ -73,9 +72,9 @@ func TestDropPillNeverRendersInsideBandHeightHintShell(t *testing.T) {
 	a.peekProgress, a.peekFrom = 1, 1
 
 	shellW, shellH := a.peekSize()
-	view := ui.NewTester(func(c *ui.Context) {
-		a.peekView(c, shellW, shellH, 0, 1, 0, true /* over */, false)
-	}, sheetW, 120)
+	view := newRealTester(func() {
+		a.peekView(shellW, shellH, 0, 1, 0, true /* over */, false)
+	}, float32(sheetW), 120)
 	view.Frame()
 
 	if tr, ok := view.Find("松开放入"); ok {
@@ -169,7 +168,7 @@ func TestDropPillTextAndIconUnclippedNotchAndIsland(t *testing.T) {
 			w, h := a.peekSize()
 			_, notchH := a.anchorSize()
 			top := float32(a.sheetTop())
-			view := ui.NewTester(a.view, sheetW, 120)
+			view := newRealTester(a.view, float32(sheetW), 120)
 			view.SetLocale(lang)
 			view.Frame()
 

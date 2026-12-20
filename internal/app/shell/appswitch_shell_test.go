@@ -130,7 +130,7 @@ func TestAppsSurviveHoverFold(t *testing.T) {
 	a.appSwitch().Open()
 	a.setPeek(false)
 	a.peeking = false
-	view := ui.NewTester(a.view, 1000, 400)
+	view := newRealTester(a.view, 1000, 400)
 	view.Frame()
 	if a.fx.peekW <= 0 || a.fx.peekH <= 0 {
 		t.Fatalf("wings folded with the mode open: peek %.1fx%.1f", a.fx.peekW, a.fx.peekH)
@@ -197,7 +197,7 @@ func TestManageRowButtonsClick(t *testing.T) {
 		}
 		y := float32(pop.Y-a.frame.Y) + appswitch.PopHead + float32(i)*appswitch.PopRowH + appswitch.PopRowH/2
 		x := float32(pop.X-a.frame.X) + float32(pop.Width) - 8 - fromRight
-		v.ClickAt(x, y)
+		v.ClickAt(ui.Point{X: x, Y: y})
 		v.Frame()
 	}
 	// Two is the second pinned row (i=1): 前移 swaps it in front of One.
@@ -293,7 +293,7 @@ func TestAppsAnchorStillSearches(t *testing.T) {
 	v := appsTester(a, 1000, 400)
 	// inside: the anchor column's free area (above the collapse chevron)
 	// is a search press — innermost element wins, so the chevron is safe.
-	v.ClickAt(float32(a.frame.Width)/2, 8)
+	v.ClickAt(ui.Point{X: float32(a.frame.Width) / 2, Y: 8})
 	v.Frame()
 	if !a.visible || a.appsOn() {
 		t.Fatalf("anchor click must fold wings into search: visible=%v on=%v", a.visible, a.appsOn())
@@ -395,7 +395,7 @@ func TestWingTipHangsBelowTheShell(t *testing.T) {
 	_, appsH := a.appSwitch().Size()
 	shellH := int(math.Ceil(float64(appsH)))
 	_, baseH := a.anchorSize()
-	v := ui.NewTester(a.view, a.frame.Width, a.frame.Height)
+	v := newRealTester(a.view, float32(a.frame.Width), float32(a.frame.Height))
 	v.Frame()
 	v.Frame()
 	// Seat 3 is the pinned seat nearest the anchor — the one whose side-
@@ -407,7 +407,7 @@ func TestWingTipHangsBelowTheShell(t *testing.T) {
 	left := centre - float64(baseW+g.LeftWidth+g.RightWidth)/2
 	seatX := left + float64(appswitch.WingPadX+appswitch.ButtonSize/2) + 3*float64(appswitch.ButtonSize+appswitch.ButtonGap) - float64(a.frame.X)
 	seatY := float64(a.frameTop()+a.sheetTop()) + float64(a.fx.h)/2 - float64(a.frame.Y)
-	v.Move(float32(seatX), float32(seatY))
+	v.MoveTo(ui.Point{X: float32(seatX), Y: float32(seatY)})
 	v.Frame()
 	v.Advance(700 * time.Millisecond) // past the SDK's 600ms tip delay
 	v.Frame()
@@ -582,7 +582,7 @@ func TestAppsMoreSeatWithoutRightWing(t *testing.T) {
 // would draw them.
 func appsTester(a *rakko, w, h int) *ui.Tester {
 	a.peeking, a.peekProgress, a.peekFrom = true, 1, 1
-	v := ui.NewTester(a.view, w, h)
+	v := newRealTester(a.view, float32(w), float32(h))
 	v.Frame()
 	v.Frame()
 	return v

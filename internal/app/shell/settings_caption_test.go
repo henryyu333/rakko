@@ -63,7 +63,7 @@ func TestUnifiedSettingsIslandAndLayout(t *testing.T) {
 						dataDir: t.TempDir(), settings: settings.Default(), locale: lang,
 						appNames: map[string]string{},
 					}
-					v := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+					v := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 					if tc.win {
 						v.SetTitleBar(ui.TitleBar{Height: 32, Right: 138})
 					}
@@ -123,22 +123,21 @@ func TestSettingsThemeAndSegmentedParity(t *testing.T) {
 	l10n.ForWindows = true
 	t.Cleanup(func() { l10n.ForWindows = orig })
 
-	selected := 0
+	selected := ui.NewSignal(0)
 	var segChanged bool
-	v := ui.NewTester(func(c *ui.Context) {
+	v := newRealTester(func() {
+		c := ui.Current()
 		c.SetTheme(theme.SettingsThemeFor(true))
-		sg := settingsui.Segmented(c, "lang", "Language", &selected, "跟随系统", "简体中文", "English")
-		if sg.Changed() {
-			segChanged = true
-		}
+		sg := settingsui.Segmented("lang", "Language", selected, "跟随系统", "简体中文", "English")
+		sg.OnChange(func() { segChanged = true })
 	}, 400, 80)
 	v.Frame()
 	if _, ok := v.Find("English"); !ok {
 		t.Fatal("English segment missing")
 	}
 	v.Click("English")
-	if !segChanged || selected != 2 {
-		t.Fatalf("clicking English segment gave changed=%v selected=%d, want true / 2", segChanged, selected)
+	if !segChanged || selected.Peek() != 2 {
+		t.Fatalf("clicking English segment gave changed=%v selected=%d, want true / 2", segChanged, selected.Peek())
 	}
 }
 
@@ -153,13 +152,13 @@ func TestWindowsSettingsScrolledShortcutsTopRowStartsRecording(t *testing.T) {
 		appNames: map[string]string{},
 	}
 	a.prefsFeature().SetPage(appprefs.PageShortcuts)
-	v := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	v := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	v.SetTitleBar(ui.TitleBar{Height: caption, Right: 138})
 	v.SetLocale("zh-Hans")
 	v.Frame()
 
 	for range 30 {
-		v.Scroll(appprefs.DefaultWidth/2, float32(appprefs.DefaultHeight)/2, 0, 400)
+		v.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: float32(appprefs.DefaultHeight) / 2}, 0, 400)
 		v.Frame()
 	}
 
@@ -189,8 +188,9 @@ func TestWindowsSettingsScrolledShortcutsTopRowStartsRecording(t *testing.T) {
 	var topLabel string
 	var topRect ui.Rect
 	found := false
+	access := v.AccessAll()
 	for _, row := range editable {
-		r, ok := v.Find(row.label)
+		r, ok := shownTextRect(v, access, row.label)
 		if !ok {
 			continue
 		}
@@ -211,7 +211,7 @@ func TestWindowsSettingsScrolledShortcutsTopRowStartsRecording(t *testing.T) {
 		t.Fatalf("top visible shortcut row %q starts at y=%.1f, inside top DragWindow [0,%d)", topLabel, topRect.Y, appprefs.TopBarHeight)
 	}
 
-	v.ClickAt(topRect.X+topRect.W/2, topRect.Y+topRect.H/2)
+	v.ClickAt(ui.Point{X: topRect.X + topRect.W/2, Y: topRect.Y + topRect.H/2})
 	v.Frame()
 	if a.prefsFeature().Recording() != topKind {
 		t.Fatalf("clicking top visible scrolled row %q (rect=%+v) recorded %v, want %v",
@@ -280,7 +280,7 @@ func TestSettingsResizeLayoutsAndBounds(t *testing.T) {
 								dataDir: t.TempDir(), settings: settings.Default(), locale: lang,
 								appNames: map[string]string{},
 							}
-							v := ui.NewTester(a.prefsFeature().View, sz.w, sz.h)
+							v := newRealTester(a.prefsFeature().View, float32(sz.w), float32(sz.h))
 							if tc.win {
 								v.SetTitleBar(ui.TitleBar{Height: 32, Right: 138})
 							}

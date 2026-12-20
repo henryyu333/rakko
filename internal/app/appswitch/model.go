@@ -38,7 +38,7 @@ type appSwitcher struct {
 	sel          int               // 键盘选择（只数可激活的应用，appSelRows 的下标）；<0 = 无
 	more         bool              // 「更多」浮层开着
 	manage       bool              // 「编辑常用应用」浮层开着（比 more 深一层）
-	appsScroll   ui.ScrollState    // 浮层列表的滚动
+	appsScroll   *ui.ScrollState   // 浮层列表的滚动
 	missingNames map[string]string // 已卸载固定应用的展示名缓存（bundle → 名字）
 
 	installed     []mygo.InstalledApp   // 已安装应用缓存（管理浮层懒加载）
@@ -177,11 +177,13 @@ func (f *Feature) openAppSwitch() {
 		icons:        f.apps.icons,
 		missingNames: f.apps.missingNames,
 		installed:    f.apps.installed,
+		appsScroll:   ui.NewScrollState(),
 		// 新模式作废一切在途扫描：旧结果落地时按代次丢弃。
 		installedGen: f.apps.installedGen + 1,
 		rowsDirty:    true,
 		manageDirty:  true,
 	}
+	f.syncView()
 	f.apps.list = f.appSnapshot()
 	f.refreshAppsDerived()
 	f.holdAppsKeys()
@@ -202,6 +204,7 @@ func (f *Feature) endAppSwitch() {
 	f.apps.popRect = mygo.Rectangle{}
 	// 模式结束同样作废在途扫描：结果落地时已无人需要它。
 	f.apps.installedGen++
+	f.syncView()
 	f.releaseAppsKeys()
 	f.host.SetPeek(false)
 	f.host.SyncMousePassThrough()
@@ -265,9 +268,11 @@ func (f *Feature) moveAppSel(d int) {
 	n := len(f.appSelRows())
 	if n == 0 {
 		f.apps.sel = -1
+		f.syncView()
 		return
 	}
 	f.apps.sel = (f.apps.sel + d + n) % n
+	f.syncView()
 }
 
 // activateAppSel runs the selected app, like a click on its button.
@@ -397,6 +402,7 @@ func (f *Feature) refreshAppList() {
 func (f *Feature) refreshAppsDerived() {
 	f.apps.rowsDirty = true
 	f.apps.manageDirty = true
+	f.bumpRows()
 }
 
 // ensureInstalled scans the installed-apps catalogue for the manage
@@ -413,6 +419,7 @@ func (f *Feature) ensureInstalled() {
 	}
 	f.apps.installedLoad = true
 	f.apps.installedErr = nil
+	f.bumpRows()
 	gen := f.apps.installedGen
 	go func() {
 		list, err := f.seams.InstalledApps()
@@ -426,6 +433,7 @@ func (f *Feature) ensureInstalled() {
 				f.apps.installed = list
 				f.apps.manageDirty = true // 新目录内容：行集重建
 			}
+			f.bumpRows()
 			f.host.InvalidatePanel()
 		})
 	}()

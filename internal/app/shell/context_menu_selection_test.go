@@ -30,7 +30,7 @@ func trayWithFiles(t *testing.T, names ...string) (*rakko, *ui.Tester) {
 		}
 	}
 	a := &rakko{store: s}
-	return a, ui.NewTester(a.view, sheetW, sheetH+navGap+navH+2)
+	return a, newRealTester(a.view, float32(sheetW), float32(sheetH+navGap+navH+2))
 }
 
 // itemNamed returns the id of the stored file with the given base name.
@@ -91,7 +91,10 @@ func TestContextMenuKeepsAMultiSelection(t *testing.T) {
 	if err := view.Click("a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := view.ClickWith(ui.Cmd, "b.txt"); err != nil {
+	view.HoldModifiers(ui.Cmd)
+	err := view.Click("b.txt")
+	view.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := view.RightClick("b.txt"); err != nil {

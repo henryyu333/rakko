@@ -7,6 +7,7 @@ package shell
 // drop by id. The page itself never imports another feature package.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"path/filepath"
@@ -65,25 +66,25 @@ func (a *rakko) toolCards() []apptools.Card {
 	return append(cards,
 		apptools.Card{ID: "note", Order: 12, Kind: apptools.CardWidget, Span: 1, Rows: 1, VariableSpan: true,
 			Title: func(l locales.Messages) string { return l.CardNote() }, Icon: icons.Note,
-			Label: func(c *ui.Context, _ layout.Card) string { return a.noteLabel(l10n.Loc(c)) }, Body: func(c *ui.Context, card ui.Element, span int, surf apptools.Surface) {
-				a.noteBody(c, card, span, surf)
+			Label: func(_ layout.Card) string { return a.noteLabel(l10n.Loc()) }, Body: func(card ui.Element, span int, surf apptools.Surface) {
+				a.noteBody(card, span, surf)
 			}},
 		apptools.Card{ID: "board", Order: 13, Kind: apptools.CardWidget, Span: 1, Rows: 1, VariableSpan: true,
 			Title: func(l locales.Messages) string { return l.CardBoard() }, Icon: icons.Board,
-			Label: func(c *ui.Context, _ layout.Card) string { return a.boardLabel(l10n.Loc(c)) }, Body: func(c *ui.Context, card ui.Element, span int, surf apptools.Surface) {
-				a.boardBody(c, card, span, surf)
+			Label: func(_ layout.Card) string { return a.boardLabel(l10n.Loc()) }, Body: func(card ui.Element, span int, surf apptools.Surface) {
+				a.boardBody(card, span, surf)
 			}},
 		apptools.Card{ID: "usage", Order: 14, Kind: apptools.CardWidget, Span: 1, Rows: 1, VariableSpan: true,
 			Title: func(l locales.Messages) string { return l.AiUsage() }, Icon: icons.Gauge,
-			Label: func(c *ui.Context, spec layout.Card) string {
+			Label: func(spec layout.Card) string {
 				if spec.Cols() > 1 {
-					return a.usageCardLeftLabel(c)
+					return a.usageCardLeftLabel()
 				}
-				return a.usageCardLabel(c)
+				return a.usageCardLabel()
 			},
 			Available: func() bool { return a.settings.AIUsage.Enabled },
-			Body: func(c *ui.Context, card ui.Element, span int, surf apptools.Surface) {
-				a.toolUsageBody(c, card, span, surf)
+			Body: func(card ui.Element, span int, surf apptools.Surface) {
+				a.toolUsageBody(card, span, surf)
 			}},
 	)
 }
@@ -357,7 +358,7 @@ func (a *rakko) toolCardTargets(id string) []store.Item {
 // centred, no text at all. The 2 × 1 card is the hero share plus the two
 // thin rails: weekly green and 5-hour orange. With no quota data the rails
 // are bare and the hero says so.
-func (a *rakko) toolUsageBody(c *ui.Context, card ui.Element, span int, surf apptools.Surface) {
+func (a *rakko) toolUsageBody(card ui.Element, span int, surf apptools.Surface) {
 	card.Children(func() {
 		var five, week, month *aiusage.Window
 		var tool aiusage.Tool
@@ -369,29 +370,28 @@ func (a *rakko) toolUsageBody(c *ui.Context, card ui.Element, span int, surf app
 			}
 		}
 		if span < 2 {
-			card.Center().Children(func() {
-				a.toolUsageRing(c, tool, five, week, month, stale, ok)
+			card.Style(s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				a.toolUsageRing(tool, five, week, month, stale, ok)
 			})
 			return
 		}
 		w := cardW(layout.Card{ID: "usage", Span: span}, surf)
-		top := a.playerFeature().Cards().Top(c, card, "usage-top")
+		top := a.playerFeature().Cards().Top(card, "usage-top")
 		top.Children(func() {
-			a.playerFeature().Cards().GlyphLead(c, card, "usage-lead", icons.Gauge, 18, 18, ink2)
-			textfit.FitText(c, l10n.Loc(c).AiUsage(), 12, 600, 70).TextColor(ink2)
-			ui.Box(c).Grow(1)
-			hero := l10n.Loc(c).NoData()
+			a.playerFeature().Cards().GlyphLead(card, "usage-lead", icons.Gauge, 18, 18, ink2)
+			textfit.FitText(l10n.Loc().AiUsage(), 12, 600, 70).Style(s.TextColor(ink2))
+			ui.Box().Style(s.Grow(1))
+			hero := l10n.Loc().NoData()
 			if heroPct, _, _, have := a.usageWideShares(); have {
 				hero = appusage.QuotaPctText(heroPct)
 			}
-			a.playerFeature().Cards().Hero(c, card, "usage-hero", hero, 26, 22, w-2*apptools.CardPad-18-7-70-7, ink2, false)
+			a.playerFeature().Cards().Hero(card, "usage-hero", hero, 26, 22, w-2*apptools.CardPad-18-7-70-7, ink2, false)
 		})
-		foot := ui.Column(c.Key("usage-rails")).Absolute().Left(apptools.CardPad).Right(apptools.CardPad).
-			Bottom(apptools.CardPad).Height(apptools.CardCtrlH).Justify(ui.Center).Gap(5)
+		foot := ui.Column().Key("usage-rails").Style(s.Position(s.Absolute), s.Left(apptools.CardPad), s.Right(apptools.CardPad), s.Bottom(apptools.CardPad), s.Height(apptools.CardCtrlH), s.Justify(s.Center), s.Gap(5))
 		foot.Children(func() {
 			_, weekPct, fivePct, _ := a.usageWideShares()
-			apptools.Rail(c, "usage-week-rail", float32(weekPct)/100, success).FillWidth()
-			apptools.Rail(c, "usage-five-rail", float32(fivePct)/100, warning).FillWidth()
+			apptools.Rail("usage-week-rail", float32(weekPct)/100, success).Style(s.Width(s.Fill))
+			apptools.Rail("usage-five-rail", float32(fivePct)/100, warning).Style(s.Width(s.Fill))
 		})
 
 	})
@@ -406,9 +406,9 @@ const toolUsageRingSize = 64
 // three-cycle plan adds the month ring. mark puts the selected tool's own
 // mark in the middle; without it — and whenever there is no quota data —
 // the gauge does. A stale fetch dims the arcs as the quota card does.
-func (a *rakko) toolUsageRing(c *ui.Context, tool aiusage.Tool, five, week, month *aiusage.Window, stale, mark bool) {
+func (a *rakko) toolUsageRing(tool aiusage.Tool, five, week, month *aiusage.Window, stale, mark bool) {
 	const outer, inner, lw, gauge = float32(28), float32(20), float32(5), float32(20)
-	e := ui.Box(c.Key("tc-ring")).Size(toolUsageRingSize, toolUsageRingSize).Center()
+	e := ui.Box().Key("tc-ring").Style(s.Width(toolUsageRingSize), s.Height(toolUsageRingSize), s.Align(s.Center), s.Justify(s.Center))
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		if a.usage == nil {
@@ -435,11 +435,13 @@ func (a *rakko) toolUsageRing(c *ui.Context, tool aiusage.Tool, five, week, mont
 	})
 	e.Children(func() {
 		if !mark {
-			ui.Icon(c, icons.Gauge).Size(gauge, gauge).TextColor(ink3)
+			ui.Icon(icons.Gauge).Style(s.Width(gauge), s.Height(gauge), s.TextColor(ink3))
 			return
 		}
 		logo, col, box := appusage.ToolLogo(tool)
-		ui.Icon(c, logo).Size(box, box).TextColor(col)
+		// TODO(mygo 1.0): .Size(box) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(logo).Style(s.Width(box), s.Height(box), s.TextColor(col))
 	})
 }
 
@@ -467,8 +469,8 @@ func (a *rakko) usageCardLabelWith(l locales.Messages, fmtWin func(aiusage.Windo
 // usageCardLabel is the AI 用量 card's accessible name and hover tip: the
 // least-remaining tool, then each window's shown share — used, or left
 // when the setting asks — or 暂无数据 before any quota answer.
-func (a *rakko) usageCardLabel(c *ui.Context) string {
-	l := l10n.Loc(c)
+func (a *rakko) usageCardLabel() string {
+	l := l10n.Loc()
 	return a.usageCardLabelWith(l, func(w aiusage.Window) string {
 		return a.usage.ShownShort(l, w)
 	})
@@ -507,8 +509,8 @@ func (a *rakko) usageWideShares() (hero, week, five float64, ok bool) {
 // usageCardLeftLabel is the accessible name of the 2 × 1 card: its visible
 // value and rails are the remaining share regardless of the usage page's
 // used/left setting, so the name says 剩余 too.
-func (a *rakko) usageCardLeftLabel(c *ui.Context) string {
-	l := l10n.Loc(c)
+func (a *rakko) usageCardLeftLabel() string {
+	l := l10n.Loc()
 	return a.usageCardLabelWith(l, func(w aiusage.Window) string {
 		return l.UsageShownLeft(appusage.QuotaPctText(a.usage.WindowLeft(w)))
 	})

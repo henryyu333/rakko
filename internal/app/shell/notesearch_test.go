@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	appnote "rakko/internal/app/note"
 	appsearch "rakko/internal/app/search"
 	"rakko/internal/note"
@@ -260,7 +258,7 @@ func TestNoteResultsPanelShot(t *testing.T) {
 	a.level = 1
 	// The bar, its sheet and the page capsule hung under it, no more.
 	h := float32(bandH+homeBarH) + resultsGap + resultsHeight(a.homeHits()) + navGap + navH + 2
-	view := ui.NewTester(a.view, homeTypingW, int(h))
+	view := newRealTester(a.view, float32(homeTypingW), float32(int(h)))
 	view.SetLocale("zh-Hans")
 	view.Frame()
 	view.Frame()

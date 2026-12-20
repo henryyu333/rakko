@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/aiusage"
@@ -104,10 +105,10 @@ func TestUsageToolCard2x1MissingWindowCombinations(t *testing.T) {
 			}
 
 			var label string
-			view := ui.NewTester(func(c *ui.Context) {
-				card := ui.Box(c.Key("card")).Size(205, 84)
-				a.toolUsageBody(c, card, 2, apptools.SurfacePanel)
-				label = a.usageCardLeftLabel(c)
+			view := newRealTester(func() {
+				card := ui.Box().Key("card").Style(s.Width(205), s.Height(84))
+				a.toolUsageBody(card, 2, apptools.SurfacePanel)
+				label = a.usageCardLeftLabel()
 			}, 220, 100)
 			view.Frame()
 
@@ -167,10 +168,10 @@ func TestMonthlyShareWinsToolsCard(t *testing.T) {
 		t.Fatalf("tools card hero = %.0f (have %v), want the month's 7%%", hero, have)
 	}
 	var label string
-	view := ui.NewTester(func(c *ui.Context) {
-		card := ui.Box(c.Key("card")).Size(205, 84)
-		a.toolUsageBody(c, card, 2, apptools.SurfacePanel)
-		label = a.usageCardLeftLabel(c)
+	view := newRealTester(func() {
+		card := ui.Box().Key("card").Style(s.Width(205), s.Height(84))
+		a.toolUsageBody(card, 2, apptools.SurfacePanel)
+		label = a.usageCardLeftLabel()
 	}, 220, 100)
 	view.Frame()
 	if !view.HasText("7%") {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -271,9 +272,9 @@ func TestShotMosaicBrushDragUndoAndExport(t *testing.T) {
 	s.sel = mygo.Rectangle{X: 0, Y: 0, Width: 200, Height: 200}
 	s.tool = shotToolMosaic
 	s.layoutBar()
-	down := ui.InputEvent{Kind: ui.InputPointerDown}
-	move := ui.InputEvent{Kind: ui.InputPointerMove}
-	up := ui.InputEvent{Kind: ui.InputPointerUp}
+	down := ui.PointerEvent{Kind: ui.PointerPress}
+	move := ui.PointerEvent{Kind: ui.PointerMove}
+	up := ui.PointerEvent{Kind: ui.PointerRelease}
 	s.pointerDown(mygo.Point{X: 20, Y: 20}, down, 0)
 	s.pointerMove(mygo.Point{X: 180, Y: 180}, move, 0)
 	s.pointerUp(mygo.Point{X: 180, Y: 180}, up, 0)
@@ -370,7 +371,7 @@ func TestShotOutputCropsAndComposites(t *testing.T) {
 	s.hasSel = true
 	s.sel = mygo.Rectangle{X: 5, Y: 5, Width: 20, Height: 15}
 	s.hist.annots = []shotAnnotation{{
-		tool: shotToolRect, color: ui.Hex("#FF0000"), width: 2,
+		tool: shotToolRect, color: style.Hex("#FF0000"), width: 2,
 		a: mygo.Point{X: 5, Y: 5}, b: mygo.Point{X: 25, Y: 20},
 	}}
 	png, err := s.outputPNG(true)
@@ -464,8 +465,8 @@ func TestShotPointerSelectsWindowOrDisplay(t *testing.T) {
 	f.seams.Windows = func() []platform.ScreenWindow {
 		return []platform.ScreenWindow{{Bounds: platform.Rect{X: 20, Y: 10, Width: 40, Height: 30}}}
 	}
-	down := ui.InputEvent{Kind: ui.InputPointerDown}
-	up := ui.InputEvent{Kind: ui.InputPointerUp}
+	down := ui.PointerEvent{Kind: ui.PointerPress}
+	up := ui.PointerEvent{Kind: ui.PointerRelease}
 	s.pointerDown(mygo.Point{X: 30, Y: 20}, down, 0)
 	s.pointerUp(mygo.Point{X: 30, Y: 20}, up, 0)
 	if !s.hasSel || s.sel != (mygo.Rectangle{X: 20, Y: 10, Width: 40, Height: 30}) {
@@ -482,23 +483,23 @@ func TestShotPointerSelectsWindowOrDisplay(t *testing.T) {
 func TestShotPointerDragMoveResize(t *testing.T) {
 	f := shotSeams(t)
 	s := shotTestSession(t, f, mygo.Rectangle{Width: 400, Height: 300}, 400, 300)
-	s.pointerDown(mygo.Point{X: 10, Y: 10}, ui.InputEvent{Kind: ui.InputPointerDown}, 0)
-	s.pointerMove(mygo.Point{X: 60, Y: 50}, ui.InputEvent{Kind: ui.InputPointerMove}, 0)
-	s.pointerUp(mygo.Point{X: 60, Y: 50}, ui.InputEvent{Kind: ui.InputPointerUp}, 0)
+	s.pointerDown(mygo.Point{X: 10, Y: 10}, ui.PointerEvent{Kind: ui.PointerPress}, 0)
+	s.pointerMove(mygo.Point{X: 60, Y: 50}, ui.PointerEvent{Kind: ui.PointerMove}, 0)
+	s.pointerUp(mygo.Point{X: 60, Y: 50}, ui.PointerEvent{Kind: ui.PointerRelease}, 0)
 	if s.sel != (mygo.Rectangle{X: 10, Y: 10, Width: 50, Height: 40}) {
 		t.Fatalf("drag = %+v", s.sel)
 	}
 	// Press inside moves the whole selection.
-	s.pointerDown(mygo.Point{X: 30, Y: 30}, ui.InputEvent{Kind: ui.InputPointerDown}, 0)
-	s.pointerMove(mygo.Point{X: 40, Y: 35}, ui.InputEvent{Kind: ui.InputPointerMove}, 0)
-	s.pointerUp(mygo.Point{X: 40, Y: 35}, ui.InputEvent{Kind: ui.InputPointerUp}, 0)
+	s.pointerDown(mygo.Point{X: 30, Y: 30}, ui.PointerEvent{Kind: ui.PointerPress}, 0)
+	s.pointerMove(mygo.Point{X: 40, Y: 35}, ui.PointerEvent{Kind: ui.PointerMove}, 0)
+	s.pointerUp(mygo.Point{X: 40, Y: 35}, ui.PointerEvent{Kind: ui.PointerRelease}, 0)
 	if s.sel != (mygo.Rectangle{X: 20, Y: 15, Width: 50, Height: 40}) {
 		t.Fatalf("move = %+v", s.sel)
 	}
 	// The SE handle resizes it, clamped to the display.
-	s.pointerDown(mygo.Point{X: 70, Y: 55}, ui.InputEvent{Kind: ui.InputPointerDown}, 0)
-	s.pointerMove(mygo.Point{X: 500, Y: 500}, ui.InputEvent{Kind: ui.InputPointerMove}, 0)
-	s.pointerUp(mygo.Point{X: 500, Y: 500}, ui.InputEvent{Kind: ui.InputPointerUp}, 0)
+	s.pointerDown(mygo.Point{X: 70, Y: 55}, ui.PointerEvent{Kind: ui.PointerPress}, 0)
+	s.pointerMove(mygo.Point{X: 500, Y: 500}, ui.PointerEvent{Kind: ui.PointerMove}, 0)
+	s.pointerUp(mygo.Point{X: 500, Y: 500}, ui.PointerEvent{Kind: ui.PointerRelease}, 0)
 	if s.sel.X != 20 || s.sel.Y != 15 || s.sel.X+s.sel.Width != 400 || s.sel.Y+s.sel.Height != 300 {
 		t.Fatalf("resize = %+v", s.sel)
 	}
@@ -539,7 +540,7 @@ func TestShotEscapeLadder(t *testing.T) {
 
 func TestShotArrowDrawsDiagonalAndSolidHead(t *testing.T) {
 	img := renderShotMarks(t, 64, 64, shotAnnotation{
-		tool: shotToolArrow, color: ui.Hex("#FF0000"), width: 4,
+		tool: shotToolArrow, color: style.Hex("#FF0000"), width: 4,
 		a: mygo.Point{X: 6, Y: 6}, b: mygo.Point{X: 58, Y: 58},
 	})
 	red := func(x, y int) bool {
@@ -562,14 +563,31 @@ func TestShotArrowDrawsDiagonalAndSolidHead(t *testing.T) {
 // test can read exact pixels.
 func renderShotMarks(t *testing.T, w, h int, annots ...shotAnnotation) *image.RGBA {
 	t.Helper()
-	return ui.Render(func(c *ui.Context) {
-		c.Root().Background(ui.Transparent)
-		ui.Box(c.Key("marks")).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+	return ui.Render(func() {
+		c := ui.Current()
+		c.Root().Style(style.Background(style.Transparent))
+		ui.Box().Key("marks").Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 			for _, an := range annots {
 				shotDrawAnnotation(p, an, mygo.Point{}, 1)
 			}
 		})
 	}, w, h, 1)
+}
+
+func shotClickAt(v *ui.Tester, x, y float32) {
+	v.ClickAt(ui.Point{X: x, Y: y})
+}
+
+func shotPress(v *ui.Tester, x, y float32) {
+	v.Press(ui.Point{X: x, Y: y}, 0)
+}
+
+func shotRelease(v *ui.Tester, x, y float32) {
+	v.Release(ui.Point{X: x, Y: y})
+}
+
+func shotMove(v *ui.Tester, x, y float32) {
+	v.MoveTo(ui.Point{X: x, Y: y})
 }
 
 // shotTextView renders an editing overlay at 1×; typing through it is the
@@ -580,7 +598,7 @@ func shotTextView(t *testing.T, s *shotSession) *ui.Tester {
 	if d := s.ownerDisplay(); d != nil {
 		w, h = d.Bounds.Width, d.Bounds.Height
 	}
-	v := ui.NewTester(func(c *ui.Context) { s.overlayView(c, 0) }, w, h)
+	v := ui.NewTester(func() { s.overlayView(0) }, float32(w), float32(h))
 	v.SetScale(1)
 	v.Frame()
 	v.Frame()
@@ -595,7 +613,7 @@ func shotNewTextBox(t *testing.T, s *shotSession, v *ui.Tester, x, y float32) *s
 		s.tool = shotToolText
 		s.layoutBar()
 	}
-	v.ClickAtWith(0, x, y)
+	shotClickAt(v, x, y)
 	v.Frame()
 	if s.text == nil {
 		t.Fatalf("a click with the text tool made no box at %v,%v", x, y)
@@ -631,10 +649,10 @@ func TestShotTextDragSetsBoxWidth(t *testing.T) {
 	s.tool = shotToolText
 	s.layoutBar()
 	v := shotTextView(t, s)
-	v.Move(40, 50)
-	v.Press(40, 50)
-	v.Move(120, 50)
-	v.Release(120, 50)
+	shotMove(v, 40, 50)
+	shotPress(v, 40, 50)
+	shotMove(v, 120, 50)
+	shotRelease(v, 120, 50)
 	v.Frame()
 	if s.text == nil {
 		t.Fatal("a drag with the text tool made no box")
@@ -646,10 +664,10 @@ func TestShotTextDragSetsBoxWidth(t *testing.T) {
 		t.Fatalf("dragged frame left = %d, want 40", got)
 	}
 	// Dragging left anchors the box at the released edge.
-	v.Move(160, 70)
-	v.Press(160, 70)
-	v.Move(100, 70)
-	v.Release(100, 70)
+	shotMove(v, 160, 70)
+	shotPress(v, 160, 70)
+	shotMove(v, 100, 70)
+	shotRelease(v, 100, 70)
 	v.Frame()
 	if s.text == nil || s.text.at.X-shotTextBoxPadX != 100 || s.text.width+2*shotTextBoxPadX != 60 {
 		t.Fatalf("leftward drag = %+v", s.text)
@@ -756,10 +774,10 @@ func TestShotTextResizeReflows(t *testing.T) {
 	frame := shotTextFrameRect(te.at, te.width, s.textHeight(te))
 	gx := float32(frame.X + frame.Width)
 	gy := float32(frame.Y + frame.Height/2)
-	v.Move(gx, gy)
-	v.Press(gx, gy)
-	v.Move(gx-70, gy)
-	v.Release(gx-70, gy)
+	shotMove(v, gx, gy)
+	shotPress(v, gx, gy)
+	shotMove(v, gx-70, gy)
+	shotRelease(v, gx-70, gy)
 	v.Frame()
 	if te.width > shotTextDefaultWidth(te.size())-60 {
 		t.Fatalf("the grip did not narrow the box: width=%d", te.width)
@@ -780,8 +798,8 @@ func TestShotTextDoubleClickReeditsWithItsWidth(t *testing.T) {
 		a: mygo.Point{X: 30, Y: 30}, text: "hello", boxW: 120}}
 	s.layoutBar()
 	v := shotTextView(t, s)
-	v.ClickAtWith(0, 40, 40)
-	v.ClickAtWith(0, 40, 40)
+	shotClickAt(v, 40, 40)
+	v.ClickCount(ui.Point{X: 40, Y: 40}, 2)
 	v.Frame()
 	if s.text == nil {
 		t.Fatal("double click did not reopen the text")
@@ -854,9 +872,9 @@ func TestShotTextExportWrapsLikeThePreview(t *testing.T) {
 	s.sel = mygo.Rectangle{X: 0, Y: 0, Width: 300, Height: 200}
 	// The text sits right of the selection's W × H pill, so the bands read
 	// the text and not the chrome above it.
-	s.hist.annots = []shotAnnotation{{tool: shotToolText, color: ui.Hex("#FFFFFF"), width: 4,
+	s.hist.annots = []shotAnnotation{{tool: shotToolText, color: style.Hex("#FFFFFF"), width: 4,
 		a: mygo.Point{X: 100, Y: 20}, boxW: 100, text: "one two three four five six seven eight"}}
-	preview := ui.Render(func(c *ui.Context) { s.overlayView(c, 0) }, 400, 300, 1)
+	preview := ui.Render(func() { s.overlayView(0) }, 400, 300, 1)
 	previewBands := shotTextRowBands(preview, image.Rect(95, 15, 230, 190))
 	png, err := s.outputPNG(true)
 	if err != nil {
@@ -898,10 +916,10 @@ func TestShotTextMovesAfterChoosingIt(t *testing.T) {
 		a: mygo.Point{X: 30, Y: 30}, text: "move me", boxW: 100}}
 	s.layoutBar()
 	v := shotTextView(t, s)
-	v.Move(40, 40)
-	v.Press(40, 40)
-	v.Move(60, 55)
-	v.Release(60, 55)
+	shotMove(v, 40, 40)
+	shotPress(v, 40, 40)
+	shotMove(v, 60, 55)
+	shotRelease(v, 60, 55)
 	v.Frame()
 	if got := s.hist.annots[0].a; got != (mygo.Point{X: 50, Y: 45}) {
 		t.Fatalf("moved text at %+v", got)
@@ -930,7 +948,7 @@ func TestShotTextToolSwitchFinishesTheBox(t *testing.T) {
 			arrow = it.rect
 		}
 	}
-	v.ClickAtWith(0, float32(arrow.X+arrow.Width/2), float32(arrow.Y+arrow.Height/2))
+	shotClickAt(v, float32(arrow.X+arrow.Width/2), float32(arrow.Y+arrow.Height/2))
 	v.Frame()
 	if s.text != nil || s.tool != shotToolArrow {
 		t.Fatalf("switching tools left the box open: text=%v tool=%v", s.text, s.tool)
@@ -955,7 +973,7 @@ func TestShotTextColourChangesWhileEditing(t *testing.T) {
 			swatch = it.rect
 		}
 	}
-	v.ClickAtWith(0, float32(swatch.X+swatch.Width/2), float32(swatch.Y+swatch.Height/2))
+	shotClickAt(v, float32(swatch.X+swatch.Width/2), float32(swatch.Y+swatch.Height/2))
 	v.Frame()
 	if s.text == nil {
 		t.Fatal("choosing a colour finished the box")
@@ -978,13 +996,15 @@ func TestShotTextEditorWrapsLikeExport(t *testing.T) {
 	s.hasSel = true
 	s.sel = mygo.Rectangle{X: 0, Y: 0, Width: 300, Height: 200}
 	s.tool = shotToolText
-	s.color = ui.Hex("#FFFFFF")
+	s.color = style.Hex("#FFFFFF")
 	s.layoutBar()
 	v := shotTextView(t, s)
 	te := shotNewTextBox(t, s, v, 30, 30)
 	v.Type("one two three four five six seven eight nine")
 	v.Frame()
 	te.width = 100
+	s.editorStyleChanged(te)
+	s.invalidate()
 	v.Frame()
 	preview := v.Image()
 	content := image.Rect(te.at.X+2, te.at.Y, te.at.X+te.width-2, te.at.Y+s.textBoxH)
@@ -1016,9 +1036,9 @@ func TestShotTextRetinaWrapsLikeThePreview(t *testing.T) {
 	s.displays[0].shotTarget.Scale = 2
 	s.hasSel = true
 	s.sel = mygo.Rectangle{X: 0, Y: 0, Width: 200, Height: 150}
-	s.hist.annots = []shotAnnotation{{tool: shotToolText, color: ui.Hex("#FFFFFF"), width: 4,
+	s.hist.annots = []shotAnnotation{{tool: shotToolText, color: style.Hex("#FFFFFF"), width: 4,
 		a: mygo.Point{X: 10, Y: 10}, boxW: 90, text: "one two three four five six seven eight"}}
-	preview := ui.Render(func(c *ui.Context) { s.overlayView(c, 0) }, 200, 150, 1)
+	preview := ui.Render(func() { s.overlayView(0) }, 200, 150, 1)
 	previewBands := shotTextRowBands(preview, image.Rect(12, 10, 96, 140))
 	png, err := s.outputPNG(true)
 	if err != nil {
@@ -1105,7 +1125,7 @@ func TestShotTextExportKeepsTheEditorTextPosition(t *testing.T) {
 	s.hasSel = true
 	s.sel = mygo.Rectangle{X: 0, Y: 0, Width: 300, Height: 200}
 	s.tool = shotToolText
-	s.color = ui.RGBA(0, 255, 0, 1)
+	s.color = style.RGBA(0, 255, 0, 1)
 	s.layoutBar()
 	v := shotTextView(t, s)
 	te := shotNewTextBox(t, s, v, 40, 40)
@@ -1222,7 +1242,7 @@ func TestShotTextLevelRestoresOnEndPaths(t *testing.T) {
 	}{
 		{"escape", func(t *testing.T, s *shotSession) { s.escape() }},
 		{"click outside", func(t *testing.T, s *shotSession) {
-			s.pointerDown(mygo.Point{X: 380, Y: 280}, ui.InputEvent{Kind: ui.InputPointerDown}, 0)
+			s.pointerDown(mygo.Point{X: 380, Y: 280}, ui.PointerEvent{Kind: ui.PointerPress}, 0)
 		}},
 		{"tool switch", func(t *testing.T, s *shotSession) {
 			s.actBar(shotBarItem{kind: shotBarTool, tool: shotToolArrow})
@@ -1335,7 +1355,7 @@ func TestShotToolbarClicksSelectAndDeselect(t *testing.T) {
 		t.Fatal("the toolbar has no arrow control")
 	}
 	cx, cy := float32(arrow.X+arrow.Width/2), float32(arrow.Y+arrow.Height/2)
-	v.ClickAtWith(0, cx, cy)
+	shotClickAt(v, cx, cy)
 	v.Frame()
 	if s.tool != shotToolArrow {
 		t.Fatalf("clicked tool = %v", s.tool)
@@ -1344,7 +1364,7 @@ func TestShotToolbarClicksSelectAndDeselect(t *testing.T) {
 		t.Fatalf("property bar after choosing a tool: %+v", s.bar.props)
 	}
 	// The same control drops the tool and with it the property bar.
-	v.ClickAtWith(0, cx, cy)
+	shotClickAt(v, cx, cy)
 	v.Frame()
 	if s.tool != shotToolNone || s.bar.hasProps {
 		t.Fatalf("second click: tool=%v props=%v", s.tool, s.bar.hasProps)
@@ -1365,7 +1385,7 @@ func TestShotToolbarTooltipNamesTheControl(t *testing.T) {
 			mosaic = it.rect
 		}
 	}
-	v.Move(float32(mosaic.X+mosaic.Width/2), float32(mosaic.Y+mosaic.Height/2))
+	shotMove(v, float32(mosaic.X+mosaic.Width/2), float32(mosaic.Y+mosaic.Height/2))
 	v.Advance(700 * time.Millisecond)
 	v.Frame()
 	found := false
@@ -1389,13 +1409,13 @@ func TestShotPreviewClipsMarksToSelection(t *testing.T) {
 	s.sel = mygo.Rectangle{X: 100, Y: 80, Width: 200, Height: 120}
 	s.tool = shotToolNone
 	s.layoutBar()
-	green := ui.RGBA(0, 255, 0, 1)
+	green := style.RGBA(0, 255, 0, 1)
 	inside := shotMosaicCell{rect: mygo.Rectangle{X: 150, Y: 120, Width: 20, Height: 20}, color: green}
 	crossing := shotMosaicCell{rect: mygo.Rectangle{X: 180, Y: 190, Width: 20, Height: 20}, color: green}
 	outside := shotMosaicCell{rect: mygo.Rectangle{X: 320, Y: 40, Width: 20, Height: 20}, color: green}
 	s.hist.annots = []shotAnnotation{{tool: shotToolMosaic, color: green, width: 4,
 		cells: []shotMosaicCell{inside, crossing, outside}}}
-	img := ui.Render(func(c *ui.Context) { s.overlayView(c, 0) }, 400, 300, 1)
+	img := ui.Render(func() { s.overlayView(0) }, 400, 300, 1)
 	isGreen := func(x, y int) bool {
 		px := img.RGBAAt(x, y)
 		return px.G > 180 && px.R < 80 && px.B < 80
@@ -1553,7 +1573,7 @@ func TestShotRecognizeCopiesFromUnannotatedCrop(t *testing.T) {
 	s := shotTestSession(t, f, mygo.Rectangle{Width: 40, Height: 30}, 40, 30)
 	s.hasSel = true
 	s.sel = mygo.Rectangle{X: 5, Y: 5, Width: 20, Height: 15}
-	s.hist.annots = []shotAnnotation{{tool: shotToolRect, color: ui.Hex("#FF0000"), width: 2,
+	s.hist.annots = []shotAnnotation{{tool: shotToolRect, color: style.Hex("#FF0000"), width: 2,
 		a: mygo.Point{X: 5, Y: 5}, b: mygo.Point{X: 25, Y: 20}}}
 	s.recognize()
 	if sawFile == 0 {

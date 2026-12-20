@@ -11,8 +11,7 @@ import (
 	"rakko/internal/settings"
 	"rakko/internal/weekly"
 
-	"github.com/egoist/mygo/ui"
-	"rakko/internal/l10n"
+	"rakko/locales"
 )
 
 // weeklyNavRakko registers the built-in pages plus the AI usage page and
@@ -153,9 +152,9 @@ func TestWeeklyReportShowsUnreadableToolsAndRegistryNames(t *testing.T) {
 			aiusage.ToolAntigravity: {Input: 1000, Output: 200, Requests: 2, Cost: 0.05},
 		},
 	}, []aiusage.Tool{aiusage.ToolCursor})
-	view := ui.NewTester(func(c *ui.Context) {
-		wf.Body(c, apptools.WeeklyPageW, apptools.WeeklyPageH, false)
-	}, apptools.WeeklyPageW, apptools.WeeklyPageH)
+	view := newRealTester(func() {
+		wf.Body(apptools.WeeklyPageW, apptools.WeeklyPageH, false)
+	}, float32(apptools.WeeklyPageW), float32(apptools.WeeklyPageH))
 	view.Frame()
 	if !view.HasText("Antigravity") {
 		t.Fatalf("expected Antigravity in weekly report; texts %v", view.Texts())
@@ -179,11 +178,11 @@ func TestWeeklyUnreadableNoteIsQuietGrey(t *testing.T) {
 			aiusage.ToolAntigravity: {Input: 1000, Output: 200, Requests: 2, Cost: 0.05},
 		},
 	}, []aiusage.Tool{aiusage.ToolCursor})
-	view := ui.NewTester(func(c *ui.Context) {
-		wf.Body(c, apptools.WeeklyPageW, apptools.WeeklyPageH, false)
-	}, apptools.WeeklyPageW, apptools.WeeklyPageH)
+	view := newRealTester(func() {
+		wf.Body(apptools.WeeklyPageW, apptools.WeeklyPageH, false)
+	}, float32(apptools.WeeklyPageW), float32(apptools.WeeklyPageH))
 	view.Frame()
-	line := l10n.Loc(nil).WeeklyAiUnreadableTools(aiusage.JoinToolNames([]aiusage.Tool{aiusage.ToolCursor}))
+	line := locales.In("").WeeklyAiUnreadableTools(aiusage.JoinToolNames([]aiusage.Tool{aiusage.ToolCursor}))
 	r, ok := view.Find(line)
 	if !ok {
 		t.Fatalf("%q is not on the page; texts %v", line, view.Texts())
@@ -229,11 +228,11 @@ func TestWeeklyReportShowsUsageWithoutRequests(t *testing.T) {
 		Total:  aiusage.Totals{Input: 1000, Cost: 0.10},
 		ByTool: map[aiusage.Tool]aiusage.Totals{aiusage.ToolHermes: {Input: 1000, Cost: 0.10}},
 	}, nil)
-	view := ui.NewTester(func(c *ui.Context) {
-		wf.Body(c, apptools.WeeklyPageW, apptools.WeeklyPageH, false)
-	}, apptools.WeeklyPageW, apptools.WeeklyPageH)
+	view := newRealTester(func() {
+		wf.Body(apptools.WeeklyPageW, apptools.WeeklyPageH, false)
+	}, float32(apptools.WeeklyPageW), float32(apptools.WeeklyPageH))
 	view.Frame()
-	noData := l10n.Loc(nil).WeeklyAiNoData()
+	noData := locales.In("").WeeklyAiNoData()
 	if view.HasText(noData) {
 		t.Fatalf("weekly report says %q for a week with 1000 tokens; texts %v", noData, view.Texts())
 	}

@@ -46,14 +46,14 @@ func newUsagePage(f *appusage.Feature) *usagePage { return &usagePage{f: f} }
 func (p *usagePage) id() pageID                                     { return pageUsage }
 func (p *usagePage) label() string                                  { return p.f.Label() }
 func (p *usagePage) enabled() bool                                  { return p.f.Enabled() }
-func (p *usagePage) icon(c *ui.Context, active bool) ui.Element     { return p.f.Icon(c, active) }
+func (p *usagePage) icon(active bool) ui.Element                    { return p.f.Icon(active) }
 func (p *usagePage) width() float32                                 { return p.f.Width() }
 func (p *usagePage) maxSize() (float32, float32)                    { return p.f.MaxSize() }
 func (p *usagePage) maxSizeWithin(limit float32) (float32, float32) { return p.f.MaxSizeWithin(limit) }
 func (p *usagePage) title() string                                  { return p.f.Title() }
-func (p *usagePage) actions(c *ui.Context) []ui.Element             { return p.f.Actions(c) }
-func (p *usagePage) body(c *ui.Context, over, live bool) ui.Element {
-	return p.f.Body(c, over, live)
+func (p *usagePage) actions() []ui.Element                          { return p.f.Actions() }
+func (p *usagePage) body(over, live bool) ui.Element {
+	return p.f.Body(over, live)
 }
 
 // usageModule is the monitor tick: the feature refreshes while its page is
@@ -124,7 +124,9 @@ func (a *rakko) WindowReady() bool { return a.win != nil && a.winH != 0 }
 
 // Invalidate repaints every surface that draws this feature's answers.
 func (a *rakko) Invalidate() {
+	a.invalidatePanelView()
 	if a.win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	}
 	a.repaintPrefs()
@@ -147,18 +149,18 @@ func (a *rakko) CurrentPage() string { return string(a.currentPage().id()) }
 func (a *rakko) TabPhase(now time.Time) float32 { return a.tabPhase(now) }
 
 // IconButton is one 22pt circular icon button in the band.
-func (a *rakko) IconButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element {
-	return a.iconButton(c, key, icon, label)
+func (a *rakko) IconButton(key string, icon *ui.SVG, label string) ui.Element {
+	return a.iconButton(key, icon, label)
 }
 
 // EmptyState is the shared centred empty-page layout.
-func (a *rakko) EmptyState(c *ui.Context, icon *ui.SVG, title, hint string) ui.Element {
-	return a.emptyState(c, icon, title, hint)
+func (a *rakko) EmptyState(icon *ui.SVG, title, hint string) ui.Element {
+	return a.emptyState(icon, title, hint)
 }
 
 // PanelLabel is the panel's non-content one-line text.
-func (a *rakko) PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element {
-	return panelLabel(c, key, text, size, weight)
+func (a *rakko) PanelLabel(key any, text string, size float32, weight int) ui.Element {
+	return panelLabel(key, text, size, weight)
 }
 
 // PushLive queues one of the feature's cards: an agent completion or a
@@ -187,6 +189,7 @@ func (a *rakko) DropLive(card appusage.LiveCard) {
 		}
 	}
 	a.live.queued = kept
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}

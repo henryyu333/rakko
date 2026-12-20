@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appboard "rakko/internal/app/board"
@@ -87,11 +88,11 @@ func TestBoardRakkoEntriesAndShortcut(t *testing.T) {
 
 	// 4. Settings Shortcuts page displays the New Board shortcut row.
 	a.prefsFeature().SetPage(appprefs.PageShortcuts)
-	sv := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	sv := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	sv.SetLocale("zh-Hans")
 	sv.Frame()
 	for range 30 {
-		sv.Scroll(appprefs.DefaultWidth/2, float32(appprefs.DefaultHeight)/2, 0, 400)
+		sv.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: float32(appprefs.DefaultHeight) / 2}, 0, 400)
 		sv.Frame()
 	}
 	if !sv.HasText(a.appLoc().SettingsShortcutNewBoard()) {
@@ -252,8 +253,8 @@ func TestBoardCardReadsMetaWithoutOpeningBoard(t *testing.T) {
 	}
 	a := &rakko{dataDir: dir, settings: settings.Default(),
 		appNames: map[string]string{}}
-	view := ui.NewTester(func(c *ui.Context) {
-		a.toolsPage().Card(c, layout.Card{ID: "board", Span: 2}, apptools.SurfacePanel)
+	view := newRealTester(func() {
+		a.toolsPage().Card(layout.Card{ID: "board", Span: 2}, apptools.SurfacePanel)
 	}, 320, 240)
 	view.SetLocale("zh-Hans")
 	view.Frame()
@@ -267,13 +268,13 @@ func TestBoardCardReadsMetaWithoutOpeningBoard(t *testing.T) {
 
 	// The card in every form the design uses, for the screenshot record.
 	if os.Getenv("RAKKO_SHOTS") != "" {
-		cardView := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c.Key("board-cards-demo")).Fill().Padding(16).Gap(12).Background(surface).Children(func() {
-				ui.Row(c).Gap(12).Children(func() {
-					a.toolsPage().Card(c, layout.Card{ID: "board", Span: 1, Rows: 1}, apptools.SurfacePanel, "p1").Width(apptools.ColW(1)).Height(84)
-					a.toolsPage().Card(c, layout.Card{ID: "board", Span: 2, Rows: 1}, apptools.SurfacePanel, "p2").Width(apptools.ColW(2)).Height(84)
+		cardView := newRealTester(func() {
+			ui.Column().Key("board-cards-demo").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12), s.Background(surface)).Children(func() {
+				ui.Row().Style(s.Gap(12)).Children(func() {
+					a.toolsPage().Card(layout.Card{ID: "board", Span: 1, Rows: 1}, apptools.SurfacePanel, "p1").Style(s.Width(apptools.ColW(1))).Style(s.Height(84))
+					a.toolsPage().Card(layout.Card{ID: "board", Span: 2, Rows: 1}, apptools.SurfacePanel, "p2").Style(s.Width(apptools.ColW(2))).Style(s.Height(84))
 				})
-				a.toolsPage().Card(c, layout.Card{ID: "board", Span: 2, Rows: 1}, apptools.SurfaceDesktop, "desk").Width(pinCardW2).Height(84)
+				a.toolsPage().Card(layout.Card{ID: "board", Span: 2, Rows: 1}, apptools.SurfaceDesktop, "desk").Style(s.Width(pinCardW2)).Style(s.Height(84))
 			})
 		}, 420, 230)
 		cardView.SetLocale("zh-Hans")

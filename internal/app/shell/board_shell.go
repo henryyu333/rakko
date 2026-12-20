@@ -7,6 +7,7 @@ package shell
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/app/board"
@@ -106,9 +107,9 @@ func (a *rakko) boardLabel(l locales.Messages) string {
 	return l.CardBoard()
 }
 
-func (a *rakko) boardBody(c *ui.Context, card ui.Element, span int, surf apptools.Surface) {
+func (a *rakko) boardBody(card ui.Element, span int, surf apptools.Surface) {
 	card.Children(func() {
-		l := l10n.Loc(c)
+		l := l10n.Loc()
 		def := a.toolCardDefFor("board")
 		wide := span > 1 || surf == apptools.SurfaceDesktop
 		name := def.Title(l)
@@ -127,20 +128,17 @@ func (a *rakko) boardBody(c *ui.Context, card ui.Element, span int, surf apptool
 			sub = l.BoardItemCount(count)
 		}
 		if !wide {
-			a.playerFeature().Cards().GlyphLead(c, card, "board-lead", def.Icon, 20, 20, ink2).
-				Absolute().Left(apptools.CardPad).Top(apptools.CardPad)
-			textfit.FitText(c, def.Title(l), 12, 600, apptools.ColW(1)-2*apptools.CardPad).TextColor(ink).
-				Absolute().Left(apptools.CardPad).Bottom(apptools.CardPad)
+			a.playerFeature().Cards().GlyphLead(card, "board-lead", def.Icon, 20, 20, ink2).
+				Style(s.Position(s.Absolute), s.Left(apptools.CardPad), s.Top(apptools.CardPad))
+			textfit.FitText(def.Title(l), 12, 600, apptools.ColW(1)-2*apptools.CardPad).Style(s.TextColor(ink), s.Position(s.Absolute), s.Left(apptools.CardPad), s.Bottom(apptools.CardPad))
 			return
 		}
 		w := cardW(layout.Card{ID: "board", Span: span}, surf)
-		top := ui.Row(c.Key("board-head")).Absolute().Left(apptools.CardPad).Right(apptools.CardPad).
-			Top(apptools.CardPad).Height(18).AlignItems(ui.Center).Gap(6)
+		top := ui.Row().Key("board-head").Style(s.Position(s.Absolute), s.Left(apptools.CardPad), s.Right(apptools.CardPad), s.Top(apptools.CardPad), s.Height(18), s.Align(s.Center), s.Gap(6))
 		top.Children(func() {
-			ui.Icon(c, def.Icon).Size(16, 16).TextColor(ink2)
-			textfit.FitText(c, name, 12, 600, w-2*apptools.CardPad-22).TextColor(ink).Label(name)
+			ui.Icon(def.Icon).Style(s.Width(16), s.Height(16), s.TextColor(ink2))
+			textfit.FitText(name, 12, 600, w-2*apptools.CardPad-22).Style(s.TextColor(ink)).Label(name)
 		})
-		ui.Text(c, sub).SingleLine().FontSize(11).TextColor(ink3).
-			Absolute().Left(apptools.CardPad).Right(apptools.CardPad).Bottom(apptools.CardPad).Label(sub)
+		ui.Text(sub).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(ink3), s.Position(s.Absolute), s.Left(apptools.CardPad), s.Right(apptools.CardPad), s.Bottom(apptools.CardPad)).Label(sub)
 	})
 }

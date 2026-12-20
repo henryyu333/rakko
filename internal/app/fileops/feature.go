@@ -42,12 +42,20 @@ const (
 
 // Feature is the file operations behind the tray and the rename window.
 type Feature struct {
-	host  Host
-	seams Seams
+	renameTestRev *ui.Signal[int]
+	host          Host
+	seams         Seams
 
 	job *convertJob
 	// cancelOpen reveals 取消 beside the chip's ring after a tap.
 	cancelOpen bool
+
+	// Signals publishing the conversion chip and the rename undo pill to
+	// retained views. cancelSig lets the shell's band width follow the chip
+	// switching from its ring to 取消.
+	chipRev   *ui.Signal[int]
+	cancelSig *ui.Signal[bool]
+	pillRev   *ui.Signal[int]
 
 	rn *renameUI
 
@@ -55,6 +63,7 @@ type Feature struct {
 	thumbPending map[string]bool
 	thumbDiscard map[string]bool
 	thumbActive  int
+	thumbRev     *ui.Signal[int] // published to mounted thumbnails on completion/discard/invalidation
 }
 
 // New is the feature with the real OS seams.
@@ -62,39 +71,116 @@ func New(host Host) *Feature { return NewWithSeams(host, DefaultSeams()) }
 
 // NewWithSeams is New with the OS calls replaced, for a headless test.
 func NewWithSeams(host Host, seams Seams) *Feature {
-	return &Feature{
+	f := &Feature{
 		host: host, seams: seams.withDefaults(),
 		thumbnails: map[string]*ui.Bitmap{}, thumbPending: map[string]bool{},
 	}
+	f.ensureSignals()
+	return f
+}
+
+// ensureSignals lazily creates the retained views' state signals. A nil
+// Feature is safe to ask, as its other readers are.
+func (f *Feature) ensureSignals() {
+	if f == nil {
+		return
+	}
+	if f.chipRev == nil {
+		f.chipRev = ui.NewSignal(0)
+		f.cancelSig = ui.NewSignal(f.cancelOpen)
+		f.pillRev = ui.NewSignal(0)
+	}
+	if f.thumbRev == nil {
+		f.thumbRev = ui.NewSignal(0)
+	}
+}
+
+func (f *Feature) bumpChip() {
+	if f == nil {
+		return
+	}
+	f.ensureSignals()
+	f.chipRev.Set(f.chipRev.Peek() + 1)
+}
+
+func (f *Feature) bumpPill() {
+	if f == nil {
+		return
+	}
+	f.ensureSignals()
+	f.pillRev.Set(f.pillRev.Peek() + 1)
+}
+
+func (f *Feature) setCancelOpen(open bool) {
+	if f == nil {
+		return
+	}
+	f.ensureSignals()
+	f.cancelOpen = open
+	if f.cancelSig.Peek() != open {
+		f.cancelSig.Set(open)
+	}
+	f.bumpChip()
+}
+
+// notifyChip asks the shell to apply a worker's progress update on the main
+// thread and refresh the chip there.
+func (f *Feature) notifyChip() {
+	if f == nil {
+		return
+	}
+	f.host.UpdatePanel(f.bumpChip)
 }
 
 // Busy reports a running job.
-func (f *Feature) Busy() bool { return f != nil && f.job != nil }
+func (f *Feature) Busy() bool {
+	if f == nil {
+		return false
+	}
+	f.ensureSignals()
+	_ = f.chipRev.Get()
+	return f.job != nil
+}
 
 // CancelOpen reports the chip is showing 取消 after a tap.
-func (f *Feature) CancelOpen() bool { return f != nil && f.cancelOpen }
+func (f *Feature) CancelOpen() bool {
+	if f == nil {
+		return false
+	}
+	f.ensureSignals()
+	return f.cancelSig.Get()
+}
 
 // RunningTarget is the running job's output kind, if any.
 func (f *Feature) RunningTarget() (Target, bool) {
 	if f == nil || f.job == nil {
 		return 0, false
 	}
+	f.ensureSignals()
+	_ = f.chipRev.Get()
 	return f.job.target, true
 }
 
 // Live reports a job that has run long enough to show.
 func (f *Feature) Live() bool {
-	return f.job != nil && time.Since(f.job.started) >= convertShowAfter
+	if f == nil || f.job == nil {
+		return false
+	}
+	f.ensureSignals()
+	_ = f.chipRev.Get()
+	return time.Since(f.job.started) >= convertShowAfter
 }
 
 // Tick redraws once a job has run long enough to show, and retires the
 // rename window's 撤销 pill when its time is up.
 func (f *Feature) Tick(now time.Time) {
 	if f.Live() && f.host.HasWindow() {
+		f.bumpChip()
 		f.host.InvalidatePanel()
 	}
 	if r := f.rn; r != nil && r.done != nil && !r.undoUntil.IsZero() && now.After(r.undoUntil) {
 		r.undoUntil = time.Time{}
+		f.bumpPill()
 		f.host.InvalidatePanel()
 	}
 }
@@ -179,13 +265,17 @@ func (f *Feature) Start(items []store.Item, target Target) bool {
 	}
 	job := &convertJob{target: target, pdf: pdf, unit: unit, started: time.Now()}
 	job.total.Store(int32(len(items)))
+	f.ensureSignals()
 	f.job = job
 	f.cancelOpen = false
+	f.cancelSig.Set(false)
+	f.bumpChip()
 	f.seams.Work(func() {
 		tasks := planConvert(f, l, dir, srcs, names, exts, pdf, target, job)
 		if target != ToZip {
 			job.total.Store(int32(len(tasks)))
 		}
+		f.notifyChip()
 		format := platform.FormatPNG
 		switch target {
 		case ToJPEG:
@@ -199,6 +289,7 @@ func (f *Feature) Start(items []store.Item, target Target) bool {
 				break
 			}
 			job.ocr.Store(false)
+			f.notifyChip()
 			out := convertOut{src: t.src, path: t.dst, err: t.err}
 			switch {
 			case out.err != nil:
@@ -237,6 +328,7 @@ func (f *Feature) Start(items []store.Item, target Target) bool {
 			if target != ToZip { // the archive counts its own entries
 				job.done.Add(1)
 			}
+			f.notifyChip()
 		}
 		f.seams.Dispatch(func() { f.finishConvert(job, outs) })
 	})

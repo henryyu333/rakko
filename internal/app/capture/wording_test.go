@@ -19,12 +19,12 @@ func TestScreenshotTipsSpellWindowsKeys(t *testing.T) {
 	t.Cleanup(func() { l10n.ForWindows = orig })
 
 	got := map[shotBarKind]string{}
-	view := ui.NewTester(func(c *ui.Context) {
+	view := ui.NewTester(func() {
 		for _, it := range []shotBarItem{
 			{kind: shotBarUndo}, {kind: shotBarRedo},
 			{kind: shotBarSave}, {kind: shotBarCopy},
 		} {
-			_, keys := shotBarTip(c, it)
+			_, keys := shotBarTip(it)
 			got[it.kind] = keys
 		}
 	}, 10, 10)

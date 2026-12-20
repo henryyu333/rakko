@@ -20,6 +20,6 @@ func (h *popoverHost) Settings() settings.Settings { return settings.Default() }
 // still draws (with empty data) instead of dereferencing nil.
 func TestSysmonPopoverWithoutTheFeature(t *testing.T) {
 	p := &Page{host: &popoverHost{}, metrics: PageMetrics{BandH: 30}, SysmonHoveredThisFrame: true}
-	view := ui.NewTester(func(c *ui.Context) { p.sysmonPopoverOverlay(c, true) }, 440, 600)
+	view := ui.NewTester(func() { p.sysmonPopoverOverlay(true) }, 440, 600)
 	view.Frame()
 }

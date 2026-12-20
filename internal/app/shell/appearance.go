@@ -27,6 +27,7 @@ func (a *rakko) refreshAppearance(now time.Time) {
 	reduce := platform.ReduceTransparency()
 	if reduce != a.reduceTrans {
 		a.reduceTrans = reduce
+		a.invalidatePanelView()
 		if a.win != nil {
 			a.win.Invalidate()
 		}

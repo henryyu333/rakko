@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/agentnotify"
@@ -379,29 +380,25 @@ func (c *AgentCard) Size() (w, h float32) {
 }
 
 // Draw draws the card's two lines inside the shell's lower band.
-func (c *AgentCard) Draw(ctx *ui.Context, w, h float32, k float32) ui.Element {
-	l := l10n.Loc(ctx)
+func (c *AgentCard) Draw(w, h float32, k float32) ui.Element {
+	l := l10n.Loc()
 	top := h - agentCardBody
 	if c.owner.host.Island() {
 		top = (h - (agentCardBody - 8)) / 2
 	}
-	card := ui.Column(ctx.Key("live-agent-card")).Width(w).Height(h).
-		Padding(top, agentCardPadX, 0, agentCardPadX).Gap(5).
-		Opacity(min(max(k*k, 0), 1)).Label(c.StatusLine(l))
+	card := ui.Column().Key("live-agent-card").Style(style.Width(w), style.Height(h), style.Padding(top, agentCardPadX, 0, agentCardPadX), style.Gap(5), style.Opacity(min(max(k*k, 0), 1))).Label(c.StatusLine(l))
 	card.Children(func() {
-		ui.Row(ctx.Key("live-agent-l1")).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("live-agent-l1").Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
 			logo, tint, mark := AgentLogo(c.tool)
-			icons.Mark(ctx, logo, tint, mark)
-			ui.Text(ctx, c.agent).SingleLine().FontSize(13).FontWeight(600).TextColor(ink).
-				Shrink(1).MinWidth(0).Ellipsis("…")
-			ui.Box(ctx).Grow(1)
-			ui.Row(ctx.Key("live-agent-done")).Gap(6).AlignItems(ui.Center).Children(func() {
-				agentCheck(ctx)
-				ui.Text(ctx, l.LiveAgentDone()).SingleLine().FontSize(12).FontWeight(600).TextColor(success)
+			icons.Mark(logo, tint, mark)
+			ui.Text(c.agent).Style(style.SingleLine(true), style.FontSize(13), style.FontWeight(600), style.TextColor(ink), style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"))
+			ui.Box().Style(style.Grow(1))
+			ui.Row().Key("live-agent-done").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				agentCheck()
+				ui.Text(l.LiveAgentDone()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(success))
 			})
 		})
-		ui.Text(ctx, c.task).SingleLine().FontSize(12).FontWeight(500).TextColor(ink2).
-			Margin(0, 0, 0, icons.RowMark+9).Shrink(1).MinWidth(0).Ellipsis("…")
+		ui.Text(c.task).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2), style.Margin(0, 0, 0, icons.RowMark+9), style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"))
 	})
 	return card
 }
@@ -415,14 +412,14 @@ func (c *AgentCard) StatusLine(l locales.Messages) string {
 func (c *AgentCard) Task() string { return c.task }
 
 // agentCheck is the green disc with a dark tick.
-func agentCheck(c *ui.Context) {
-	ui.Box(c.Key("live-agent-check")).Size(agentCardCheck, agentCardCheck).Draw(func(p *ui.Painter, r ui.Rect) {
+func agentCheck() {
+	ui.Box().Key("live-agent-check").Style(style.Width(agentCardCheck), style.Height(agentCardCheck)).Draw(func(p *ui.Painter, r ui.Rect) {
 		var disc ui.Path
 		disc.Circle(r.X+r.W/2, r.Y+r.H/2, r.W/2)
 		p.FillPath(&disc, success)
 		var tick ui.Path
 		tick.MoveTo(r.X+r.W*0.27, r.Y+r.H*0.52).LineTo(r.X+r.W*0.44, r.Y+r.H*0.69).LineTo(r.X+r.W*0.74, r.Y+r.H*0.34)
-		p.StrokePath(&tick, 2, ui.RGB(0, 0, 0))
+		p.StrokePath(&tick, 2, style.RGB(0, 0, 0))
 	})
 }
 

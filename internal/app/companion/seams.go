@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
 )
@@ -35,7 +34,7 @@ type Seams struct {
 	Now func() time.Time
 	// NewWindow creates the otter's window; nil in a headless test marks the
 	// state machine without a window server.
-	NewWindow func(title string, frame mygo.Rectangle, view func(*ui.Context)) *mygo.Window
+	NewWindow func(title string, frame mygo.Rectangle, view func()) *mygo.Window
 }
 
 // DefaultSeams is the real OS seam set.

@@ -81,7 +81,7 @@ func TestFixFWingsOpenTheSearchBar(t *testing.T) {
 	var tab pageID
 	var level int
 	onMain(func() {
-		view := ui.NewTester(a.view, sheetW, panelTestH)
+		view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 		if err := view.Click("正在播放：Fashion Killa · 展开 Rakko"); err != nil {
 			t.Errorf("pressing the wings: %v", err)
 			return
@@ -132,7 +132,7 @@ func TestFixFToolsPageShots(t *testing.T) {
 		t.Fatal("the tools page is missing")
 	}
 	var maxY float32
-	onMain(func() { maxY = p.Scroll.MaxY })
+	onMain(func() { maxY = p.Scroll.MaxY() })
 	if maxY <= 0 {
 		t.Fatalf("the tools grid does not scroll: MaxY=%.0f", maxY)
 	}
@@ -148,13 +148,13 @@ func TestFixFToolsPageShots(t *testing.T) {
 	})
 	time.Sleep(80 * time.Millisecond)
 	var scrolled float32
-	onMain(func() { scrolled = p.Scroll.Y })
+	onMain(func() { scrolled = p.Scroll.Y() })
 	if scrolled <= 0 {
 		t.Fatalf("the wheel left the grid at Y=%.1f: scrolling is broken", scrolled)
 	}
 	// The shot's state: the settled middle, both edges cut.
 	onMain(func() {
-		p.Scroll.Y = maxY / 2
+		p.Scroll.ScrollTo(0, maxY/2)
 		a.win.Invalidate()
 	})
 	time.Sleep(250 * time.Millisecond)
@@ -186,7 +186,7 @@ func TestFixFToolsMusicCardShots(t *testing.T) {
 	expandRakko(t, a)
 	time.Sleep(400 * time.Millisecond)
 	p := a.toolsPage()
-	onMain(func() { p.Scroll.Y = 0; a.win.Invalidate() })
+	onMain(func() { p.Scroll.ScrollTo(0, 0); a.win.Invalidate() })
 	time.Sleep(250 * time.Millisecond)
 	// The card's rail, in window coordinates: the tester lays the same view
 	// out in the window's canvas, which the open panel keeps at the session
@@ -195,7 +195,7 @@ func TestFixFToolsMusicCardShots(t *testing.T) {
 	var frame mygo.Rectangle
 	onMain(func() {
 		frame = a.frame
-		view := ui.NewTester(a.view, frame.Width, frame.Height)
+		view := newRealTester(a.view, float32(frame.Width), float32(frame.Height))
 		if r, ok := view.Find("播放进度"); ok {
 			rail = r
 		}
@@ -229,7 +229,7 @@ func TestFixFToolsMusicCardShots(t *testing.T) {
 	for _, name := range []string{"播放进度", "音量", "上一首", "下一首"} {
 		var found bool
 		onMain(func() {
-			view := ui.NewTester(it.view, pinCardW2, pinCardH)
+			view := newRealTester(it.view, float32(pinCardW2), float32(pinCardH))
 			_, found = view.Find(name)
 		})
 		if !found {

@@ -8,11 +8,13 @@ package shell
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appcompanion "rakko/internal/app/companion"
@@ -67,7 +69,8 @@ type homePage struct {
 	scrollTo  int       // line to centre once the scroll has a measured range
 
 	fetchCancel context.CancelFunc // the lookup in flight for this page, if any
-	lscroll     ui.ScrollState
+	lscroll     *ui.ScrollState
+	dragKey     string // last page-body key while not seeking, kept stable under a seek drag
 }
 
 func (p *homePage) id() pageID                        { return pageHome }
@@ -77,10 +80,10 @@ func (p *homePage) title() string                     { return locales.PageHome(
 func (p *homePage) titleIn(l locales.Messages) string { return l.PageHome() }
 func (p *homePage) enabled() bool                     { return true }
 func (p *homePage) fullBleed() bool                   { return true }
-func (p *homePage) icon(c *ui.Context, _ bool) ui.Element {
-	return ui.Icon(c, homeSymbol)
+func (p *homePage) icon(_ bool) ui.Element {
+	return ui.Icon(homeSymbol)
 }
-func (p *homePage) actions(c *ui.Context) []ui.Element { return nil }
+func (p *homePage) actions() []ui.Element { return nil }
 
 // width is the shell width this page needs now: 640 while the lyrics
 // column is open beside a track, otherwise the sheet's 440. layout calls it
@@ -104,17 +107,17 @@ func (p *homePage) track() (platform.NowPlayingState, bool) {
 }
 
 // body draws the state for what is playing now.
-func (p *homePage) body(c *ui.Context, _ bool, live bool) ui.Element {
+func (p *homePage) body(_ bool, live bool) ui.Element {
 	p.prepare(live)
 	w := pageBoxW(p)
 	st, ok := p.track()
 	if !ok {
-		return p.idleBody(c, w)
+		return p.idleBody(w)
 	}
 	if p.host.settings.LyricsOn() {
-		return p.lyricsBody(c, w, st)
+		return p.lyricsBody(w, st)
 	}
-	return p.playerBody(c, w, st)
+	return p.playerBody(w, st)
 }
 
 // prepare keeps the lyric state for the loaded track: a new track resets
@@ -240,6 +243,7 @@ func (a *rakko) openHomePage() {
 // homeChanged re-asks the window for the page's new width and one frame.
 func (a *rakko) homeChanged() {
 	a.syncWindowFrame()
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -270,140 +274,133 @@ func (a *rakko) lyricsCache() *lyrics.Cache {
 
 // playerBody is state ②: cover, title/artist, equalizer, the seek rail and
 // the transport, centred in the page.
-func (p *homePage) playerBody(c *ui.Context, w float32, st platform.NowPlayingState) ui.Element {
-	ui.Column(c.Key("home-player")).Width(w).Height(pageBodyH).Justify(ui.Center).Translate(0, 23).Children(func() {
-		p.player(c, w, st)
+func (p *homePage) playerBody(w float32, st platform.NowPlayingState) ui.Element {
+	ui.Column().Key("home-player").Style(style.Width(w), style.Height(pageBodyH), style.Justify(style.Center), style.Translate(0, 23)).Children(func() {
+		p.player(w, st)
 	})
-	return ui.Box(c).Size(0, 0)
+	return ui.Box().Style(style.Width(0), style.Height(0))
 }
 
 // player draws the player in w points: one row of artwork and names, the
 // seek row, and the three transport buttons.
-func (p *homePage) player(c *ui.Context, w float32, st platform.NowPlayingState) {
+func (p *homePage) player(w float32, st platform.NowPlayingState) {
+	c := ui.Current()
 	m := p.host.playerFeature().Player()
-	l := l10n.Loc(c)
+	music := p.host.music()
+	l := l10n.Loc()
 	now := c.Now()
 	dur, pos := st.Duration, st.Position(now)
 	if dur > 0 {
 		pos = min(max(pos, 0), dur)
 	}
-	frac := float32(0)
+	idleFrac := float32(0)
 	if dur > 0 {
-		frac = float32(pos / dur)
+		idleFrac = float32(pos / dur)
 	}
-	seekFrac, seekDrag := p.host.music().SeekDrag()
-	if seekDrag && dur > 0 {
-		frac = seekFrac
-		pos = float64(frac) * dur
-	}
-	ui.Row(c.Key("home-art-row")).Width(w).AlignItems(ui.Center).Gap(14).Children(func() {
-		m.CoverArt(c, "home-art", 64, 12)
-		ui.Column(c.Key("home-names")).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c.Key("home-title"), st.Title).SingleLine().FontSize(15).FontWeight(600).TextColor(ink)
+	ui.Row().Key("home-art-row").Style(style.Width(w), style.Align(style.Center), style.Gap(14)).Children(func() {
+		m.CoverArt("home-art", 64, 12)
+		ui.Column().Key("home-names").Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Text(st.Title).Key("home-title").Style(style.SingleLine(true), style.FontSize(15), style.FontWeight(600), style.TextColor(ink))
 			if st.Artist != "" {
-				ui.Text(c.Key("home-artist"), st.Artist).SingleLine().FontSize(13).TextColor(ink2)
+				ui.Text(st.Artist).Key("home-artist").Style(style.SingleLine(true), style.FontSize(13), style.TextColor(ink2))
 			}
 		})
 		if st.Playing {
-			ui.Box(c.Key("home-eq")).Width(34).Children(func() { m.EqBars(c, true) })
+			ui.Box().Key("home-eq").Style(style.Width(34)).Children(func() { m.EqBars(true) })
 		}
 	})
-	if !st.HasClock() && !seekDrag {
-		ui.Box(c.Key("home-seek")).Height(14).Margin(14, 0, 0, 0)
+	if !st.HasClock() {
+		ui.Box().Key("home-seek").Style(style.Height(14), style.Margin(14, 0, 0, 0))
 	} else {
-		ui.Row(c.Key("home-seek")).Margin(14, 0, 0, 0).Width(w).AlignItems(ui.Center).Gap(8).Children(func() {
-			rem := float64(0)
-			if dur > 0 {
-				rem = max(0, dur-pos)
+		ui.Row().Key("home-seek").Style(style.Margin(14, 0, 0, 0), style.Width(w), style.Align(style.Center), style.Gap(8)).Children(func() {
+			nowText := func() string {
+				return apptools.FormatClock(music.SeekSeconds(c.Now(), pos, dur))
 			}
-			nowLabel, remLabel := apptools.FormatClock(pos), "-"+apptools.FormatClock(rem)
-			nw, rw := apptools.ClockLabelW(c, nowLabel, 11.5), apptools.ClockLabelW(c, remLabel, 11.5)
-			panelLabel(c, nil, nowLabel, 11.5, 500).TextColor(ink3).Width(nw)
-			p.host.music().SeekRail(c, "home-progress", frac, dur, 14, 5).Grow(1).MinWidth(0)
-			panelLabel(c, nil, remLabel, 11.5, 500).TextColor(ink3).Width(rw)
+			remText := func() string {
+				return "-" + apptools.FormatClock(max(0, dur-music.SeekSeconds(c.Now(), pos, dur)))
+			}
+			nowW := apptools.ClockTextW(apptools.FormatClock(dur), 11.5)
+			remW := apptools.ClockTextW("-"+apptools.FormatClock(dur), 11.5)
+			ui.Text(nowText).Style(style.SingleLine(true), style.FontSize(11.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(ink3), style.Width(nowW))
+			music.SeekRail("home-progress", idleFrac, dur, 14, 5).Style(style.Grow(1), style.MinWidth(0))
+			ui.Text(remText).Style(style.SingleLine(true), style.FontSize(11.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(ink3), style.Width(remW))
 		})
 	}
 	// The lyrics button sits at the left and an empty slot of the same
 	// width at the right, so the transport stays centred.
-	ui.Row(c.Key("home-ctrl")).Margin(16, 0, 0, 0).Width(w).Justify(ui.SpaceBetween).
-		AlignItems(ui.Center).Children(func() {
-		p.lyricsButton(c)
-		ui.Row(c.Key("home-transport")).AlignItems(ui.Center).Gap(26).Children(func() {
-			m.ControlButton(c, "home-prev", apptools.PrevFill, l.PreviousTrack(), platform.NPPrevious, 30, 17)
-			m.ControlButton(c, "home-toggle", apptools.ToggleSymbol(st.Playing), apptools.PlayPauseText(l, st.Playing), platform.NPPlayPause, 38, 22)
-			m.ControlButton(c, "home-next", apptools.NextFill, l.NextTrack(), platform.NPNext, 30, 17)
+	ui.Row().Key("home-ctrl").Style(style.Margin(16, 0, 0, 0), style.Width(w), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+		p.lyricsButton()
+		ui.Row().Key("home-transport").Style(style.Align(style.Center), style.Gap(26)).Children(func() {
+			m.ControlButton("home-prev", apptools.PrevFill, l.PreviousTrack(), platform.NPPrevious, 30, 17)
+			m.ControlButton("home-toggle", apptools.ToggleSymbol(st.Playing), apptools.PlayPauseText(l, st.Playing), platform.NPPlayPause, 38, 22)
+			m.ControlButton("home-next", apptools.NextFill, l.NextTrack(), platform.NPNext, 30, 17)
 		})
 		if p.host.weekly != nil {
 			// The report keeps a door on the playing home too: the idle
 			// entry is not on screen while music is.
 			lw := l.WeeklyEntryTitle()
-			rb := ui.ButtonBase(c.Key("home-weekly-btn")).Size(homeLyricsBtn, homeLyricsBtn).
-				Radius(homeLyricsBtn / 2).Center().Label(lw).Tooltip(lw)
-			if rb.Hovered() {
-				rb.Background(fill1)
-			}
-			rb.Children(func() { ui.Icon(c, apptools.WeeklySymbol).Size(16, 16).TextColor(ink2) })
-			if rb.Clicked() {
+			rb := ui.ButtonBase().Key("home-weekly-btn").Style(style.Width(homeLyricsBtn), style.Height(homeLyricsBtn), style.Radius(homeLyricsBtn/2), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(fill1))).Label(lw).Tooltip(lw)
+			rb.Children(func() { ui.Icon(apptools.WeeklySymbol).Style(style.Width(16), style.Height(16), style.TextColor(ink2)) })
+			rb.OnClick(func() {
 				p.host.weekly.OpenLastWeekPage()
-			}
+			})
 		} else {
-			ui.Box(c.Key("home-ctrl-pad")).Size(homeLyricsBtn, homeLyricsBtn)
+			ui.Box().Key("home-ctrl-pad").Style(style.Width(homeLyricsBtn), style.Height(homeLyricsBtn))
 		}
 	})
 	if st.Playing {
-		c.After(time.Second) // the clock and the lyric line move on
+		p.host.schedulePanelHomeWake(c.Now()) // the clock and the lyric line move on
 	}
 }
 
 // lyricsButton opens and closes the lyrics column; lit while it is open.
-func (p *homePage) lyricsButton(c *ui.Context) {
+func (p *homePage) lyricsButton() {
 	on := p.host.settings.LyricsOn()
-	b := ui.ButtonBase(c.Key("home-lyrics-btn")).Size(homeLyricsBtn, homeLyricsBtn).
-		Radius(homeLyricsBtn / 2).Center().Label(l10n.Loc(c).HomeLyrics())
-	switch {
-	case on:
-		b.Background(fill2)
-	case b.Hovered():
-		b.Background(fill1)
+	attrs := []style.Attr{style.Width(homeLyricsBtn), style.Height(homeLyricsBtn), style.Radius(homeLyricsBtn / 2), style.Align(style.Center), style.Justify(style.Center)}
+	if on {
+		attrs = append(attrs, style.Background(fill2))
+	} else {
+		attrs = append(attrs, style.Hover(style.Background(fill1)))
 	}
+	b := ui.ButtonBase().Key("home-lyrics-btn").Style(attrs...).Label(l10n.Loc().HomeLyrics())
 	b.Children(func() {
 		col := ink2
 		if on {
 			col = ink
 		}
-		ui.Icon(c, lyricsSymbol).Size(17, 17).TextColor(col)
+		ui.Icon(lyricsSymbol).Style(style.Width(17), style.Height(17), style.TextColor(col))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		p.host.setLyrics(!on)
-	}
+	})
 }
 
 // lyricsBody is state ①: the player in a 300pt column, a rule, and the
 // scrolling lyrics beside it.
-func (p *homePage) lyricsBody(c *ui.Context, w float32, st platform.NowPlayingState) ui.Element {
+func (p *homePage) lyricsBody(w float32, st platform.NowPlayingState) ui.Element {
 	right := w - homePlayerCol - 1 - 2*18
-	ui.Row(c.Key("home-with-lyrics")).Width(w).Height(pageBodyH).Gap(18).Children(func() {
-		ui.Column(c.Key("home-left")).Width(homePlayerCol).Height(pageBodyH).
-			Justify(ui.Center).Translate(0, 23).Children(func() {
-			p.player(c, homePlayerCol, st)
+	ui.Row().Key("home-with-lyrics").Style(style.Width(w), style.Height(pageBodyH), style.Gap(18)).Children(func() {
+		ui.Column().Key("home-left").Style(style.Width(homePlayerCol), style.Height(pageBodyH), style.Justify(style.Center), style.Translate(0, 23)).Children(func() {
+			p.player(homePlayerCol, st)
 		})
-		ui.Box(c.Key("home-rule")).Width(1).Height(150).Background(ui.RGBA(255, 255, 255, 0.09))
-		ui.Column(c.Key("home-lyrics-col")).Width(right).Height(pageBodyH).Children(func() {
+		ui.Box().Key("home-rule").Style(style.Width(1), style.Height(150), style.Background(style.RGBA(255, 255, 255, 0.09)))
+		ui.Column().Key("home-lyrics-col").Style(style.Width(right), style.Height(pageBodyH)).Children(func() {
 			if !st.HasClock() || len(p.lines) == 0 {
-				p.lyricsNote(c, right, st)
+				p.lyricsNote(right, st)
 				return
 			}
-			p.lyricsView(c, st, right)
+			p.lyricsView(st, right)
 		})
 	})
-	return ui.Box(c).Size(0, 0)
+	return ui.Box().Style(style.Width(0), style.Height(0))
 }
 
 // lyricsNote fills the lyrics column while there are no lines to show: the
 // player published no timeline, still looking, nothing found for this track,
 // or the service unreachable.
-func (p *homePage) lyricsNote(c *ui.Context, w float32, st platform.NowPlayingState) {
-	l := l10n.Loc(c)
+func (p *homePage) lyricsNote(w float32, st platform.NowPlayingState) {
+	c := ui.Current()
+	l := l10n.Loc()
 	text := l.HomeLyricsNone()
 	switch {
 	case !st.HasClock():
@@ -421,19 +418,20 @@ func (p *homePage) lyricsNote(c *ui.Context, w float32, st platform.NowPlayingSt
 		// lets prepare ask again at the end of the pause.
 		if delay, ok := p.retryDelay(); ok {
 			if wait := time.Until(p.failedAt.Add(delay)); wait > 0 {
-				c.After(wait)
+				c.After(wait, func() { p.host.InvalidatePanel() })
 			}
 		}
 	}
-	ui.Column(c.Key("home-lyrics-note")).Width(w).Height(pageBodyH).Center().Children(func() {
-		panelLabel(c, nil, text, 13, 500).TextColor(ink3)
+	ui.Column().Key("home-lyrics-note").Style(style.Width(w), style.Height(pageBodyH), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		panelLabel(nil, text, 13, 500).Style(style.TextColor(ink3))
 	})
 }
 
 // lyricsView is the scrolling lyric block: the current line bold and
 // centred, the others in ink3 fading with distance and toward both edges.
 // A change of line scrolls the block smoothly to centre it.
-func (p *homePage) lyricsView(c *ui.Context, st platform.NowPlayingState, w float32) {
+func (p *homePage) lyricsView(st platform.NowPlayingState, w float32) {
+	c := ui.Current()
 	idx := lyrics.LineAt(p.lines, time.Duration(st.Position(c.Now())*float64(time.Second)))
 	if idx < 0 {
 		return
@@ -444,33 +442,35 @@ func (p *homePage) lyricsView(c *ui.Context, st platform.NowPlayingState, w floa
 		p.shown = idx
 		p.scrollTo = idx
 	}
+	if p.lscroll == nil {
+		p.lscroll = ui.NewScrollState()
+	}
 	// ScrollTo reads the range the last layout measured; on the first
 	// frame of a new track it is still zero, so the request waits for the
 	// frame that knows how far the block can move.
-	if p.scrollTo >= 0 && p.lscroll.MaxY > 0 {
+	if p.scrollTo >= 0 && p.lscroll.MaxY() > 0 {
 		p.lscroll.ScrollTo(0, float32(p.scrollTo)*homeLineH, ui.Smooth)
 		p.scrollTo = -1
 	}
 	if p.scrollTo >= 0 || p.lscroll.Scrolling() {
-		c.AnimationFrame() // the scroll waits for, or is on its way
+		c.After(16*time.Millisecond, func() { p.host.InvalidatePanel() })
 	}
-	ui.Scroll(c.Key("home-lyrics")).FillWidth().FillHeight().TrackScroll(&p.lscroll).Children(func() {
-		ui.Column(c.Key("home-lyrics-lines")).FillWidth().Children(func() {
-			ui.Box(c.Key("home-lyrics-pad-top")).Height(pad)
+	ui.ScrollView().Key("home-lyrics").Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(p.lscroll).Children(func() {
+		ui.Column().Key("home-lyrics-lines").Style(style.Width(style.Fill)).Children(func() {
+			ui.Box().Key("home-lyrics-pad-top").Style(style.Height(pad))
 			for i, line := range p.lines {
-				op := homeLineOpacity(i, idx, p.lscroll.Y, pad, viewH)
-				ui.Row(c.Key(i)).Height(homeLineH).Width(w).Justify(ui.Center).
-					AlignItems(ui.Center).Opacity(op).Children(func() {
-					t := ui.Text(c, line.Text).SingleLine().TextAlign(ui.Center).
-						MaxWidth(w - 8).Ellipsis("…")
+				ii := i
+				ui.Row().Key(i).Style(style.Height(homeLineH), style.Width(w), style.Justify(style.Center), style.Align(style.Center), style.Opacity(func() float32 {
+					return homeLineOpacity(ii, idx, p.lscroll.Y(), pad, viewH)
+				})).Children(func() {
 					if i == idx {
-						t.FontSize(16).FontWeight(700).TextColor(ink)
+						ui.Text(line.Text).Style(style.SingleLine(true), style.TextAlign(style.Center), style.MaxWidth(w-8), style.Ellipsis("…"), style.FontSize(16), style.FontWeight(700), style.TextColor(ink))
 					} else {
-						t.FontSize(14).TextColor(ink3)
+						ui.Text(line.Text).Style(style.SingleLine(true), style.TextAlign(style.Center), style.MaxWidth(w-8), style.Ellipsis("…"), style.FontSize(14), style.TextColor(ink3))
 					}
 				})
 			}
-			ui.Box(c.Key("home-lyrics-pad-bottom")).Height(pad)
+			ui.Box().Key("home-lyrics-pad-bottom").Style(style.Height(pad))
 		})
 	})
 }
@@ -498,10 +498,82 @@ func homeLineOpacity(i, cur int, scrollY, pad, viewH float32) float32 {
 	return base * max(0, min(1, edge))
 }
 
+// contentKey names everything the home page's visible content depends on:
+// the body switches between idle, player and lyrics, and the lyrics and
+// status lines change without a page switch. The shell rebuilds only the
+// page body when this key changes.
+func (p *homePage) contentKey() string {
+	if _, drag := p.host.music().SeekDrag(); drag && p.dragKey != "" {
+		return p.dragKey
+	}
+	key := p.liveContentKey()
+	if _, drag := p.host.music().SeekDrag(); !drag {
+		p.dragKey = key
+	}
+	return key
+}
+
+func (p *homePage) liveContentKey() string {
+	a := p.host
+	now := ui.Current().Now()
+	l := l10n.Loc()
+	var b strings.Builder
+	st, ok := p.track()
+	if !ok {
+		b.WriteString("idle|")
+		fmt.Fprintf(&b, "%s|", now.Format("2006-01-02 15:04"))
+		days, dok := a.CompanionDays(now)
+		fmt.Fprintf(&b, "cmp%v:%d:%v:%v|", dok, days, a.CompanionClicked(), a.companionFeature().Sleeping(now))
+		fmt.Fprintf(&b, "weekly%v|", a.weekly != nil)
+		if a.settings.AgentNotify.Enabled && a.usage != nil {
+			running, done := a.usage.AgentSnapshot(now)
+			if len(running) > 0 {
+				fmt.Fprintf(&b, "ag%v:%s;", running[0].Tool, running[0].Task)
+			} else if len(done) > 0 {
+				fmt.Fprintf(&b, "ag%v:%s;", done[0].Tool, done[0].Task)
+			}
+		}
+		fmt.Fprintf(&b, "tray%d;", a.homeTrayCount())
+		if aw := a.awakeWidget(); aw != nil && aw.Active() {
+			fmt.Fprintf(&b, "aw%s;", aw.RemainTextIn(l, now))
+		}
+		if a.settings.AIUsage.Enabled && a.usage != nil {
+			five, week, month, tool, ok := a.usage.LeastWindow()
+			win := five
+			if win == nil {
+				win = week
+			}
+			if month != nil && (win == nil || month.LeftPct() < win.LeftPct()) {
+				win = month
+			}
+			if ok && win != nil {
+				fmt.Fprintf(&b, "q%v:%d;", appusage.ToolName(tool), int(math.Round(win.LeftPct())))
+			}
+		}
+		return b.String()
+	}
+	pos := st.Position(now)
+	fmt.Fprintf(&b, "track|%s|%s|%s|%s|%v|%d|%d|%v|", p.key, st.Title, st.Artist, st.Album, st.Playing, int(st.Duration), int(pos), st.HasClock())
+	lyricsOn := a.settings.LyricsOn()
+	fmt.Fprintf(&b, "lyrics%v|", lyricsOn)
+	if lyricsOn {
+		fmt.Fprintf(&b, "l%v:%v:%v:%v:%v:%d:%d:%d:", p.loading, p.fetched, p.none, p.failed, p.failedErr, p.failCount, p.failedAt.UnixNano(), len(p.lines))
+		for _, ln := range p.lines {
+			fmt.Fprintf(&b, "%d:%s;", ln.At, ln.Text)
+		}
+		if st.HasClock() && len(p.lines) > 0 {
+			idx := lyrics.LineAt(p.lines, time.Duration(pos*float64(time.Second)))
+			fmt.Fprintf(&b, "i%d", idx)
+		}
+	}
+	return b.String()
+}
+
 // idleBody is the page with nothing playing (design/explore/home-v4.html,
 // B): the otter on the left — standing, or asleep after a quiet spell —
 // and today's date with a few lines of what is going on beside it.
-func (p *homePage) idleBody(c *ui.Context, w float32) ui.Element {
+func (p *homePage) idleBody(w float32) ui.Element {
+	c := ui.Current()
 	now := c.Now()
 	f := p.host.companionFeature()
 	pose := appcompanion.PetIdle
@@ -512,26 +584,25 @@ func (p *homePage) idleBody(c *ui.Context, w float32) ui.Element {
 	if otter == nil {
 		otter = f.Image(appcompanion.PetIdle)
 	}
-	ui.Row(c.Key("home-idle")).Width(w).Height(pageBodyH).AlignItems(ui.Center).Gap(20).Children(func() {
+	ui.Row().Key("home-idle").Style(style.Width(w), style.Height(pageBodyH), style.Align(style.Center), style.Gap(20)).Children(func() {
 		if otter != nil {
-			ui.Row(c.Key("home-otter")).Width(homeOtterW + 18).Justify(ui.Center).Children(func() {
-				ui.Image(c.Key("home-otter-img"), otter).Width(homeOtterW).Height(homeOtterW * 640 / 491).Fit(ui.Contain)
+			ui.Row().Key("home-otter").Style(style.Width(homeOtterW+18), style.Justify(style.Center)).Children(func() {
+				ui.Image(otter).Fit(ui.Contain).Key("home-otter-img").Style(style.Width(homeOtterW), style.Height(homeOtterW*640/491))
 			})
 		}
-		ui.Column(c.Key("home-today")).Grow(1).MinWidth(0).Gap(12).Children(func() {
-			ui.Column(c.Key("home-date")).Gap(2).Children(func() {
-				ui.Text(c, homeClockText(l10n.TLoc(c), now)).SingleLine().FontSize(26).FontWeight(700).
-					FontFeatures("tnum").TextColor(ink)
-				ui.Text(c, l10n.TLoc(c).HomeDateLine(now)).SingleLine().FontSize(13).TextColor(ink2)
+		ui.Column().Key("home-today").Style(style.Grow(1), style.MinWidth(0), style.Gap(12)).Children(func() {
+			ui.Column().Key("home-date").Style(style.Gap(2)).Children(func() {
+				ui.Text(func() string { return homeClockText(l10n.TLoc(), c.Now()) }).Style(style.SingleLine(true), style.FontSize(26), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(ink))
+				ui.Text(func() string { return l10n.TLoc().HomeDateLine(c.Now()) }).Style(style.SingleLine(true), style.FontSize(13), style.TextColor(ink2))
 			})
-			p.statusLines(c, now)
+			p.statusLines(now)
 			if p.host.weekly != nil {
-				p.host.weekly.HomeEntry(c)
+				p.host.weekly.HomeEntry()
 			}
 		})
 	})
-	c.After(nextMinute(now)) // the clock, the otter's pose and the times move on
-	return ui.Box(c).Size(0, 0)
+	c.After(nextMinute(now), func() { p.host.InvalidatePanel() }) // the clock, the otter's pose and the times move on
+	return ui.Box().Style(style.Width(0), style.Height(0))
 }
 
 // homeClockText is the current time in l's format. Chinese hour cycles
@@ -560,13 +631,13 @@ func nextMinute(now time.Time) time.Duration {
 // appears when it has something to say. In a milestone week the support
 // line joins them and the last resident line (keep awake or quota) makes
 // room for it.
-func (p *homePage) statusLines(c *ui.Context, now time.Time) {
-	l := l10n.Loc(c)
+func (p *homePage) statusLines(now time.Time) {
+	l := l10n.Loc()
 	a := p.host
 	line := func(key string, lead func(), text string) {
-		ui.Row(c.Key(key)).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-			ui.Row(c.Key("lead")).Size(16, 16).Center().Children(lead)
-			ui.Text(c, text).SingleLine().FontSize(12.5).TextColor(ink2).Grow(1).MinWidth(0).Ellipsis("…")
+		ui.Row().Key(key).Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
+			ui.Row().Key("lead").Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center)).Children(lead)
+			ui.Text(text).Style(style.SingleLine(true), style.FontSize(12.5), style.TextColor(ink2), style.Grow(1), style.MinWidth(0), style.Ellipsis("…"))
 		})
 	}
 	var rows []func()
@@ -587,9 +658,9 @@ func (p *homePage) statusLines(c *ui.Context, now time.Time) {
 				line("home-agent", func() {
 					logo, tint, mark := appusage.AgentLogo(row.Tool)
 					box := mark * 16 / settingsui.RowMark
-					ui.Box(c.Key("mark")).Size(16, 16).Children(func() {
+					ui.Box().Key("mark").Style(style.Width(16), style.Height(16)).Children(func() {
 						off := (16 - box) / 2
-						ui.Icon(c, logo).Size(box, box).TextColor(tint).Absolute().Left(off).Top(off)
+						ui.Icon(logo).Style(style.Width(box), style.Height(box), style.TextColor(tint), style.Position(style.Absolute), style.Left(off), style.Top(off))
 					})
 				}, text)
 			})
@@ -597,13 +668,13 @@ func (p *homePage) statusLines(c *ui.Context, now time.Time) {
 	}
 	if n := a.homeTrayCount(); n > 0 {
 		rows = append(rows, func() {
-			line("home-tray", func() { ui.Icon(c, trayNavSymbol).Size(14, 14).TextColor(ink3) }, l.HomeTrayCount(n))
+			line("home-tray", func() { ui.Icon(trayNavSymbol).Style(style.Width(14), style.Height(14), style.TextColor(ink3)) }, l.HomeTrayCount(n))
 		})
 	}
 	switch {
 	case a.awakeWidget() != nil && a.awakeWidget().Active():
 		rows = append(rows, func() {
-			line("home-awake", func() { ui.Icon(c, icons.Cup).Size(14, 14).TextColor(ink3) },
+			line("home-awake", func() { ui.Icon(icons.Cup).Style(style.Width(14), style.Height(14), style.TextColor(ink3)) },
 				l.AwakeLine(l.AwakeTitle(), a.awakeWidget().RemainTextIn(l, now)))
 		})
 	case a.settings.AIUsage.Enabled && a.usage != nil:
@@ -619,14 +690,14 @@ func (p *homePage) statusLines(c *ui.Context, now time.Time) {
 			pct := int(math.Round(win.LeftPct()))
 			rows = append(rows, func() {
 				line("home-quota", func() {
-					ui.Box(c.Key("ring")).Size(13, 13).Draw(func(pt *ui.Painter, r ui.Rect) {
+					ui.Box().Key("ring").Style(style.Width(13), style.Height(13)).Draw(func(pt *ui.Painter, r ui.Rect) {
 						a.usage.DrawWindowRing(pt, r, r.W/2-1.5, 2.5, win, appusage.WindowColor(*win), false, false)
 					})
 				}, l.HomeQuotaLeft(appusage.ToolName(tool), strconv.Itoa(pct)))
 			})
 		}
 	}
-	if row := p.companionRow(c, now); row != nil {
+	if row := p.companionRow(now); row != nil {
 		if len(rows) >= 3 {
 			rows = rows[:2]
 		}
@@ -642,7 +713,7 @@ func (p *homePage) statusLines(c *ui.Context, now time.Time) {
 // thanks. The whole line opens the page before the first click; after it,
 // nothing on it is clickable. The caller draws it as one of the status
 // lines; it is nil on every other day.
-func (p *homePage) companionRow(c *ui.Context, now time.Time) func() {
+func (p *homePage) companionRow(now time.Time) func() {
 	day, ok := p.host.CompanionDays(now)
 	if !ok {
 		return nil
@@ -651,44 +722,40 @@ func (p *homePage) companionRow(c *ui.Context, now time.Time) func() {
 	if !show {
 		return nil
 	}
-	l := l10n.Loc(c)
+	l := l10n.Loc()
 	clicked := p.host.CompanionClicked()
 	days, second := l.CompanionDays(day), l.CompanionCoffee()
 	if clicked {
 		second = l.CompanionThanks()
 	}
 	content := func() {
-		ui.Row(c.Key("row")).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-			ui.Row(c.Key("lead")).Size(16, 16).Center().Children(func() {
-				ui.Icon(c, appcompanion.Heart).Size(14, 14).TextColor(ink3)
+		ui.Row().Key("row").Style(style.Width(style.Fill), style.Gap(9), style.Align(style.Center)).Children(func() {
+			ui.Row().Key("lead").Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(appcompanion.Heart).Style(style.Width(14), style.Height(14), style.TextColor(ink3))
 			})
-			ui.Row(c.Key("txt")).Gap(5).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, days).SingleLine().FontSize(12.5).TextColor(ink2).Shrink(0)
-				ui.Text(c, "·").SingleLine().FontSize(12.5).TextColor(ink3)
+			ui.Row().Key("txt").Style(style.Gap(5), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text(days).Style(style.SingleLine(true), style.FontSize(12.5), style.TextColor(ink2), style.NoShrink(true))
+				ui.Text("·").Style(style.SingleLine(true), style.FontSize(12.5), style.TextColor(ink3))
 				if clicked {
-					ui.Text(c, second).SingleLine().FontSize(12.5).TextColor(ink2)
+					ui.Text(second).Style(style.SingleLine(true), style.FontSize(12.5), style.TextColor(ink2))
 					return
 				}
-				ui.Text(c, second).SingleLine().FontSize(12.5).FontWeight(600).TextColor(ink).
-					MinWidth(0).Ellipsis("…")
+				ui.Text(second).Style(style.SingleLine(true), style.FontSize(12.5), style.FontWeight(600), style.TextColor(ink), style.MinWidth(0), style.Ellipsis("…"))
 			})
 		})
 	}
 	if clicked {
 		return func() {
-			ui.Row(c.Key("home-companion")).FillWidth().Children(content)
+			ui.Row().Key("home-companion").Style(style.Width(style.Fill)).Children(content)
 		}
 	}
 	return func() {
-		b := ui.ButtonBase(c.Key("home-companion")).FillWidth().Radius(6).Padding(0, 0, 0, 0).
+		b := ui.ButtonBase().Key("home-companion").Style(style.Width(style.Fill), style.Radius(6), style.Padding(0, 0, 0, 0), style.Hover(style.Background(fill1))).
 			Label(days + " · " + second)
-		if b.Hovered() {
-			b.Background(fill1)
-		}
 		b.Children(content)
-		if b.Clicked() {
+		b.OnClick(func() {
 			p.host.OpenSupport()
-		}
+		})
 	}
 }
 

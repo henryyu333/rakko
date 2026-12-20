@@ -42,8 +42,8 @@ func TestNoteWindowTypesAndCloses(t *testing.T) {
 	view.Type("# 周五发版前")
 	view.Type("\n– 改 README")
 	view.Frame()
-	if n.draft != "# 周五发版前\n– 改 README" {
-		t.Fatalf("draft = %q after typing", n.draft)
+	if n.draft.Peek() != "# 周五发版前\n– 改 README" {
+		t.Fatalf("draft = %q after typing", n.draft.Peek())
 	}
 	if n.tick(time.Now()) {
 		t.Fatal("saved on the first tick")
@@ -62,7 +62,7 @@ func TestNoteWindowTypesAndCloses(t *testing.T) {
 	// Escape closes the window, landing what was unsaved. There is no
 	// native window in this test, so the close reaches the session and its
 	// file; the text stays in memory for the next open.
-	n.draft += "\n– 刚打的最后一句"
+	n.draft.Set(n.draft.Peek() + "\n– 刚打的最后一句")
 	view.Frame()
 	view.Key(0, ui.KeyEscape)
 	view.Frame()
@@ -78,7 +78,7 @@ func TestNoteWindowTypesAndCloses(t *testing.T) {
 // one shows, and what the card draws in between.
 func TestNoteReopensWithTheFile(t *testing.T) {
 	h, n := noteTestRakko(t)
-	n.draft = "# 关窗前的最后一句\n"
+	n.draft.Set("# 关窗前的最后一句\n")
 	n.flush()
 
 	// A fresh session over the same folder, as the next launch has it.

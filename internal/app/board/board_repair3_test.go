@@ -77,7 +77,7 @@ func TestBoardChromeFitsAllWidths(t *testing.T) {
 	_, b := boardTestRakko(t)
 	l := locales.In("zh-Hans")
 	for _, w := range []int{480, 560, 640, 760, 860, 960, 1010, 1040, 1280} {
-		view := ui.NewTester(b.boardView, w, 620)
+		view := ui.NewTester(b.boardView, float32(w), 620)
 		view.SetLocale("zh-Hans")
 		view.Frame()
 		view.Frame()
@@ -85,7 +85,7 @@ func TestBoardChromeFitsAllWidths(t *testing.T) {
 			if err := view.Click(label); err != nil {
 				t.Fatalf("w=%d: %q not clickable: %v", w, label, err)
 			}
-			view.CloseMenu()
+			view.Key(0, ui.KeyEscape)
 			view.Frame()
 		}
 		if w == 760 || w == 960 {
@@ -106,7 +106,7 @@ func TestBoardPastePrefersInternalWhenClipboardUnchanged(t *testing.T) {
 
 	origStamp, origImg := b.seams.ClipboardFingerprint, b.seams.ReadClipboardImage
 	t.Cleanup(func() { b.seams.ClipboardFingerprint, b.seams.ReadClipboardImage = origStamp, origImg })
-	b.seams.ClipboardFingerprint = func(*ui.Context) string { return "same" }
+	b.seams.ClipboardFingerprint = func() string { return "same" }
 	pngData := makeBoardTestPNG(40, 30, colorA, colorB)
 	b.seams.ReadClipboardImage = func() []byte { return pngData }
 
@@ -124,7 +124,7 @@ func TestBoardPastePrefersInternalWhenClipboardUnchanged(t *testing.T) {
 	}
 
 	// A newer system clipboard wins: paste inserts the image.
-	b.seams.ClipboardFingerprint = func(*ui.Context) string { return "newer" }
+	b.seams.ClipboardFingerprint = func() string { return "newer" }
 	view.Key(ui.Cmd, ui.KeyV)
 	view.Frame()
 	foundImage := false
@@ -203,7 +203,7 @@ func TestBoardCompactMoreToolsMenu(t *testing.T) {
 	l := locales.In("zh-Hans")
 	for _, w := range []int{480, 560, 640, 760} {
 		_, b := boardTestRakko(t)
-		view := ui.NewTester(b.boardView, w, 620)
+		view := ui.NewTester(b.boardView, float32(w), 620)
 		view.SetLocale("zh-Hans")
 		view.Frame()
 		view.Frame()
@@ -266,7 +266,7 @@ func TestBoardCompactMoreToolsMenu(t *testing.T) {
 func TestBoardShiftDiscreteWheelPansHorizontally(t *testing.T) {
 	_, b := boardTestRakko(t)
 	before := b.ed.Cam()
-	if !b.handleCanvasInput(nil, ui.InputEvent{Kind: ui.InputScroll, Mods: ui.Shift, DY: 50, X: 400, Y: 300}) {
+	if !b.handleBoardScroll(ui.ScrollEvent{Mods: ui.Shift, DY: 50, X: 400, Y: 300}) {
 		t.Fatal("Shift+wheel not consumed")
 	}
 	after := b.ed.Cam()
@@ -278,7 +278,7 @@ func TestBoardShiftDiscreteWheelPansHorizontally(t *testing.T) {
 func TestBoardDiscreteCmdWheelZooms(t *testing.T) {
 	_, b := boardTestRakko(t)
 	before := b.ed.Cam().Z
-	if !b.handleCanvasInput(nil, ui.InputEvent{Kind: ui.InputScroll, Mods: ui.Cmd, DY: -40, X: 400, Y: 300}) {
+	if !b.handleBoardScroll(ui.ScrollEvent{Mods: ui.Cmd, DY: -40, X: 400, Y: 300}) {
 		t.Fatal("Cmd+wheel not consumed")
 	}
 	if b.ed.Cam().Z <= before {
@@ -584,7 +584,7 @@ func TestBoardFontButtonsCompleteAtNarrowWidths(t *testing.T) {
 		names := []string{l.BoardPropFontSketch(), l.BoardPropFontSans(), l.BoardPropFontSerif(), l.BoardPropFontMono()}
 		for _, w := range []int{480, 760} {
 			_, b := boardTestRakko(t)
-			view := ui.NewTester(b.boardView, w, 620)
+			view := ui.NewTester(b.boardView, float32(w), 620)
 			view.SetLocale(lang)
 			view.Frame()
 			view.Frame()
@@ -738,9 +738,9 @@ func TestBoardContextMenuPasteUsesSystemClipboard(t *testing.T) {
 
 	// Blank canvas with empty internal clipboard + external clipboard text.
 	view.SetClipboard("右键粘贴文字")
-	view.RightClickAt(320, 260)
+	view.RightClickAt(ui.Point{X: 320, Y: 260})
 	view.Frame()
-	if err := view.ChooseMenuItem(l.BoardCtxPaste()); err != nil {
+	if err := chooseMenu(view, l.BoardCtxPaste()); err != nil {
 		t.Fatalf("context menu paste with external text failed: %v", err)
 	}
 	view.Frame()
@@ -760,9 +760,9 @@ func TestBoardContextMenuPasteUsesSystemClipboard(t *testing.T) {
 	view.Key(ui.Cmd, ui.KeyC)
 	view.Frame()
 	view.SetClipboard("外部最新文本")
-	view.RightClickAt(150, 150)
+	view.RightClickAt(ui.Point{X: 150, Y: 150})
 	view.Frame()
-	if err := view.ChooseMenuItem(l.BoardCtxPaste()); err != nil {
+	if err := chooseMenu(view, l.BoardCtxPaste()); err != nil {
 		t.Fatalf("selection context menu paste failed: %v", err)
 	}
 	view.Frame()
@@ -789,9 +789,9 @@ func TestBoardPageMenusAndDeleteConfirmUseLocalizedTitle(t *testing.T) {
 	view.Frame()
 	view.Frame()
 
-	view.RightClickAt(140, 140)
+	view.RightClickAt(ui.Point{X: 140, Y: 140})
 	view.Frame()
-	if err := view.ChooseMenuItem(l.BoardPageMoveTo(), "页面 2"); err != nil {
+	if err := chooseMenu(view, l.BoardPageMoveTo(), "页面 2"); err != nil {
 		t.Fatalf("MoveTo submenu did not show localized '页面 2': %v", err)
 	}
 	view.Frame()
@@ -801,6 +801,7 @@ func TestBoardPageMenusAndDeleteConfirmUseLocalizedTitle(t *testing.T) {
 
 	b.ed.SwitchPage(p1.ID)
 	b.confirmPageDelete = true
+	b.invalidate()
 	view.Frame()
 	view.Frame()
 	wantConfirm := l.BoardPageDeleteConfirm("页面 1")

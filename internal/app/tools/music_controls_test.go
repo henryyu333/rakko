@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,8 +29,8 @@ func TestVolumeRowPollsWhenPanelHidden(t *testing.T) {
 	h := newFixtureHost()
 	h.visible = false
 	m := NewMusic(h, nil, MusicSeams{Level: vol.level, Set: vol.set})
-	view := ui.NewTester(func(c *ui.Context) {
-		m.VolumeRow(c, "pin-vol", 12, 6)
+	view := ui.NewTester(func() {
+		m.VolumeRow("pin-vol", 12, 6)
 	}, 240, 48)
 	view.Frame()
 	if !m.out.ok || m.out.v != 0.25 {
@@ -49,14 +50,14 @@ func TestVolumeRowPollsWhenPanelHidden(t *testing.T) {
 func TestRailCanceledReleaseCommitsNothing(t *testing.T) {
 	var d railDrag
 	var commits []float32
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).FillWidth().Children(func() {
-			rail(c, "r", "音量", 0.25, 20, 3, ui.RGB(255, 255, 255), true, &d,
-				func(f float32) { commits = append(commits, f) }).Grow(1)
+	view := ui.NewTester(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			rail("r", "音量", 0.25, 20, 3, style.RGB(255, 255, 255), true, &d,
+				func(f float32) { commits = append(commits, f) }).Style(style.Grow(1))
 		})
 	}, 200, 20)
 	view.Frame()
-	view.Press(160, 10)
+	view.PressButton(ui.Point{X: 160, Y: 10}, 0, 1)
 	if !d.drag {
 		t.Fatal("the press did not grab the rail")
 	}
@@ -67,8 +68,8 @@ func TestRailCanceledReleaseCommitsNothing(t *testing.T) {
 	if d.drag {
 		t.Fatal("the canceled release left the drag on")
 	}
-	view.Press(160, 10)
-	view.Release(160, 10)
+	view.PressButton(ui.Point{X: 160, Y: 10}, 0, 1)
+	view.ReleaseButton(ui.Point{X: 160, Y: 10}, 0)
 	if len(commits) != 1 || math.Abs(float64(commits[0]-0.8)) > 0.01 {
 		t.Fatalf("release commits = %v, want one at 0.8", commits)
 	}

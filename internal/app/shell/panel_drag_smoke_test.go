@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
 	"rakko/internal/settings"
@@ -213,7 +212,7 @@ func TestIslandPanelDragSmoke(t *testing.T) {
 	var findErr string
 	onMain(func() {
 		f := a.win.Bounds()
-		view := ui.NewTester(a.view, f.Width, f.Height)
+		view := newRealTester(a.view, float32(f.Width), float32(f.Height))
 		view.Frame()
 		var target panelPage
 		for _, p := range a.navPages() {

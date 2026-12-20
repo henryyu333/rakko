@@ -8,6 +8,7 @@ import (
 	"image"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/aiusage"
@@ -106,7 +107,7 @@ func (m *NowPlaying) Seed(st platform.NowPlayingState, have bool) {
 }
 
 // SetArtwork replaces the picture and its equalizer tint.
-func (m *NowPlaying) SetArtwork(art *ui.Bitmap, color ui.Color) {
+func (m *NowPlaying) SetArtwork(art *ui.Bitmap, color style.Color) {
 	m.art, m.artColor = art, color
 }
 

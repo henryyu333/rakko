@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	appupdate "rakko/internal/app/update"
 )
@@ -19,7 +18,7 @@ func TestUnarmedToastReadInPanelDoesNotReplay(t *testing.T) {
 		t.Run(map[bool]string{false: "fresh", true: "hovered"}[hover], func(t *testing.T) {
 			a := motionWindow()
 			a.peeking = hover
-			view := ui.NewTester(a.view, sheetW, panelTestH)
+			view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 			a.toastStatus("已转换 3 项", time.Now().Add(8*time.Second), statusOK)
 			if hover {
 				view.Frame()

@@ -40,7 +40,7 @@ func TestSettingsAIUsageCheckboxDoesNotStickDrag(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing row %s", target)
 		}
-		view.Move(r.X+r.W/2, r.Y+r.H/2)
+		view.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		view.Frame()
 	}
 
@@ -76,21 +76,21 @@ func TestSettingsAIUsageDragHandleReorders(t *testing.T) {
 	}
 
 	held = true
-	view.Press(glmRect.X+40, glmRect.Y+glmRect.H/2)
+	view.PressButton(ui.Point{X: glmRect.X + 40, Y: glmRect.Y + glmRect.H/2}, 0, 1)
 	view.Frame()
 	// Small jitter below slop must not reorder.
-	view.Move(glmRect.X+42, glmRect.Y+glmRect.H/2+2)
+	view.MoveTo(ui.Point{X: glmRect.X + 42, Y: glmRect.Y + glmRect.H/2 + 2})
 	view.Frame()
 	if !slices.Equal(before, a.settings.AIUsage.OrderedQuotaTools()) {
 		t.Fatalf("reordered below drag slop: before=%v after=%v", before, a.settings.AIUsage.OrderedQuotaTools())
 	}
 
 	// Move across to Codex row to reorder.
-	view.Move(codexRect.X+40, codexRect.Y+codexRect.H/2)
+	view.MoveTo(ui.Point{X: codexRect.X + 40, Y: codexRect.Y + codexRect.H/2})
 	view.Frame()
 
 	held = false
-	view.Release(codexRect.X+40, codexRect.Y+codexRect.H/2)
+	view.ReleaseButton(ui.Point{X: codexRect.X + 40, Y: codexRect.Y + codexRect.H/2}, 0)
 	view.Frame()
 
 	reordered := slices.Clone(a.settings.AIUsage.OrderedQuotaTools())
@@ -103,7 +103,7 @@ func TestSettingsAIUsageDragHandleReorders(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Kimi row")
 	}
-	view.Move(kimiRect.X+10, kimiRect.Y+kimiRect.H/2)
+	view.MoveTo(ui.Point{X: kimiRect.X + 10, Y: kimiRect.Y + kimiRect.H/2})
 	view.Frame()
 	if !slices.Equal(reordered, a.settings.AIUsage.OrderedQuotaTools()) {
 		t.Fatalf("order changed while hovering after release: want=%v got=%v", reordered, a.settings.AIUsage.OrderedQuotaTools())
@@ -296,12 +296,12 @@ func TestCodexResetBusyAndAfterEvidence(t *testing.T) {
 				fn()
 			}
 		})
-	view := ui.NewTester(a.view, theme.SheetW, theme.SheetH)
+	view := newRealTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
 	view.SetLocale("zh-Hans")
 	view.SetScale(2)
 
 	codexRect, _ := view.Find("Codex")
-	view.Move(codexRect.X+codexRect.W/2, codexRect.Y+codexRect.H/2)
+	view.MoveTo(ui.Point{X: codexRect.X + codexRect.W/2, Y: codexRect.Y + codexRect.H/2})
 	view.Frame()
 	view.Frame()
 	hold = true

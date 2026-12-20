@@ -9,7 +9,6 @@ package board
 import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
 	"rakko/locales"
@@ -63,7 +62,7 @@ type Seams struct {
 
 	ReadClipboardImage   func() []byte
 	WriteClipboardData   func(transfer.Data, bool) error
-	ClipboardFingerprint func(*ui.Context) string
+	ClipboardFingerprint func() string
 }
 
 // withDefaults fills every seam the caller left zero with the real call, so

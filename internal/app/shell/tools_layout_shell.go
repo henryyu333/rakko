@@ -122,6 +122,7 @@ func (a *rakko) mutateToolsWrite(fn func(*layout.Layout) bool, deferWrite bool) 
 		}
 	}
 	a.toolsLay = &l
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -286,6 +287,7 @@ func (a *rakko) resetToolsEdit() {
 	}
 	if p := a.toolsPage(); p != nil {
 		p.EndEditing()
+		a.invalidatePanelView()
 		if a.win != nil {
 			a.win.Invalidate()
 		}

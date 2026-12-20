@@ -49,7 +49,7 @@ func TestTimerPresetThenStart(t *testing.T) {
 	if !ok {
 		t.Fatalf("the 10-minute preset is missing; texts %v", view.Texts())
 	}
-	view.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	view.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	view.Frame()
 	if m.Phase() != apptools.TimerIdle || m.Duration() != 10*time.Minute {
 		t.Fatalf("choosing 10 minutes = phase %v dur %v, want still idle", m.Phase(), m.Duration())
@@ -61,7 +61,7 @@ func TestTimerPresetThenStart(t *testing.T) {
 	if !ok {
 		t.Fatalf("▶ is missing from the idle card; texts %v", view.Texts())
 	}
-	view.ClickAt(start.X+start.W/2, start.Y+start.H/2)
+	view.ClickAt(ui.Point{X: start.X + start.W/2, Y: start.Y + start.H/2})
 	view.Frame()
 	if m.Phase() != apptools.TimerRunning || !m.EndsAt().Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("▶ started phase %v end %v, want 10 minutes from now", m.Phase(), m.EndsAt())
@@ -81,7 +81,7 @@ func TestTimerPlusOneMinute(t *testing.T) {
 	if !ok {
 		t.Fatalf("the +1 分钟 pill is missing; texts %v", view.Texts())
 	}
-	view.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	view.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	view.Frame()
 	if !m.EndsAt().Equal(now.Add(6 * time.Minute)) {
 		t.Fatalf("+1 minute ended at %v, want %v", m.EndsAt(), now.Add(6*time.Minute))
@@ -225,7 +225,7 @@ func TestTimerEditCardStartsFromPlay(t *testing.T) {
 	if !ok {
 		t.Fatalf("the idle reading is missing; texts %v", view.Texts())
 	}
-	view.ClickAt(hero.X+hero.W/2, hero.Y+hero.H/2)
+	view.ClickAt(ui.Point{X: hero.X + hero.W/2, Y: hero.Y + hero.H/2})
 	view.Frame()
 	if !m.HasEdit() {
 		t.Fatalf("the reading did not open the editor; texts %v", view.Texts())
@@ -234,7 +234,7 @@ func TestTimerEditCardStartsFromPlay(t *testing.T) {
 	if !ok {
 		t.Fatalf("the edit state lost its presets; texts %v", view.Texts())
 	}
-	view.ClickAt(preset.X+preset.W/2, preset.Y+preset.H/2)
+	view.ClickAt(ui.Point{X: preset.X + preset.W/2, Y: preset.Y + preset.H/2})
 	view.Frame()
 	if !m.HasEdit() {
 		t.Fatal("choosing a preset closed the editor")
@@ -246,7 +246,7 @@ func TestTimerEditCardStartsFromPlay(t *testing.T) {
 	if !ok {
 		t.Fatalf("the edit state has no ▶; texts %v", view.Texts())
 	}
-	view.ClickAt(start.X+start.W/2, start.Y+start.H/2)
+	view.ClickAt(ui.Point{X: start.X + start.W/2, Y: start.Y + start.H/2})
 	view.Frame()
 	if m.Phase() != apptools.TimerRunning || !m.EndsAt().Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("▶ started phase %v end %v, want 10 minutes from now", m.Phase(), m.EndsAt())
@@ -265,23 +265,23 @@ func TestCardHeroRollRequestsFrames(t *testing.T) {
 	view := toolsTester(a)
 	view.Frame()
 	view.Frame()
-	if view.FramePending() {
+	if view.Animating() {
 		t.Fatal("a settled card still asks for a frame")
 	}
 	m.SetDuration(10 * time.Minute)
 	m.Refresh()
 	view.Frame()
-	if !view.FramePending() {
+	if !view.Animating() {
 		t.Fatal("the hero change did not ask for the next frame")
 	}
 	view.Advance(100 * time.Millisecond)
 	view.Frame()
-	if !view.FramePending() {
+	if !view.Animating() {
 		t.Fatal("the roll stopped asking for frames mid-flight")
 	}
 	view.Advance(300 * time.Millisecond)
 	view.Frame()
-	if view.FramePending() {
+	if view.Animating() {
 		t.Fatal("the settled hero still asks for frames")
 	}
 }
@@ -319,7 +319,7 @@ func TestTimerActionRowFadesOnPhaseChange(t *testing.T) {
 	if !ok {
 		t.Fatalf("▶ is missing: %v", view.Texts())
 	}
-	view.ClickAt(start.X+start.W/2, start.Y+start.H/2)
+	view.ClickAt(ui.Point{X: start.X + start.W/2, Y: start.Y + start.H/2})
 	view.Frame()
 	if m.Phase() != apptools.TimerRunning {
 		t.Fatalf("▶ did not start the timer: %v", m.Phase())
@@ -359,7 +359,7 @@ func TestAwakeRingSettlesBetweenWholeSeconds(t *testing.T) {
 	view.Advance(470 * time.Millisecond)
 	now = base.Add(470 * time.Millisecond)
 	view.Frame()
-	if view.FramePending() {
+	if view.Animating() {
 		t.Fatal("the awake ring still asks for frames between whole seconds")
 	}
 }

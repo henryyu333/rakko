@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -124,6 +125,7 @@ func (s *shotSession) createTextFromDraft() {
 	}
 	s.lowerForText()
 	s.textBoxH = 0
+	s.bumpEditor()
 }
 
 // editText opens a finished annotation for editing with its own width,
@@ -148,6 +150,7 @@ func (s *shotSession) editText(index int) {
 	s.textBoxH = 0
 	s.color, s.width = an.color, an.width
 	s.textMoveReset()
+	s.bumpEditor()
 	s.invalidate()
 }
 
@@ -189,6 +192,8 @@ func (s *shotSession) finishText() {
 			a: te.at, text: text, boxW: te.width})
 	}
 	s.focusRoot = true
+	s.bumpEditor()
+	s.bumpFocus()
 	s.layoutBar()
 	s.invalidate()
 }
@@ -202,7 +207,11 @@ func shotSameText(a, b shotAnnotation) bool {
 
 // measureTexts caches every finished text's box for hit testing. The
 // editing box is measured separately as it is built.
-func (s *shotSession) measureTexts(c *ui.Context) {
+func (s *shotSession) measureTexts() {
+	c := s.viewCtx
+	if c == nil {
+		return
+	}
 	s.textRects = s.textRects[:0]
 	for i, an := range s.hist.annots {
 		if an.tool != shotToolText || an.text == "" {
@@ -212,7 +221,8 @@ func (s *shotSession) measureTexts(c *ui.Context) {
 			continue
 		}
 		w := float32(an.boxW)
-		tw, th := c.MeasureText(w, ui.Span{Text: an.text, Size: shotAnnotationTextSize(an)})
+		layout := c.ShapeText(an.text, style.FontSize(shotAnnotationTextSize(an)), w)
+		tw, th := layout.Width, layout.Height
 		if an.boxW <= 0 {
 			w = tw
 		}
@@ -312,6 +322,10 @@ func (s *shotSession) textDragTo(p mygo.Point, area mygo.Rectangle) {
 		right := clampInt(p.X, frameX+minFrame, s.sel.X+s.sel.Width)
 		te.width = right - frameX - 2*shotTextBoxPadX
 	}
+	if s.text != nil {
+		s.reflowText(s.text)
+		s.bumpEditStyle()
+	}
 	s.invalidate()
 }
 
@@ -325,21 +339,48 @@ func (s *shotSession) textRectOf(index int) (shotTextRect, bool) {
 	return shotTextRect{}, false
 }
 
+// reflowText measures te's wrapped text at its current width and updates
+// the cached editor box height.
+func (s *shotSession) reflowText(te *shotTextEdit) {
+	if te == nil {
+		return
+	}
+	if te.textSig != nil {
+		te.text = te.textSig.Peek()
+	}
+	c := te.ctx
+	if c == nil {
+		c = s.viewCtx
+	}
+	if c == nil {
+		return
+	}
+	layout := c.ShapeText(te.text, style.FontSize(te.size()), float32(te.width))
+	s.textBoxH = max(int(math.Ceil(float64(layout.Height))), int(math.Ceil(float64(te.size())*1.2)))
+}
+
+func (s *shotSession) editorStyleChanged(te *shotTextEdit) {
+	if te == nil {
+		return
+	}
+	s.reflowText(te)
+	s.bumpEditStyle()
+}
+
 // buildTextEditor puts the real text control over the frozen picture at
 // the box's place, then the invisible strips that move or resize the box.
-func (s *shotSession) buildTextEditor(c *ui.Context, d *shotDisplay) {
+func (s *shotSession) buildTextEditor(d *shotDisplay) {
+	c := ui.Current()
 	te := s.text
-	size := te.size()
-	w := float32(te.width)
-	_, h := c.MeasureText(w, ui.Span{Text: te.text, Size: size})
-	s.textBoxH = max(int(math.Ceil(float64(h))), int(math.Ceil(float64(size)*1.2)))
-	area := ui.TextAreaBase(c.Key("shot-text-area"), &te.text).
-		Absolute().
-		Left(float32(te.at.X - d.Bounds.X)).Top(float32(te.at.Y - d.Bounds.Y)).
-		Width(w).Height(float32(s.textBoxH)).
-		FontSize(size).TextColor(te.color).Padding(0).
-		Background(ui.Transparent).Cursor(ui.CursorText).
-		Label("")
+	if te == nil {
+		return
+	}
+	te.ctx = c
+	if te.textSig == nil {
+		te.textSig = ui.NewSignal(te.text)
+	}
+	s.reflowText(te)
+	area := ui.TextAreaBase(te.textSig)
 	if te.focus {
 		// A nonactivating panel must be made key explicitly before the
 		// input method takes over.
@@ -348,80 +389,147 @@ func (s *shotSession) buildTextEditor(c *ui.Context, d *shotDisplay) {
 			d.win.Focus()
 		}
 		n := len([]rune(te.text))
-		area.Focus().SetTextSelection(n, n)
+		area.SetTextSelection(n, n)
+		area.AutoFocus()
 		te.focus = false
 	}
+	// Follow every value change, including an undo or redo that does not
+	// run OnChange: keep the plain copy, reflow, and repaint the overlay.
+	watchStarted := false
+	ui.Watch(te.textSig.Get, func(text, _ string) {
+		if !watchStarted {
+			watchStarted = true
+			return
+		}
+		te.text = text
+		s.editorStyleChanged(te)
+		s.invalidate()
+	})
 	area.OnTextKey(func(k ui.TextKey) bool {
 		if k.Key == ui.KeyEscape || k.Key == ui.KeyEnter && k.Mods&ui.Cmd != 0 {
 			te.text = k.Text()
 			s.finishText()
 			return true
 		}
-		// Enter, Space and the arrows belong to the input method while
-		// it composes Pinyin.
+		// Enter, Space and the arrows belong to the input method while it
+		// composes Pinyin.
 		return false
 	})
-	s.buildTextChrome(c, d)
+	area.Key("shot-text-area").Style(
+		style.Position(style.Absolute), style.Padding(0), style.Background(style.Transparent),
+		style.Cursor(style.CursorText),
+		style.Dynamic(func() style.Attr {
+			_ = s.editRev.Get()
+			t := s.text
+			if t == nil {
+				t = te
+			}
+			return style.Of(
+				style.Left(float32(t.at.X-d.Bounds.X)),
+				style.Top(float32(t.at.Y-d.Bounds.Y)),
+				style.Width(float32(t.width)),
+				style.Height(float32(s.textHeight(t))),
+				style.FontSize(t.size()),
+				style.TextColor(t.color),
+			)
+		}),
+	).Label("")
+	s.buildTextChrome(d)
+}
+
+// shotTextStripRect names one of the text box's invisible move strips or
+// width grips from the editing frame.
+func shotTextStripRect(key string, r mygo.Rectangle) mygo.Rectangle {
+	const edge = 4
+	grips := shotTextGrips(r)
+	switch key {
+	case "move-n":
+		return mygo.Rectangle{X: r.X, Y: r.Y - edge/2, Width: r.Width, Height: edge}
+	case "move-s":
+		return mygo.Rectangle{X: r.X, Y: r.Y + r.Height - edge/2, Width: r.Width, Height: edge}
+	case "move-w":
+		return mygo.Rectangle{X: r.X - edge/2, Y: r.Y, Width: edge, Height: r.Height}
+	case "move-e":
+		return mygo.Rectangle{X: r.X + r.Width - edge/2, Y: r.Y, Width: edge, Height: r.Height}
+	case "grip-w":
+		return grips[0]
+	case "grip-e":
+		return grips[1]
+	case "grip-se":
+		return grips[2]
+	}
+	return mygo.Rectangle{}
 }
 
 // buildTextChrome builds the invisible edge strips and the visible grips'
 // hit targets: dragging an edge moves the box, a grip changes its width.
-func (s *shotSession) buildTextChrome(c *ui.Context, d *shotDisplay) {
+func (s *shotSession) buildTextChrome(d *shotDisplay) {
 	te := s.text
-	r := shotTextFrameRect(te.at, te.width, s.textHeight(te))
-	const edge = 4
-	grips := shotTextGrips(r)
+	if te == nil {
+		return
+	}
 	type strip struct {
 		key  string
-		rect mygo.Rectangle
-		cur  ui.Cursor
+		cur  style.CursorShape
 		mode shotTextDragMode
 	}
 	strips := []strip{
-		{"move-n", mygo.Rectangle{X: r.X, Y: r.Y - edge/2, Width: r.Width, Height: edge}, ui.CursorMove, shotTextDragMove},
-		{"move-s", mygo.Rectangle{X: r.X, Y: r.Y + r.Height - edge/2, Width: r.Width, Height: edge}, ui.CursorMove, shotTextDragMove},
-		{"move-w", mygo.Rectangle{X: r.X - edge/2, Y: r.Y, Width: edge, Height: r.Height}, ui.CursorMove, shotTextDragMove},
-		{"move-e", mygo.Rectangle{X: r.X + r.Width - edge/2, Y: r.Y, Width: edge, Height: r.Height}, ui.CursorMove, shotTextDragMove},
-		{"grip-w", grips[0], ui.CursorResizeEW, shotTextDragLeft},
-		{"grip-e", grips[1], ui.CursorResizeEW, shotTextDragRight},
-		{"grip-se", grips[2], ui.CursorResizeNWSE, shotTextDragRight},
+		{"move-n", style.CursorMove, shotTextDragMove},
+		{"move-s", style.CursorMove, shotTextDragMove},
+		{"move-w", style.CursorMove, shotTextDragMove},
+		{"move-e", style.CursorMove, shotTextDragMove},
+		{"grip-w", style.CursorResizeEW, shotTextDragLeft},
+		{"grip-e", style.CursorResizeEW, shotTextDragRight},
+		{"grip-se", style.CursorResizeNWSE, shotTextDragRight},
 	}
 	for _, st := range strips {
-		local := st.rect
-		b := ui.Box(c.Key("shot-text-"+st.key)).Absolute().
-			Left(float32(local.X-d.Bounds.X)).Top(float32(local.Y-d.Bounds.Y)).
-			Size(float32(local.Width), float32(local.Height)).
-			Background(ui.Transparent).Cursor(st.cur).KeepFocus()
-		if st.mode != shotTextDragMove {
+		key, cur, mode := st.key, st.cur, st.mode
+		b := ui.Box().Key("shot-text-"+key).Style(
+			style.Position(style.Absolute), style.Background(style.Transparent), style.Cursor(cur),
+			style.Dynamic(func() style.Attr {
+				_ = s.editRev.Get()
+				t := s.text
+				if t == nil {
+					t = te
+				}
+				frame := shotTextFrameRect(t.at, t.width, s.textHeight(t))
+				local := shotTextStripRect(key, frame)
+				return style.Of(
+					style.Left(float32(local.X-d.Bounds.X)),
+					style.Top(float32(local.Y-d.Bounds.Y)),
+					style.Width(float32(local.Width)),
+					style.Height(float32(local.Height)),
+				)
+			}),
+		).KeepFocus()
+		if mode != shotTextDragMove {
 			// Grips paint over the control so its scrollbar or glyphs
 			// never hide them.
 			b.Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(r, ui.Hex("#FFFFFF"), 2)
-				p.Stroke(r, theme.Accent, 2, 1)
+				p.Fill(r, style.Hex("#FFFFFF"), 2)
+				p.Border(r, theme.Accent, 1, 2)
 			})
 		}
-		mode, origin := st.mode, local
-		b.HandleInput(func(ev ui.InputEvent) bool {
-			p := mygo.Point{X: origin.X + int(ev.X+0.5), Y: origin.Y + int(ev.Y+0.5)}
+		b.OnPointer(func(ev ui.PointerEvent) {
+			p := mygo.Point{
+				X: d.Bounds.X + int(ev.Window.X+0.5),
+				Y: d.Bounds.Y + int(ev.Window.Y+0.5),
+			}
 			switch ev.Kind {
-			case ui.InputPointerDown:
+			case ui.PointerPress:
 				if ev.Button != 0 {
-					return false
+					return
 				}
 				s.beginTextDrag(mode, p)
-				return true
-			case ui.InputPointerMove:
+			case ui.PointerMove:
 				if s.textDrag != nil {
 					s.textDragTo(p, d.Bounds)
-					return true
 				}
-			case ui.InputPointerUp:
+			case ui.PointerRelease:
 				if s.textDrag != nil {
 					s.textDrag = nil
-					return true
 				}
 			}
-			return false
 		})
 	}
 }
@@ -443,7 +551,7 @@ func (s *shotSession) drawTextFrame(p *ui.Painter, d *shotDisplay) {
 			X: float32(x - d.Bounds.X), Y: float32(draft.at.Y - d.Bounds.Y),
 			W: float32(width), H: float32(max(size*1.4, 12)),
 		}
-		p.Fill(r, ui.RGBA(0, 0, 0, 0.10), 2)
+		p.Fill(r, style.RGBA(0, 0, 0, 0.10), 2)
 		p.StrokeDashed(r, theme.Accent, 2, 1)
 		return
 	}
@@ -456,7 +564,7 @@ func (s *shotSession) drawTextFrame(p *ui.Painter, d *shotDisplay) {
 		X: float32(frame.X - d.Bounds.X), Y: float32(frame.Y - d.Bounds.Y),
 		W: float32(frame.Width), H: float32(frame.Height),
 	}
-	p.Fill(r, ui.RGBA(0, 0, 0, 0.10), 2)
-	p.Stroke(r, ui.RGBA(0, 0, 0, 0.35), 2, 1)
-	p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ui.RGBA(255, 255, 255, 0.75), 2, 1)
+	p.Fill(r, style.RGBA(0, 0, 0, 0.10), 2)
+	p.Border(r, style.RGBA(0, 0, 0, 0.35), 1, 2)
+	p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, style.RGBA(255, 255, 255, 0.75), 1, 2)
 }

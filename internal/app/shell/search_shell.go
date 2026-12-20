@@ -243,7 +243,9 @@ func (a *rakko) spotIcon(path string) *ui.Bitmap {
 		a.spotPending = make(map[string]bool)
 	}
 	a.spotPending[path] = true
-	go func() {
+	seam := a.seam()
+	fileIcon, runMain, goWork := seam.FileIcon, seam.RunOnMain, seam.GoWork
+	goWork(func() {
 		var b *ui.Bitmap
 		if filekind.ImageExts[strings.ToLower(filepath.Ext(path))] {
 			if img := photo.DecodeThumb(path); img != nil {
@@ -254,12 +256,12 @@ func (a *rakko) spotIcon(path string) *ui.Bitmap {
 		}
 		if b == nil {
 			var png []byte
-			a.seam().RunOnMain(func() { png = a.seam().FileIcon(path, 40) })
+			runMain(func() { png = fileIcon(path, 40) })
 			if len(png) > 0 {
 				b, _ = ui.DecodeBitmap(png)
 			}
 		}
-		a.onUI(func() {
+		runMain(func() {
 			delete(a.spotPending, path)
 			if a.quitting {
 				return
@@ -267,7 +269,7 @@ func (a *rakko) spotIcon(path string) *ui.Bitmap {
 			a.spotIcons[path] = b
 			a.invalidateHome()
 		})
-	}()
+	})
 	return nil
 }
 
@@ -293,6 +295,7 @@ func (a *rakko) invalidateHome() {
 	// The query, its scope or the index's hits changed: the grouped rows
 	// must be built again, even if a frame already asked for them.
 	a.homeRowsOK = false
+	a.invalidatePanelView()
 	if a.win != nil {
 		// An open bar's results sheet springs to a taller box: take the
 		// envelope before that spring starts. A closed or folding panel

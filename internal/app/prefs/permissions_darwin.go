@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -368,8 +369,8 @@ func (f *Feature) permissionCaption(l locales.Messages, permissions, missing []S
 // walk is what is running, and a quiet 停止 sits next to it. The relaunch
 // stage replaces the switch with the accent button: nothing is left to
 // switch until the app has restarted.
-func (f *Feature) settingsPermissionSwitch(c *ui.Context, permissions, missing []SystemPermission) {
-	l := l10n.Loc(c)
+func (f *Feature) settingsPermissionSwitch(permissions, missing []SystemPermission) {
+	l := l10n.Loc()
 	title := l.PermTitle()
 	caption := ""
 	switch {
@@ -379,43 +380,41 @@ func (f *Feature) settingsPermissionSwitch(c *ui.Context, permissions, missing [
 		caption = l.PermMissing(len(missing), permissionShortNames(missing))
 	}
 	if f.perm.stage == PermissionRelaunch {
-		ui.Row(c.Key("perm-row")).AlignItems(ui.Center).Gap(14).MinHeight(settingsui.RowMinHeight).
-			Padding(settingsui.RowPadY, settingsui.RowPadX).FillWidth().Children(func() {
-			permissionRowLabel(c, title, caption)
-			settingsAccentButton(c, "relaunch", l.PermRelaunchButton(), func() { f.RelaunchRakko() })
+		ui.Row().Key("perm-row").Style(style.Align(style.Center), style.Gap(14), style.MinHeight(settingsui.RowMinHeight), style.Padding(settingsui.RowPadY, settingsui.RowPadX), style.Width(style.Fill)).Children(func() {
+			permissionRowLabel(title, caption)
+			settingsAccentButton("relaunch", l.PermRelaunchButton(), func() { f.RelaunchRakko() })
 		})
 		return
 	}
 	on := len(missing) == 0 || f.perm.stage == PermissionWaiting
-	row := ui.ToggleBase(c.Key("toggle-permissions"), &on).FillWidth().AlignItems(ui.Center).
-		Gap(14).MinHeight(settingsui.RowMinHeight).Padding(settingsui.RowPadY, settingsui.RowPadX).Label(title)
-	if row.Hovered() {
-		row.Background(theme.SettingsRowHover)
-	}
+	onSig := ui.NewSignal(on)
+	row := ui.ToggleBase(onSig).Key("toggle-permissions").Style(
+		style.Width(style.Fill), style.Align(style.Center), style.Gap(14), style.MinHeight(settingsui.RowMinHeight),
+		style.Padding(settingsui.RowPadY, settingsui.RowPadX), style.Hover(style.Background(theme.SettingsRowHover)),
+	).Label(title)
 	var sw ui.Element
 	row.Children(func() {
-		permissionRowLabel(c, title, caption)
-		ui.Row(c.Key("perm-ctl")).AlignItems(ui.Center).Gap(8).Children(func() {
+		permissionRowLabel(title, caption)
+		ui.Row().Key("perm-ctl").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 			if f.perm.stage == PermissionWaiting {
-				settingsQuietButton(c, "stop", l.PermStop(), func() {
+				settingsQuietButton("stop", l.PermStop(), func() {
 					f.StopPermissionFlow()
 					f.repaint()
 				})
 			}
-			sw = Switch(c, &on, title)
+			sw = Switch(onSig, title)
 		})
 	})
-	if row.Changed() || sw.Changed() {
-		f.applyPermissionSwitch(on)
-	}
+	row.OnChange(func() { f.applyPermissionSwitch(onSig.Peek()) })
+	sw.OnChange(func() { f.applyPermissionSwitch(onSig.Peek()) })
 }
 
 // permissionRowLabel is the switch row's left column.
-func permissionRowLabel(c *ui.Context, title, caption string) {
-	ui.Column(c.Key("perm-k")).Gap(1).Grow(1).MinWidth(0).Children(func() {
-		settingsui.Label(c, title, 13, 400).TextColor(theme.Ink)
+func permissionRowLabel(title, caption string) {
+	ui.Column().Key("perm-k").Style(style.Gap(1), style.Grow(1), style.MinWidth(0)).Children(func() {
+		settingsui.Label(title, 13, 400).Style(style.TextColor(theme.Ink))
 		if caption != "" {
-			settingsui.Text(c, caption, 11.5).TextColor(theme.SettingsInkMuted)
+			settingsui.Text(caption, 11.5).Style(style.TextColor(theme.SettingsInkMuted))
 		}
 	})
 }
@@ -438,35 +437,32 @@ func (f *Feature) applyPermissionSwitch(on bool) {
 }
 
 // settingsAccentButton is the compact accent button used by the relaunch step.
-func settingsAccentButton(c *ui.Context, key, label string, fn func()) {
-	b := ui.ButtonBase(c.Key("perm-"+key)).Height(26).Radius(7).Padding(0, 12, 0, 12).
-		Background(theme.Accent).Center().Label(label)
-	if b.Pressed() {
-		b.Background(theme.AccentPressed)
-	} else if b.Hovered() {
-		b.Background(theme.AccentHover)
-	}
+func settingsAccentButton(key, label string, fn func()) {
+	b := ui.ButtonBase().Key("perm-"+key).Style(
+		style.Height(26), style.Radius(7), style.Padding(0, 12, 0, 12), style.Background(theme.Accent),
+		style.Hover(style.Background(theme.AccentHover)), style.Pressed(style.Background(theme.AccentPressed)),
+		style.Align(style.Center), style.Justify(style.Center),
+	).Label(label)
 	b.Children(func() {
-		settingsui.Text(c, label, 12).SingleLine().FontWeight(700).TextColor(ui.RGB(255, 255, 255))
+		settingsui.Text(label, 12).Style(style.SingleLine(true), style.FontWeight(style.Weight(700)), style.TextColor(style.RGB(255, 255, 255)))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		fn()
-	}
+	})
 }
 
 // settingsQuietButton is the secondary button used by 停止.
-func settingsQuietButton(c *ui.Context, key, label string, fn func()) {
-	b := ui.ButtonBase(c.Key("perm-"+key)).Height(26).Radius(7).Padding(0, 12, 0, 12).
-		Background(theme.SettingsControl).Center().Label(label)
-	if b.Hovered() {
-		b.Background(theme.SettingsControlHover)
-	}
+func settingsQuietButton(key, label string, fn func()) {
+	b := ui.ButtonBase().Key("perm-"+key).Style(
+		style.Height(26), style.Radius(7), style.Padding(0, 12, 0, 12), style.Background(theme.SettingsControl),
+		style.Hover(style.Background(theme.SettingsControlHover)), style.Align(style.Center), style.Justify(style.Center),
+	).Label(label)
 	b.Children(func() {
-		settingsui.Text(c, label, 12).SingleLine().TextColor(theme.Ink)
+		settingsui.Text(label, 12).Style(style.SingleLine(true), style.TextColor(theme.Ink))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		fn()
-	}
+	})
 }
 
 // SystemPermissions is the list in the source language, for tests and

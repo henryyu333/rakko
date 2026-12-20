@@ -1604,6 +1604,7 @@ func (a *rakko) setPeek(peek bool) {
 		a.beginSurfaceHold()
 	}
 	a.syncMousePassThrough()
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -1833,6 +1834,10 @@ func (a *rakko) show(edge bool) {
 	if a.level == 2 && a.tab == pageTools && a.sysmonWidget() != nil {
 		a.sysmonWidget().Wake(time.Now())
 	}
+	// Level-2 opens and headless surfaces never reach takeKeyboard's
+	// invalidation; publish the opening to the retained tree so the first
+	// frame already draws the page behind the spring.
+	a.invalidatePanelView()
 }
 
 // Global hotkey seams: holdKeys/releaseKeys register and unregister the
@@ -1957,7 +1962,7 @@ func (a *rakko) escape() {
 		return
 	}
 	if a.tab == pageClipboard && a.search != "" {
-		a.search = ""
+		a.setClipSearch("")
 		if a.win != nil {
 			a.win.Invalidate()
 		}
@@ -2025,6 +2030,7 @@ func (a *rakko) leaveFocusMode() {
 	// The window level follows the mode: without the keyboard the shell
 	// goes back above the menu bar, so its top band takes presses again.
 	a.syncMousePassThrough()
+	a.invalidatePanelView()
 	// The panel stays open, so the hand-back must not hide this app: the
 	// close path's fallback (ResignSelf) would take the notch window with
 	// it when the remembered app is gone. Only the close may resign.
@@ -2115,6 +2121,7 @@ func (a *rakko) hide(exit hideExit) {
 	if restore {
 		a.activatePreviousApp(prev)
 	}
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -2126,6 +2133,7 @@ func (a *rakko) finishClose() {
 	a.closeAt = time.Time{}
 	a.closeFrom, a.contentFrom = 0, 0
 	a.focusMode, a.tab, a.tabFrom, a.search = false, pageTray, pageTray, ""
+	a.syncSearchSignals()
 	a.trayFeature().ClearReveal()
 	a.resetHomeSearch()
 	a.tabAt = time.Time{}
@@ -2144,6 +2152,7 @@ func (a *rakko) finishClose() {
 	a.resetToolsEdit()      // 工具页的编辑与目录不跨收起保留
 	a.music().ResetOutput() // the output device may have changed while closed
 	a.selection.Clear()
+	a.notifySelection()
 }
 
 // animate updates the shell drawing; idle/peek retain one native surface.

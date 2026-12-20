@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
 	"rakko/internal/settings"
@@ -534,7 +533,7 @@ func TestIslandSheetShowsDownloadChip(t *testing.T) {
 	dl := apptools.NewDownloadsForTest(a, []apptools.DownloadFile{{Name: "a.zip", Done: 42, Total: 100}})
 	mountDownloads(a, dl)
 	a.modules = []module{downloadsModule{dl}}
-	view := ui.NewTester(a.view, 470, 320)
+	view := newRealTester(a.view, 470, 320)
 	view.Frame()
 	if !view.HasText("下载 a.zip") {
 		t.Fatalf("the download chip is missing from the island sheet: %v", view.Texts())
@@ -543,6 +542,7 @@ func TestIslandSheetShowsDownloadChip(t *testing.T) {
 	// only the settings button.
 	a.level = 1
 	a.visible = true
+	a.invalidatePanelView()
 	view.Frame()
 	if view.HasText("下载 a.zip") {
 		t.Fatal("the overview shows the band chips")

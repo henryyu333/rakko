@@ -29,7 +29,7 @@ func TestClipboardSearchClearKeepsFocus(t *testing.T) {
 	if !view.Focused(l.PanelSearch()) {
 		t.Fatal("the search field did not take the focus")
 	}
-	a.search = "beta"
+	a.setClipSearch("beta")
 	view.Frame()
 	if got := clipTexts(a); !slices.Equal(got, []string{"beta two"}) {
 		t.Fatalf("search filtered to %v", got)
@@ -64,7 +64,7 @@ func TestClipboardRowHoverActions(t *testing.T) {
 	if !ok {
 		t.Fatalf("row did not draw: %v", view.Texts())
 	}
-	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	view.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	view.Frame()
 	view.Frame()
 	if !view.HasText(l.ItemPin()) || !view.HasText(l.ItemRemove()) {
@@ -96,7 +96,7 @@ func TestClipboardRowHoverActions(t *testing.T) {
 	if !ok {
 		t.Fatalf("second row did not draw: %v", view.Texts())
 	}
-	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	view.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	view.Frame()
 	view.Frame()
 	if err := view.Click(l.ItemRemove()); err != nil {
@@ -130,17 +130,19 @@ func TestTrayTileHoverRemove(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	a.changed(nil)
 	view.Frame()
 	if err := a.store.SetPinned(a.store.Items[findItem(a.store.Items, "tray two")].ID, true); err != nil {
 		t.Fatal(err)
 	}
+	a.changed(nil)
 	view.Frame()
 
 	row, ok := view.Find("tray one")
 	if !ok {
 		t.Fatalf("tray tile did not draw: %v", view.Texts())
 	}
-	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	view.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	view.Frame()
 	view.Frame()
 	if !view.HasText(l.TrayRemove()) {
@@ -162,7 +164,7 @@ func TestTrayTileHoverRemove(t *testing.T) {
 	if !ok {
 		t.Fatalf("pinned tile did not draw: %v", view.Texts())
 	}
-	view.Move(pinned.X+pinned.W/2, pinned.Y+pinned.H/2)
+	view.MoveTo(ui.Point{X: pinned.X + pinned.W/2, Y: pinned.Y + pinned.H/2})
 	view.Frame()
 	view.Frame()
 	if view.HasText(l.TrayRemove()) {
@@ -194,7 +196,7 @@ func TestPolish1189ClipboardTrayShots(t *testing.T) {
 	if !ok {
 		t.Fatalf("clipboard shot row missing: %v", view.Texts())
 	}
-	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	view.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	view.Frame()
 	view.Frame()
 	saveTestShot(t, "polish1189", "clipboard-page.png", view.Image())
@@ -207,7 +209,7 @@ func TestPolish1189ClipboardTrayShots(t *testing.T) {
 	if !ok {
 		t.Fatalf("clipboard swatch shot row missing: %v", view.Texts())
 	}
-	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	view.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	view.Frame()
 	view.Frame()
 	saveTestShot(t, "polish1189", "clipboard-page-swatches.png", view.Image())
@@ -224,7 +226,10 @@ func TestPolish1189ClipboardTrayShots(t *testing.T) {
 	tray.SetScale(2)
 	tray.SetDark(true)
 	tray.Frame()
-	if err := tray.ClickWith(ui.Cmd, "release-notes.zip"); err != nil {
+	tray.HoldModifiers(ui.Cmd)
+	err := tray.Click("release-notes.zip")
+	tray.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	tray.Frame()
@@ -232,7 +237,7 @@ func TestPolish1189ClipboardTrayShots(t *testing.T) {
 	if !ok {
 		t.Fatalf("tray shot tile missing: %v", tray.Texts())
 	}
-	tray.Move(tile.X+tile.W/2, tile.Y+tile.H/2)
+	tray.MoveTo(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2})
 	tray.Frame()
 	tray.Frame()
 	if !tray.HasText(l.TrayRemove()) {

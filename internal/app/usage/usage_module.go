@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"rakko/internal/aiusage"
 	"rakko/internal/settings"
 )
@@ -186,6 +188,9 @@ type Feature struct {
 	workGen    int
 	workCtx    context.Context
 	workCancel context.CancelFunc
+
+	viewRev  *ui.Signal[int]
+	hoverRev *ui.Signal[int]
 }
 
 // New wires the AI 用量 page to the shell. The shell registers it as a
@@ -206,6 +211,8 @@ func NewWithSeams(host Host, deps Deps, seams Seams) *Feature {
 		quota:        map[aiusage.Tool]*usageQuotaState{},
 		sources:      map[aiusage.Tool]aiusage.QuotaSource{},
 		approvalWait: approvalWait,
+		viewRev:      ui.NewSignal(0),
+		hoverRev:     ui.NewSignal(0),
 	}
 	if deps.ApprovalWait > 0 {
 		f.approvalWait = deps.ApprovalWait
@@ -728,6 +735,7 @@ func (f *Feature) startClaudeLogin() {
 	f.claudeLogin = usageClaudeLogin{busy: true, cancel: cancel}
 	f.claudeLoginGen++
 	gen := f.claudeLoginGen
+	f.clearHover()
 	f.invalidate()
 	run := f.deps.LoginClaude
 	f.deps.GoWork(func() {
@@ -1009,6 +1017,12 @@ func (f *Feature) SourceOf(t aiusage.Tool) aiusage.QuotaSource {
 
 // refreshSources probes credential sources for all 8 quota tools off the main
 // thread and caches the results for the Settings UI.
+// SettingsChanged rebuilds the page after the preferences its drawing reads
+// (quota cards, used/left, language) change outside the page's own handlers.
+func (f *Feature) SettingsChanged() {
+	f.bumpView()
+}
+
 func (f *Feature) RefreshSources(force bool) {
 	if f.deps.DetectSource == nil {
 		return
@@ -1070,6 +1084,7 @@ func (f *Feature) SaveAPIKey(t aiusage.Tool, key string) {
 // state changed: both draw this feature's answers (the panel's cards, the
 // Settings rows' credential sources), and neither redraws on its own.
 func (f *Feature) invalidate() {
+	f.bumpView()
 	if f.host == nil {
 		return
 	}

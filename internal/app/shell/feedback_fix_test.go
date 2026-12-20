@@ -39,7 +39,7 @@ func TestCapsuleOutranksThePlayer(t *testing.T) {
 		Playing: true, Title: "Song Title", Artist: "Artist", Duration: 200, Elapsed: 30,
 		Received: time.Now(),
 	}))
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已转换 3 项", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
 	if !view.HasText("已转换 3 项") {
@@ -63,13 +63,13 @@ func TestCapsuleOutranksThePlayer(t *testing.T) {
 // capsule with its words — retracting must not stick.
 func TestToastDuringFoldBackDrawsAgain(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("第一条", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
 	if !view.HasText("第一条") {
 		t.Fatal("the first capsule never drew")
 	}
-	a.fb.until = view.Now().Add(-time.Second) // expire on the fake clock
+	a.fb.until = time.Now().Add(-time.Second) // expired on both clocks
 	view.Frame()                              // fold takeoff: retracting set
 	view.Advance(80 * time.Millisecond)       // mid-fold
 	a.toastStatus("第二条", time.Now().Add(3*time.Second), statusOK)
@@ -90,13 +90,15 @@ func TestToastDuringFoldBackDrawsAgain(t *testing.T) {
 func TestJobStartDuringFoldBackDraws(t *testing.T) {
 	a := motionWindow()
 	a.fileopsFeature()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("旧消息", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
-	a.fb.until = view.Now().Add(-time.Second)
+	a.fb.until = time.Now().Add(-time.Second)
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(80 * time.Millisecond)
 	startLiveJob(a)
+	a.invalidatePanelView()
 	view.Frame()
 	if !a.fb.live {
 		t.Fatalf("the job did not take the folding capsule: text=%q live=%v", a.fb.text, a.fb.live)
@@ -112,10 +114,10 @@ func TestJobStartDuringFoldBackDraws(t *testing.T) {
 // spring, not just its first frame.
 func TestCapsuleFoldsBackOnTheRetractSpring(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已转换 3 项", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
-	a.fb.until = view.Now().Add(-time.Second)
+	a.fb.until = time.Now().Add(-time.Second)
 	view.Frame()
 	var curve []float32
 	for range 16 {
@@ -141,7 +143,7 @@ func TestCapsuleFoldsBackOnTheRetractSpring(t *testing.T) {
 // take it over and show it for its remaining time.
 func TestHideHandsTheFreshToastToTheCapsule(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.visible, a.progress = true, 1
 	a.toastStatus("已复制 · 在其他应用按 ⌘V 粘贴", time.Now().Add(3*time.Second), statusOK)
 	view.Frame() // the pill paints once
@@ -165,7 +167,7 @@ func TestHideHandsTheFreshToastToTheCapsule(t *testing.T) {
 // second capsule when the panel closes.
 func TestToastReadInThePanelDoesNotReplay(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已转换 3 项", time.Now().Add(8*time.Second), statusOK)
 	grownCapsule(a, view)
 	a.visible, a.progress = true, 1
@@ -187,7 +189,7 @@ func TestToastReadInThePanelDoesNotReplay(t *testing.T) {
 // only its remaining time afterwards — no fresh hold.
 func TestCapsuleToastKeepsItsClockAcrossAPanelVisit(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已转换 3 项", time.Now().Add(8*time.Second), statusOK)
 	grownCapsule(a, view)
 	if !a.fb.armed {
@@ -209,7 +211,7 @@ func TestCapsuleToastKeepsItsClockAcrossAPanelVisit(t *testing.T) {
 	// moves on Advance, and under -race the frames take longer than the
 	// advance does. Retire the fade on the tester's clock explicitly, or
 	// the panel reads as still closing and the capsule never draws.
-	a.closeAt = view.Now().Add(-2 * closeFade)
+	a.closeAt = time.Now().Add(-2 * closeFade) // fade is over on the tester clock too
 	a.progress = 0
 	view.Frame()
 	view.Advance(700 * time.Millisecond)
@@ -221,7 +223,7 @@ func TestCapsuleToastKeepsItsClockAcrossAPanelVisit(t *testing.T) {
 		t.Fatalf("the replay extended the hold: was %v off, now %v", until, a.fb.until)
 	}
 	// The pill and the capsule share one clock: the panel visit counted.
-	view.Advance(a.fb.until.Sub(view.Now()) + 100*time.Millisecond)
+	view.Advance(9 * time.Second) // past the 8s hold set above
 	for range 60 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -235,14 +237,16 @@ func TestCapsuleToastKeepsItsClockAcrossAPanelVisit(t *testing.T) {
 // with its remaining time when the pointer leaves.
 func TestHoverPausesTheCapsuleClock(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已转换 3 项", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
 	until := a.fb.until
 	a.peeking, a.peekProgress = true, 1 // the pointer rests on the notch
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(3 * time.Second) // the hover outlasts the whole posting deadline
 	a.peeking, a.peekProgress = false, 0
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(600 * time.Millisecond)
 	view.Frame()
@@ -257,13 +261,15 @@ func TestHoverPausesTheCapsuleClock(t *testing.T) {
 // #5 the drag twin: an incoming file drag pauses the capsule the same way.
 func TestDragPausesTheCapsuleClock(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已压缩 2 张", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
 	a.dragging = true // an incoming file drag claims the peek shape
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(3 * time.Second)
 	a.dragging = false
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(600 * time.Millisecond)
 	view.Frame()
@@ -277,7 +283,7 @@ func TestDragPausesTheCapsuleClock(t *testing.T) {
 func TestNewJobNeverStompsAVerdictToast(t *testing.T) {
 	a := motionWindow()
 	a.fileopsFeature()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("1 项成功，2 项失败", time.Now().Add(4*time.Second), statusErr)
 	grownCapsule(a, view)
 	if !view.HasText("1 项成功，2 项失败") || a.fb.color() != fbRed {
@@ -410,11 +416,12 @@ func TestQuietToastNeverCapsules(t *testing.T) {
 // actually drawn, not the dead capsule's final size.
 func TestClickBoxFollowsTheFoldingCapsule(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已转换 1 项", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
 	full := a.peekPillRect().Width
-	a.fb.until = view.Now().Add(-time.Second)
+	a.fb.until = time.Now().Add(-time.Second)
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(100 * time.Millisecond) // mid-fold
 	view.Frame()
@@ -433,11 +440,12 @@ func TestClickBoxFollowsTheFoldingCapsule(t *testing.T) {
 func TestUnseenCapsuleKeepsItsRequestedVisibleTime(t *testing.T) {
 	a := motionWindow()
 	a.peeking = true
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("检查更新失败：offline", time.Now().Add(8*time.Second), statusErr)
 	view.Frame()
 	view.Advance(10 * time.Second)
 	a.peeking = false
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(600 * time.Millisecond)
 	view.Frame()
@@ -448,14 +456,17 @@ func TestUnseenCapsuleKeepsItsRequestedVisibleTime(t *testing.T) {
 
 func TestPausedVerdictKeepsPriorityOverANewJob(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.toastStatus("已转换 3 项", time.Now().Add(3*time.Second), statusOK)
 	grownCapsule(a, view)
 	a.peeking = true
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(5 * time.Second)
 	startLiveJob(a)
+	a.invalidatePanelView()
 	a.peeking = false
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(500 * time.Millisecond)
 	view.Frame()
@@ -604,7 +615,7 @@ func TestShakeMovesTheCapsuleHitBox(t *testing.T) {
 // un-pause.
 func TestPausedCapsuleDefersTheSharedDeadline(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.toastStatus("已复制", time.Now().Add(1200*time.Millisecond), statusOK)
 	view.Frame()
@@ -638,7 +649,7 @@ func TestPausedCapsuleDefersTheSharedDeadline(t *testing.T) {
 // done — a short open/close must not post it again.
 func TestPlayedOutCapsuleNeverReplays(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.toastStatus("已复制", time.Now().Add(800*time.Millisecond), statusOK)
 	view.Frame()

@@ -14,8 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func hashOf(t *testing.T, p string) string {
@@ -61,7 +59,7 @@ func TestLockedCompressBytes(t *testing.T) {
 	srcHash := hashOf(t, src)
 	selectAll(a)
 	a.win = nil
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if err := view.RightClick("a.jpg"); err != nil {
 		t.Fatal(err)

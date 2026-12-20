@@ -35,7 +35,7 @@ func rakkoWithFiles(t *testing.T, names ...string) (*rakko, *ui.Tester, map[stri
 		paths[name] = p
 	}
 	a := &rakko{store: s}
-	return a, ui.NewTester(a.view, sheetW, panelTestH), paths
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH)), paths
 }
 
 func storedNames(s *store.Store) []string {
@@ -51,7 +51,10 @@ func TestRightClickOnSelectionRemovesAllSelected(t *testing.T) {
 	if err := view.Click("a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := view.ClickWith(ui.Cmd, "b.txt"); err != nil {
+	view.HoldModifiers(ui.Cmd)
+	err := view.Click("b.txt")
+	view.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if a.selection.Count() != 2 {
@@ -84,7 +87,10 @@ func TestRightClickOutsideSelectionActsOnThatRowOnly(t *testing.T) {
 	if err := view.Click("a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := view.ClickWith(ui.Shift, "b.txt"); err != nil {
+	view.HoldModifiers(ui.Shift)
+	err := view.Click("b.txt")
+	view.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := view.RightClick("c.txt"); err != nil {
@@ -103,7 +109,10 @@ func TestDraggingASelectedRowCarriesTheWholeSelection(t *testing.T) {
 	if err := view.Click("c.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := view.ClickWith(ui.Cmd, "a.txt"); err != nil {
+	view.HoldModifiers(ui.Cmd)
+	err := view.Click("a.txt")
+	view.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	var cItem, bItem store.Item

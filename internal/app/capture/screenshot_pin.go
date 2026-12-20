@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
@@ -123,81 +124,81 @@ func (p *shotPin) close() {
 }
 
 // view draws the picture inside the pin's 0.5pt edge.
-func (p *shotPin) view(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
+func (p *shotPin) view() {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
 	// Esc reaches the window once it is key; a click that made it key is
 	// also the click that starts a drag.
-	c.OnShortcut(0, ui.KeyEscape, p.close)
-	root := ui.Box(c.Key("shot-pin")).Fill().Radius(10).Clip().Focusable().
-		HandleInput(p.input).Draw(func(painter *ui.Painter, r ui.Rect) {
-		painter.ImageRegion(p.bitmap, ui.Rect{W: float32(p.pixW), H: float32(p.pixH)}, r, ui.ImageOptions{})
-		painter.Stroke(r, theme.PinEdge, 10, 0.5)
-	})
+	ui.Shortcut(0, ui.KeyEscape, p.close)
+	root := ui.Box().Key("shot-pin").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(10), s.Overflow(s.Clip)).Focusable().
+		OnPointer(p.pointer).
+		OnScroll(func(ev ui.ScrollEvent) bool {
+			p.zoomBy(pinZoomFactor(float64(ev.DY), ev.Precise))
+			return true
+		}).
+		OnPinch(func(pinch ui.Pinch) {
+			p.zoomBy(float64(pinch.Scale))
+		}).
+		OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape {
+				p.close()
+				return true
+			}
+			return false
+		}).
+		Draw(func(painter *ui.Painter, r ui.Rect) {
+			painter.ImageRegion(p.bitmap, ui.Rect{W: float32(p.pixW), H: float32(p.pixH)}, r, ui.ImageOptions{})
+			painter.Border(r, theme.PinEdge, 0.5, 10)
+		})
 	root.ContextMenu(p.menu)
 }
 
-// input drags the window and closes it on a double click.
-func (p *shotPin) input(ev ui.InputEvent) bool {
+// pointer drags the window and closes it on a double click.
+func (p *shotPin) pointer(ev ui.PointerEvent) {
 	switch ev.Kind {
-	case ui.InputPointerDown:
+	case ui.PointerPress:
 		if ev.Button != 0 {
-			return false
+			return
 		}
 		if ev.Clicks >= 2 {
 			p.close()
-			return true
+			return
 		}
 		p.pressed = true
-		p.grab = mygo.Point{X: p.frame.X + int(ev.X+0.5), Y: p.frame.Y + int(ev.Y+0.5)}
+		p.grab = mygo.Point{X: p.frame.X + int(ev.Window.X+0.5), Y: p.frame.Y + int(ev.Window.Y+0.5)}
 		p.from = p.frame
-		return true
-	case ui.InputPointerMove:
+	case ui.PointerMove:
 		if !p.pressed {
-			return false
+			return
 		}
-		gx := p.frame.X + int(ev.X+0.5)
-		gy := p.frame.Y + int(ev.Y+0.5)
+		gx := p.frame.X + int(ev.Window.X+0.5)
+		gy := p.frame.Y + int(ev.Window.Y+0.5)
 		p.frame.X = p.from.X + gx - p.grab.X
 		p.frame.Y = p.from.Y + gy - p.grab.Y
 		area := p.f.workAreaOf(p.f.displayNear(p.frame))
 		if area.Width > 0 {
 			p.frame = shotClampRect(p.frame, area)
 		}
-		platform.SetWindowFrame(p.win.NativeHandle(), p.frame.X, p.frame.Y, p.frame.Width, p.frame.Height)
-		return true
-	case ui.InputPointerUp:
-		if !p.pressed {
-			return false
+		if p.win != nil {
+			platform.SetWindowFrame(p.win.NativeHandle(), p.frame.X, p.frame.Y, p.frame.Width, p.frame.Height)
 		}
+	case ui.PointerRelease:
 		p.pressed = false
-		return true
-	case ui.InputScroll:
-		p.zoomBy(pinZoomFactor(ev))
-		return true
-	case ui.InputZoom:
-		p.zoomBy(float64(ev.Scale))
-		return true
-	case ui.InputKeyDown:
-		if ev.Key == ui.KeyEscape {
-			p.close()
-			return true
-		}
 	}
-	return false
 }
 
 // pinZoomFactor turns a scroll event into the zoom multiplier. A discrete
 // wheel — Windows sends DY=-99 for one notch, where the exponential was
 // ×380 — steps like the whiteboard's 1.2; a precise trackpad delta stays
 // proportional to the distance scrolled.
-func pinZoomFactor(ev ui.InputEvent) float64 {
-	if ev.Precise {
-		return math.Exp(-float64(ev.DY) * 0.06)
+func pinZoomFactor(dy float64, precise bool) float64 {
+	if precise {
+		return math.Exp(-dy * 0.06)
 	}
 	switch {
-	case ev.DY < 0:
+	case dy < 0:
 		return 1.2
-	case ev.DY > 0:
+	case dy > 0:
 		return 1 / 1.2
 	}
 	return 1
@@ -241,18 +242,18 @@ func (p *shotPin) zoomBy(k float64) {
 // menu is the pin's context menu: copy, save, close.
 func (p *shotPin) menu(m *ui.Menu) {
 	l := p.f.host.Loc()
-	if m.Item(l.ShotCopyButton()).Chosen() {
+	m.Item(l.ShotCopyButton()).OnClick(func() {
 		p.f.copyShotPNG(p.png)
-	}
-	if m.Item(l.ShotSaveButton()).Chosen() {
+	})
+	m.Item(l.ShotSaveButton()).OnClick(func() {
 		if _, err := p.f.saveShotPNG(p.png); err != nil {
 			p.f.host.Report(err)
 		} else {
 			p.f.host.ToastOK(l.ShotSaved(), p.f.seams.Clock().Add(3*time.Second))
 		}
-	}
+	})
 	m.Separator()
-	if m.Item(l.NoteClose()).Chosen() {
+	m.Item(l.NoteClose()).OnClick(func() {
 		p.close()
-	}
+	})
 }

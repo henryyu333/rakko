@@ -67,7 +67,7 @@ func copyImageRakko(t *testing.T, file bool) (*rakko, *ui.Tester, *recordClip, s
 		store: s, dataDir: dir, visible: true, settings: settings.Default(),
 		appNames: map[string]string{}, write: rec,
 	}
-	return a, ui.NewTester(a.view, sheetW, panelTestH), rec, a.visibleItems()[0], pngBytes
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH)), rec, a.visibleItems()[0], pngBytes
 }
 
 // imageFileRakko returns a rakko whose tray holds the named PNG files.
@@ -92,7 +92,7 @@ func imageFileRakko(t *testing.T, names ...string) (*rakko, *ui.Tester) {
 		store: s, dataDir: t.TempDir(), visible: true, settings: settings.Default(),
 		appNames: map[string]string{}, write: &recordClip{},
 	}
-	return a, ui.NewTester(a.view, sheetW, panelTestH)
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH))
 }
 
 // The item menu offers 「复制图片」 for both screenshots and picture files,
@@ -157,7 +157,7 @@ func TestTrayCmdCCopiesSelectedPicture(t *testing.T) {
 		store: files, dataDir: t.TempDir(), visible: true, settings: settings.Default(),
 		appNames: map[string]string{}, write: rec2,
 	}
-	bview := ui.NewTester(b.view, sheetW, panelTestH)
+	bview := newRealTester(b.view, float32(sheetW), float32(panelTestH))
 	if err := bview.Click("notes.txt"); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,10 @@ func TestCopyImageDisabledForMultipleSelection(t *testing.T) {
 	if err := view.Click("a.png"); err != nil {
 		t.Fatal(err)
 	}
-	if err := view.ClickWith(ui.Cmd, "b.png"); err != nil {
+	view.HoldModifiers(ui.Cmd)
+	err := view.Click("b.png")
+	view.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := view.RightClick("b.png"); err != nil {
@@ -183,7 +186,7 @@ func TestCopyImageDisabledForMultipleSelection(t *testing.T) {
 	if !slices.Contains(view.Menu(), "复制图片") {
 		t.Fatalf("menu = %v, want a 复制图片 entry", view.Menu())
 	}
-	err := view.ChooseMenuItem("复制图片")
+	err = view.ChooseMenuItem("复制图片")
 	if err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Fatalf("multi-selection chose 复制图片 (%v); want it disabled", err)
 	}

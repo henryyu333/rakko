@@ -85,7 +85,7 @@ func TestBoardTitleBarClearance(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				v := ui.NewTester(b.boardView, tc.w, tc.h)
+				v := ui.NewTester(b.boardView, float32(tc.w), float32(tc.h))
 				v.SetLocale("zh-Hans")
 				v.SetTitleBar(tc.bar)
 				v.Frame()
@@ -132,7 +132,7 @@ func TestBoardFocusExitClearsWindowsCaption(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, b := boardTestRakko(t)
 			b.focusMode = true
-			v := ui.NewTester(b.boardView, tc.w, 680)
+			v := ui.NewTester(b.boardView, float32(tc.w), 680)
 			v.SetLocale("zh-Hans")
 			v.SetTitleBar(tc.bar)
 			v.Frame()

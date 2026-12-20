@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
@@ -50,10 +51,9 @@ func newIslandArena(t *testing.T, r mygo.Rectangle) {
 			Title: "Rakko island backdrop", Hidden: true,
 			Width: r.Width, Height: r.Height, X: r.X, Y: r.Y,
 			Frameless: true, Panel: true, SkipTaskbar: true, DisableShadow: true,
-			Content: ui.View(func(c *ui.Context) {
-				ui.Box(c).Fill().Background(ui.Hex("#ECEDEF"))
-				ui.Text(c, "Rakko 灵动岛 · 测试背景").FontSize(11).TextColor(ui.RGBA(0, 0, 0, 0.28)).
-					Padding(8, 12, 0, 12)
+			Content: ui.View(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#ECEDEF")))
+				ui.Text("Rakko 灵动岛 · 测试背景").Style(s.FontSize(11), s.TextColor(s.RGBA(0, 0, 0, 0.28)), s.Padding(8, 12, 0, 12))
 			}),
 		})
 		platform.ConfigurePinWindow(w.NativeHandle())
@@ -76,6 +76,7 @@ func islandShot(t *testing.T, a *rakko, name string, settle time.Duration) strin
 	onMain(func() {
 		a.syncMousePassThrough()
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	time.Sleep(150 * time.Millisecond)
@@ -122,6 +123,7 @@ func islandRawShot(t *testing.T, a *rakko, name string, settle time.Duration) st
 	onMain(func() {
 		a.syncMousePassThrough()
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	time.Sleep(150 * time.Millisecond)
@@ -187,6 +189,7 @@ func islandStyle(t *testing.T, a *rakko, style settings.ShellStyle) {
 		a.win.ShowInactive()
 		a.syncMousePassThrough()
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 }
@@ -259,6 +262,7 @@ func TestIslandSmokeScreenshots(t *testing.T) {
 		a.animationStart = time.Time{}
 		a.syncMousePassThrough()
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	level1 := islandShot(t, a, "level-1", 400*time.Millisecond)
@@ -381,7 +385,11 @@ func TestIslandLiveSmokeShots(t *testing.T) {
 	if w != 296 || h != 34 {
 		t.Fatalf("island charging shell = %.0fx%.0f, want 296x34", w, h)
 	}
-	onMain(func() { a.clearLive(); a.win.Invalidate() })
+	onMain(func() {
+		a.clearLive()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
+		a.win.Invalidate()
+	})
 	time.Sleep(500 * time.Millisecond)
 
 	onMain(func() {

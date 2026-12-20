@@ -131,6 +131,7 @@ func (a *rakko) setPinned(items []store.Item, pinned bool) {
 			return
 		}
 	}
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -261,6 +262,9 @@ func (a *rakko) removeFrom(items []store.Item, id pageID) {
 		a.fileopsFeature().InvalidateThumbnail(id)
 	}
 	a.selection.KeepExisting(a.visibleItems())
+	a.notifySelection()
+	a.syncClipSelection()
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}

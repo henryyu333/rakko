@@ -57,7 +57,7 @@ func hitRakko(t *testing.T) (*rakko, *ui.Tester, *[]string, *fakeVolume) {
 	})
 	a.setTab(pageTray)
 	a.tabAt = time.Time{} // the sheet rests: no page switch is under way
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	_ = vol
 	return a, view, &copied, vol
 }
@@ -72,6 +72,7 @@ func TestWarmLayerTakesNoPointer(t *testing.T) {
 	warm := func(id pageID) {
 		t.Helper()
 		a.warming = id
+		a.invalidatePanelView() // the production notification nextWarmPage uses
 		view.Frame()
 		if a.warming != "" {
 			t.Fatalf("the %s warm layer was not drawn", id)
@@ -93,7 +94,7 @@ func TestWarmLayerTakesNoPointer(t *testing.T) {
 
 	// A click over the hidden clipboard row lands on the tray tile under it.
 	x, y := overWarm("剪贴板条目 5 · 一段用于命中的文字")
-	view.ClickAt(x, y)
+	view.ClickAt(ui.Point{X: x, Y: y})
 	if len(*copied) == 0 {
 		t.Fatal("the click copied nothing: it did not reach the visible page")
 	}
@@ -107,7 +108,7 @@ func TestWarmLayerTakesNoPointer(t *testing.T) {
 	warm(pageClipboard)
 	before := len(*copied)
 	x, y = overWarm("剪贴板条目 4 · 一段用于命中的文字")
-	view.RightClickAt(x, y)
+	view.RightClickAt(ui.Point{X: x, Y: y})
 	if len(view.Menu()) == 0 {
 		t.Fatal("the right-click opened no menu: it missed the visible page")
 	}
@@ -121,10 +122,10 @@ func TestWarmLayerTakesNoPointer(t *testing.T) {
 	// The wheel must not scroll the unseen list.
 	warm(pageClipboard)
 	clip := a.page(pageClipboard).(*clipboardPage)
-	view.Scroll(200, 120, 0, 60)
+	view.Scroll(ui.Point{X: 200, Y: 120}, 0, 60)
 	view.Frame()
-	if clip.scroll.Y != 0 {
-		t.Fatalf("the wheel scrolled the unseen clipboard list to %.1f", clip.scroll.Y)
+	if clip.scroll.Y() != 0 {
+		t.Fatalf("the wheel scrolled the unseen clipboard list to %.1f", clip.scroll.Y())
 	}
 }
 
@@ -139,6 +140,7 @@ func TestSwitchFirstPhaseTakesNoPointer(t *testing.T) {
 	a.setTab(pageClipboard)
 
 	launchSeams.PageSwitchPhase = func(*rakko, time.Time) float32 { return 0.2 }
+	a.invalidatePanelView()
 	view.Frame()
 	if err := view.Click("剪贴板条目 0 · 一段用于命中的文字"); err != nil {
 		t.Logf("the click hit no row (expected while the new page is invisible): %v", err)
@@ -148,6 +150,7 @@ func TestSwitchFirstPhaseTakesNoPointer(t *testing.T) {
 	}
 
 	launchSeams.PageSwitchPhase = func(*rakko, time.Time) float32 { return 0.6 }
+	a.invalidatePanelView()
 	view.Frame()
 	if err := view.Click("剪贴板条目 0 · 一段用于命中的文字"); err != nil {
 		t.Fatalf("the fading-in page took no click: %v", err)

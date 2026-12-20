@@ -13,7 +13,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/companion"
 	"rakko/internal/settings"
@@ -56,7 +55,7 @@ func newTestHost() *testHost {
 			WorkArea: mygo.Rectangle{Width: 2560, Height: 1415}}},
 	}
 	h.Feature = NewWithSeams(h, DefaultSeams())
-	h.seams.NewWindow = func(string, mygo.Rectangle, func(*ui.Context)) *mygo.Window { return nil }
+	h.seams.NewWindow = func(string, mygo.Rectangle, func()) *mygo.Window { return nil }
 	return h
 }
 
@@ -93,7 +92,7 @@ func (h *testHost) Receive(data transfer.Data) error {
 	h.received = append(h.received, data)
 	return h.recvErr
 }
-func (h *testHost) NewOverlayWindow(string, mygo.Rectangle, float64, func(*ui.Context)) *mygo.Window {
+func (h *testHost) NewOverlayWindow(string, mygo.Rectangle, float64, func()) *mygo.Window {
 	return nil
 }
 func (h *testHost) CompanionStore() *companion.Store { return h.compStore }

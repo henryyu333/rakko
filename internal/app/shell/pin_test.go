@@ -200,9 +200,9 @@ func TestPinMoveSnapAndReturn(t *testing.T) {
 		cardID: "zip", cardW: pinCardW, display: 1,
 		frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH},
 	})
-	tr := ui.NewTester(it.view, pinCardW, pinCardH)
-	tr.Press(0, 0)
-	tr.Move(20, 20)
+	tr := newRealTester(it.view, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 0, Y: 0}, 0, 1)
+	tr.MoveTo(ui.Point{X: 20, Y: 20})
 	t0 := time.Now()
 	// Press goes far → the window follows the cursor.
 	a.pinTick(t0, mygo.Point{X: 620, Y: 420}, true, false)
@@ -214,7 +214,7 @@ func TestPinMoveSnapAndReturn(t *testing.T) {
 		t.Fatalf("card did not follow the cursor: %+v", it.frame)
 	}
 	// Release near the left edge: docked as a strip.
-	tr.Release(float32(10-it.frame.X), float32(500-it.frame.Y))
+	tr.ReleaseButton(ui.Point{X: float32(10 - it.frame.X), Y: float32(500 - it.frame.Y)}, 0)
 	if it.edge != pinLeft || it.expanded || it.frame != pinStripFrame(pinLeft, pinTestArea, 500) {
 		t.Fatalf("release at the edge: edge=%v frame=%+v", it.edge, it.frame)
 	}
@@ -232,9 +232,9 @@ func TestPinReturnToNotch(t *testing.T) {
 		frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH},
 	})
 	a.mutateTools(func(l *layout.Layout) { l.Pins = []layout.Pin{{ID: "zip", Span: 1}} })
-	tr := ui.NewTester(it.view, pinCardW, pinCardH)
-	tr.Press(0, 0)
-	tr.Move(100, -340)
+	tr := newRealTester(it.view, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 0, Y: 0}, 0, 1)
+	tr.MoveTo(ui.Point{X: 100, Y: -340})
 	t0 := time.Now()
 	a.pinTick(t0, mygo.Point{X: 700, Y: 60}, true, false)
 	if !it.moving {
@@ -245,7 +245,7 @@ func TestPinReturnToNotch(t *testing.T) {
 	if !a.pinReturning {
 		t.Fatal("a dragged pin over the notch did not set the return bulge")
 	}
-	tr.Release(float32(pinTestArea.Width/2-40-it.frame.X), float32(30-it.frame.Y))
+	tr.ReleaseButton(ui.Point{X: float32(pinTestArea.Width/2 - 40 - it.frame.X), Y: float32(30 - it.frame.Y)}, 0)
 	a.pinTick(t0, mygo.Point{X: pinTestArea.Width/2 - 40, Y: 30}, false, false)
 	if len(a.pins) != 0 {
 		t.Fatalf("release on the notch kept the pin: %+v", it.frame)
@@ -365,12 +365,12 @@ func pinViewRakko(t *testing.T, cardID string, expanded bool) (*rakko, *pinItem,
 		cardID: cardID, cardW: pinCardW, display: 1, edge: pinLeft, expanded: expanded,
 		frame: mygo.Rectangle{X: 0, Y: 300, Width: pinCardW, Height: pinCardH},
 	})
-	return a, it, ui.NewTester(func(c *ui.Context) { it.view(c) }, pinCardW, pinCardH)
+	return a, it, newRealTester(func() { it.view() }, float32(pinCardW), float32(pinCardH))
 }
 
 func TestPinViewMenuItems(t *testing.T) {
 	_, it, tr := pinViewRakko(t, "zip", true)
-	tr.RightClickAt(40, 40)
+	tr.RightClickAt(ui.Point{X: 40, Y: 40})
 	menu := tr.Menu()
 	want := []string{"始终展开", "-", "放回刘海", "从桌面移除"}
 	if len(menu) != len(want) {
@@ -396,7 +396,7 @@ func TestPinReturnPeekDrawsBulge(t *testing.T) {
 	a := motionWindow()
 	a.pinReturning, a.peeking = true, true
 	a.peekProgress, a.peekFrom = 1, 1
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if _, ok := view.Find("松开放回"); !ok {
 		t.Fatal("the return pill is not up while a pin drag holds the notch")
@@ -637,12 +637,12 @@ func TestPinDragReleaseIsNotATap(t *testing.T) {
 			it := a.pinRegister(&pinItem{cardID: "awake", span: 1, cardW: pinCardW, display: 1,
 				edge: pinFree, expanded: true,
 				frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})
-			tr := ui.NewTester(func(c *ui.Context) { it.view(c) }, pinCardW, pinCardH)
-			tr.Press(20, 20)
+			tr := newRealTester(func() { it.view() }, float32(pinCardW), float32(pinCardH))
+			tr.PressButton(ui.Point{X: 20, Y: 20}, 0, 1)
 			if !it.pressed || it.didMove {
 				t.Fatal("the press did not arm a tap")
 			}
-			tr.Move(40, 40)
+			tr.MoveTo(ui.Point{X: 40, Y: 40})
 			a.pinTick(time.Now(), mygo.Point{X: 640, Y: 440}, true, false) // the press went far: a move
 			if !it.moving || !it.didMove {
 				t.Fatal("the move did not mark didMove")
@@ -653,17 +653,17 @@ func TestPinDragReleaseIsNotATap(t *testing.T) {
 				if !it.pressed || !it.moving {
 					t.Fatal("the poll ended the session before its PointerUp")
 				}
-				tr.Release(20, 20)
+				tr.ReleaseButton(ui.Point{X: 20, Y: 20}, 0)
 			} else {
-				tr.Release(20, 20)
+				tr.ReleaseButton(ui.Point{X: 20, Y: 20}, 0)
 				a.pinTick(time.Now(), mygo.Point{X: 640, Y: 440}, false, false)
 			}
 			if a.awakeWidget().Active() {
 				t.Fatal("a moved release ran the card's tap")
 			}
 			// A press that never moves still taps afterwards.
-			tr.Press(20, 20)
-			tr.Release(20, 20)
+			tr.PressButton(ui.Point{X: 20, Y: 20}, 0, 1)
+			tr.ReleaseButton(ui.Point{X: 20, Y: 20}, 0)
 			if !a.awakeWidget().Active() {
 				t.Fatal("a clean tap after the drag did not run the card")
 			}
@@ -685,9 +685,9 @@ func TestPinMoveFollowsAcrossDisplays(t *testing.T) {
 			frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})
 	}
 	it := mk()
-	tr := ui.NewTester(it.view, pinCardW, pinCardH)
-	tr.Press(10, 10)
-	tr.Move(40, 40)
+	tr := newRealTester(it.view, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 10, Y: 10}, 0, 1)
+	tr.MoveTo(ui.Point{X: 40, Y: 40})
 	a.pinTick(time.Now(), mygo.Point{X: 640, Y: 440}, true, false) // moving
 	// The cursor crosses the seam; the card clamps into display 2's area.
 	a.pinTick(time.Now(), mygo.Point{X: 1600, Y: 500}, true, false)
@@ -699,7 +699,7 @@ func TestPinMoveFollowsAcrossDisplays(t *testing.T) {
 		t.Fatalf("the card did not follow onto the new display: %+v", it.frame)
 	}
 	// Releasing on display 2's right edge docks there, not back on 1.
-	tr.Release(float32(3440-it.frame.X), float32(500-it.frame.Y))
+	tr.ReleaseButton(ui.Point{X: float32(3440 - it.frame.X), Y: float32(500 - it.frame.Y)}, 0)
 	if it.display != 2 || it.edge != pinRight || it.expanded {
 		t.Fatalf("the release did not dock on display 2: display=%d edge=%v expanded=%v", it.display, it.edge, it.expanded)
 	}
@@ -709,11 +709,11 @@ func TestPinMoveFollowsAcrossDisplays(t *testing.T) {
 	// A fast release: the cursor crosses and the button lifts between two
 	// move ticks — the release still lands on display 2.
 	it = mk()
-	tr = ui.NewTester(it.view, pinCardW, pinCardH)
-	tr.Press(10, 10)
-	tr.Move(40, 40)
+	tr = newRealTester(it.view, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 10, Y: 10}, 0, 1)
+	tr.MoveTo(ui.Point{X: 40, Y: 40})
 	a.pinTick(time.Now(), mygo.Point{X: 640, Y: 440}, true, false)
-	tr.Release(float32(3440-it.frame.X), float32(500-it.frame.Y))
+	tr.ReleaseButton(ui.Point{X: float32(3440 - it.frame.X), Y: float32(500 - it.frame.Y)}, 0)
 	if it.display != 2 || it.edge != pinRight {
 		t.Fatalf("the between-ticks release did not land on display 2: display=%d edge=%v", it.display, it.edge)
 	}
@@ -954,16 +954,16 @@ func TestPinReturnZoneReadsFinalReleasePoint(t *testing.T) {
 	it := a.pinRegister(&pinItem{cardID: "zip", span: 1, cardW: pinCardW, display: 1,
 		edge: pinFree, expanded: true,
 		frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})
-	tr := ui.NewTester(it.view, pinCardW, pinCardH)
-	tr.Press(10, 10)
-	tr.Move(22, -350)
+	tr := newRealTester(it.view, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 10, Y: 10}, 0, 1)
+	tr.MoveTo(ui.Point{X: 22, Y: -350})
 	// The poll samples the frame with its centre on the notch...
 	a.pinTick(time.Now(), mygo.Point{X: 622, Y: 50}, true, false)
 	if !it.moving || !a.pinReturning {
 		t.Fatalf("fixture: the sampled centre was not on the notch: moving=%v returning=%v", it.moving, a.pinReturning)
 	}
 	// ...and the release happens far from it.
-	tr.Release(float32(1100-it.frame.X), float32(500-it.frame.Y))
+	tr.ReleaseButton(ui.Point{X: float32(1100 - it.frame.X), Y: float32(500 - it.frame.Y)}, 0)
 	if len(a.pins) != 1 || a.pins[0] != it {
 		t.Fatal("a release far from the notch returned the pin on the previous poll's centre")
 	}
@@ -983,11 +983,11 @@ func TestPinFreeReleaseLandsAtReleasePoint(t *testing.T) {
 	it := a.pinRegister(&pinItem{cardID: "zip", span: 1, cardW: pinCardW, display: 1,
 		edge: pinFree, expanded: true,
 		frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})
-	tr := ui.NewTester(it.view, pinCardW, pinCardH)
-	tr.Press(10, 10)
-	tr.Move(50, 50)
+	tr := newRealTester(it.view, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 10, Y: 10}, 0, 1)
+	tr.MoveTo(ui.Point{X: 50, Y: 50})
 	a.pinTick(time.Now(), mygo.Point{X: 650, Y: 450}, true, false) // the sampled frame
-	tr.Release(float32(900-it.frame.X), float32(650-it.frame.Y))
+	tr.ReleaseButton(ui.Point{X: float32(900 - it.frame.X), Y: float32(650 - it.frame.Y)}, 0)
 	// The 10pt grab inside the card stays under the pointer: the card does
 	// not jog to put its corner where the finger was.
 	if it.frame.X != 890 || it.frame.Y != 640 {
@@ -1008,14 +1008,14 @@ func TestPinFastDragBetweenPollsMovesNotTaps(t *testing.T) {
 	it := a.pinRegister(&pinItem{cardID: "awake", span: 1, cardW: pinCardW, display: 1,
 		edge: pinFree, expanded: true,
 		frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})
-	tr := ui.NewTester(func(c *ui.Context) { it.view(c) }, pinCardW, pinCardH)
+	tr := newRealTester(func() { it.view() }, float32(pinCardW), float32(pinCardH))
 	start := it.frame
-	tr.Press(20, 20)
+	tr.PressButton(ui.Point{X: 20, Y: 20}, 0, 1)
 	if !it.pressed || it.didMove {
 		t.Fatalf("the press did not arm a fresh session: pressed=%v didMove=%v", it.pressed, it.didMove)
 	}
-	tr.Move(120, 70) // past pinDragStart; no poll samples any of it
-	tr.Release(120, 70)
+	tr.MoveTo(ui.Point{X: 120, Y: 70}) // past pinDragStart; no poll samples any of it
+	tr.ReleaseButton(ui.Point{X: 120, Y: 70}, 0)
 	if it.frame == start {
 		t.Fatalf("a drag the poll never sampled left the window where it was: %+v", it.frame)
 	}
@@ -1036,20 +1036,20 @@ func TestPinPressBeforeReleasePollIsFresh(t *testing.T) {
 	it := a.pinRegister(&pinItem{cardID: "awake", span: 1, cardW: pinCardW, display: 1,
 		edge: pinFree, expanded: true,
 		frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})
-	tr := ui.NewTester(func(c *ui.Context) { it.view(c) }, pinCardW, pinCardH)
-	tr.Press(20, 20)
-	tr.Move(80, 60)
+	tr := newRealTester(func() { it.view() }, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 20, Y: 20}, 0, 1)
+	tr.MoveTo(ui.Point{X: 80, Y: 60})
 	a.pinTick(time.Now(), mygo.Point{X: 680, Y: 460}, true, false)
-	tr.Release(20, 20)
+	tr.ReleaseButton(ui.Point{X: 20, Y: 20}, 0)
 	if a.awakeWidget().Active() {
 		t.Fatal("a dragged release ran the card's tap")
 	}
 	// No down=false poll ran in between: the next press is a new gesture.
-	tr.Press(20, 20)
+	tr.PressButton(ui.Point{X: 20, Y: 20}, 0, 1)
 	if !it.pressed || it.didMove {
 		t.Fatalf("the new press inherited the previous drag: pressed=%v didMove=%v", it.pressed, it.didMove)
 	}
-	tr.Release(20, 20)
+	tr.ReleaseButton(ui.Point{X: 20, Y: 20}, 0)
 	if !a.awakeWidget().Active() {
 		t.Fatal("a fresh tap after a drag did not run")
 	}
@@ -1099,12 +1099,12 @@ func TestPinChildControlsKeepContextMenu(t *testing.T) {
 			it := a.pinRegister(&pinItem{cardID: tc.id, span: 2, cardW: pinCardW2, display: 1,
 				edge: pinFree, expanded: true,
 				frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW2, Height: pinCardH}})
-			tr := ui.NewTester(it.view, pinCardW2, pinCardH)
+			tr := newRealTester(it.view, float32(pinCardW2), float32(pinCardH))
 			r, ok := tr.Find(tc.label)
 			if !ok {
 				t.Fatalf("missing child control %q: %v", tc.label, tr.Texts())
 			}
-			tr.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tr.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			if !slices.Contains(tr.Menu(), "放回刘海") || !slices.Contains(tr.Menu(), "从桌面移除") {
 				t.Fatalf("right click on %s lost the pin menu: %v", tc.id, tr.Menu())
 			}
@@ -1112,8 +1112,8 @@ func TestPinChildControlsKeepContextMenu(t *testing.T) {
 			if it.pressed || a.awakeWidget().Active() || !a.playerWidget().Playing() || a.ownDrag {
 				t.Fatal("right click started a primary-button action")
 			}
-			tr.Press(r.X+r.W/2, r.Y+r.H/2)
-			tr.Release(r.X+r.W/2, r.Y+r.H/2)
+			tr.PressButton(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 1)
+			tr.ReleaseButton(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
 			if tc.id == "awake" && (!a.awakeWidget().Active() || a.awakeWidget().Duration() != 30*time.Minute) {
 				t.Fatal("primary click no longer selects the awake duration")
 			}
@@ -1174,7 +1174,7 @@ func TestAwakePinUsesTheCompactDesktopLayout(t *testing.T) {
 	w := pinCardWidth("awake", 2)
 	it := &pinItem{owner: a, cardID: "awake", span: 2, rows: 2, cardW: w, expanded: true,
 		frame: mygo.Rectangle{Width: w, Height: pinCardH}}
-	tr := ui.NewTester(it.view, w, pinCardH)
+	tr := newRealTester(it.view, float32(w), float32(pinCardH))
 	tr.Frame()
 	tr.Frame()
 	hero, ok := tr.Find("42:00")
@@ -1363,9 +1363,9 @@ func TestPinReturnWhenTheReleaseIsMissed(t *testing.T) {
 		edge: pinFree, expanded: true,
 		frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})
 	a.mutateTools(func(l *layout.Layout) { l.Pins = []layout.Pin{{ID: "zip", Span: 1}} })
-	tr := ui.NewTester(it.view, pinCardW, pinCardH)
-	tr.Press(0, 0)
-	tr.Move(0, -360)
+	tr := newRealTester(it.view, float32(pinCardW), float32(pinCardH))
+	tr.PressButton(ui.Point{X: 0, Y: 0}, 0, 1)
+	tr.MoveTo(ui.Point{X: 0, Y: -360})
 	over := mygo.Point{X: pinTestArea.Width / 2, Y: 30}
 	now := time.Now()
 	a.pinTick(now, over, true, false)

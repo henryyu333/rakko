@@ -16,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	apptools "rakko/internal/app/tools"
 	"rakko/internal/platform"
 	"rakko/internal/settings"
@@ -543,7 +541,7 @@ func TestLiveViewsDrawTheirWords(t *testing.T) {
 	a := liveRakko()
 	a.peeking = true
 	a.peekProgress, a.peekFrom = 1, 1
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	now := time.Now()
 	a.pushLive(liveEvent{kind: liveCharging, label: "正在充电", pct: 80}, liveHoldCharge, now)
 	view.Frame()
@@ -556,7 +554,7 @@ func TestLiveViewsDrawTheirWords(t *testing.T) {
 	a.pushLive(liveEvent{kind: liveHeadset, label: "AirPods Pro", levels: []batteryLevel{
 		{part: batteryLeft, pct: 80}, {part: batteryRight, pct: 78}, {part: batteryCase, pct: 50},
 	}}, liveHoldHeadset, now.Add(time.Second))
-	view2 := ui.NewTester(a.view, sheetW, panelTestH)
+	view2 := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view2.Frame()
 	for _, want := range []string{"AirPods Pro", "80%", "78%", "50%"} {
 		if !view2.HasText(want) {
@@ -568,7 +566,7 @@ func TestLiveViewsDrawTheirWords(t *testing.T) {
 	a.fx.peekKind = peekChevron
 	mountDownloads(a, apptools.NewDownloadsForTest(a, []apptools.DownloadFile{{Name: "movie.mp4", Done: 420, Total: 1000}}))
 	a.settings.LiveActivities.Downloads = true
-	view3 := ui.NewTester(a.view, sheetW, panelTestH)
+	view3 := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view3.Frame()
 	if !view3.HasText("42%") {
 		t.Fatalf("download wings lost the percentage: %v", view3.Texts())

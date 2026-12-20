@@ -28,9 +28,9 @@ func TestScreenshotToolbarAccessibleNames(t *testing.T) {
 	for _, lang := range []string{"zh-Hans", "en"} {
 		t.Run(lang, func(t *testing.T) {
 			l := locales.In(lang)
-			view := ui.NewTester(func(c *ui.Context) {
-				s.buildBar(c, d)
-			}, bounds.Width, bounds.Height)
+			view := ui.NewTester(func() {
+				s.buildBar(d)
+			}, float32(bounds.Width), float32(bounds.Height))
 			view.SetLocale(lang)
 			view.Frame()
 			view.Frame()

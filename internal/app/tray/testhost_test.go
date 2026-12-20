@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -168,6 +169,7 @@ func (h *fixtureHost) FileThumbnail(it store.Item) *ui.Bitmap {
 	}
 	return nil
 }
+func (h *fixtureHost) ThumbnailRev() int            { return 0 }
 func (h *fixtureHost) SettingsBroken() bool         { return h.settingsBroken }
 func (h *fixtureHost) AppName(bundle string) string { return bundle }
 func (h *fixtureHost) ExcludeClipboardApp(bundle string) {
@@ -255,23 +257,25 @@ func (h *fixtureHost) ShareFiles(files []string) error {
 	h.shared = append(h.shared, [2][]string{files, nil})
 	return h.shareErr
 }
-func (h *fixtureHost) PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element {
+func (h *fixtureHost) PanelLabel(key any, text string, size float32, weight int) ui.Element {
+	attrs := []s.Attr{s.SingleLine(true), s.FontSize(size)}
+	if weight != 0 {
+		attrs = append(attrs, s.FontWeight(weight))
+	}
 	var t ui.Element
 	if key != nil {
-		t = ui.Text(c.Key(key), text)
+		t = ui.Text(text).Key(key)
 	} else {
-		t = ui.Text(c, text)
+		t = ui.Text(text)
 	}
-	t = t.SingleLine().FontSize(size)
-	if weight != 0 {
-		t = t.FontWeight(weight)
-	}
+	t = t.Style(attrs...)
 	// The shell measures each label and reports one whose words do not fit;
 	// the fixture stands in for that seam so the row's own clipping test can
 	// run here.
 	if textfit.Issue != nil {
 		if b := t.Bounds(); b.W > 0 {
-			w, hh := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight})
+			layout := ui.ShapeText(text, s.Of(s.FontSize(size), s.FontWeight(s.Weight(weight))), 0)
+			w, hh := layout.Width, layout.Height
 			textfit.RememberLineHeight(text, hh)
 			if w > b.W+0.5 {
 				textfit.Issue(text)
@@ -296,6 +300,6 @@ func newTestImage() *image.NRGBA {
 
 // NewOverlayWindow is never needed by a headless feature; a test that wants
 // the card's window builds it through the real shell instead.
-func (h *fixtureHost) NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func(*ui.Context)) *mygo.Window {
+func (h *fixtureHost) NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func()) *mygo.Window {
 	return nil
 }

@@ -13,27 +13,27 @@ import (
 // nothing.
 func TestSettingsConfirmButtonNeedsItsOwnRelease(t *testing.T) {
 	fired := 0
-	view := ui.NewTester(func(c *ui.Context) {
-		settingsConfirmButton(c, "test", "继续", true, func() { fired++ })
+	view := ui.NewTester(func() {
+		settingsConfirmButton("test", "继续", true, func() { fired++ })
 	}, 200, 60)
 	view.Frame()
 	r, ok := view.Find("继续")
 	if !ok {
 		t.Fatalf("the button did not draw: %v", view.Texts())
 	}
-	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	view.Press(cx, cy)
+	p := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	view.Press(p, 0)
 	view.CancelPress()
 	if fired != 0 {
 		t.Fatalf("a canceled press chose the button %d times", fired)
 	}
-	view.Press(cx, cy)
-	view.Release(195, 55)
+	view.Press(p, 0)
+	view.Release(ui.Point{X: 195, Y: 55})
 	if fired != 0 {
 		t.Fatalf("a release outside the button chose it %d times", fired)
 	}
-	view.Press(cx, cy)
-	view.Release(cx, cy)
+	view.Press(p, 0)
+	view.Release(p)
 	if fired != 1 {
 		t.Fatalf("a release on the button chose it %d times, want once", fired)
 	}

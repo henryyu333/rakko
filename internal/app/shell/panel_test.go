@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -35,7 +36,7 @@ func TestLongTextPreviewKeepsFullPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &rakko{store: s}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if !view.HasText("开头 😀") {
 		t.Fatal("text preview lost its readable beginning")
 	}
@@ -87,7 +88,7 @@ func TestClearAllButtonAndPerItemRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &rakko{store: s}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if !view.HasText("清空") {
 		t.Fatal("clear-all button missing with items present")
 	}
@@ -197,7 +198,7 @@ func TestClearOnlyEmptiesItsOwnPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &rakko{store: s}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 
 	// 托盘页的清空：拖入的文件真删（原文件不动），剪贴板收录只移出托盘。
 	if err := view.Click("清空"); err != nil {
@@ -236,14 +237,14 @@ func TestClearOnlyEmptiesItsOwnPage(t *testing.T) {
 	if !view.HasText(shownItemTitle(clipImg)) {
 		t.Fatalf("the capture hidden from the tray is missing from the clipboard page; texts %v", view.Texts())
 	}
-	a.search = "复制"
+	a.setClipSearch("复制")
 	view.Frame()
 	// The trash action's own label is exactly 清空; the search field's
 	// 清空搜索 control is a different button and stays.
 	if slices.Contains(view.Texts(), "清空") {
 		t.Fatal("a narrowed clipboard search must not offer 清空")
 	}
-	a.search = ""
+	a.setClipSearch("")
 	view.Frame()
 	if err := view.Click("清空"); err != nil {
 		t.Fatalf("clipboard clear: %v", err)
@@ -275,7 +276,7 @@ func TestClipboardClearHidesCaptureFromClipboardPageOnly(t *testing.T) {
 	clip := s.Items[0]
 	managed := clip.Path
 	a := &rakko{store: s}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 
 	a.setTab(pageClipboard)
 	view.Frame()
@@ -362,7 +363,7 @@ func TestActivityChipsShowUpToTwoLiveModules(t *testing.T) {
 	third := &fakeActivity{label: "第三个活动", isLive: true}
 	a := &rakko{tab: pageTray, level: 2}
 	a.modules = []module{idle, first, second, third}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if view.HasText("空闲") || view.HasText("第三个活动") {
 		t.Fatalf("an idle activity and a third live one must not show")
 	}
@@ -370,7 +371,7 @@ func TestActivityChipsShowUpToTwoLiveModules(t *testing.T) {
 		t.Fatalf("the first two live activities must show")
 	}
 	a.level = 1
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if view.HasText("第一个活动") || view.HasText("第二个活动") {
 		t.Fatal("the overview shows the band chips; its context line carries the job")
@@ -385,11 +386,10 @@ type fakeActivity struct {
 func (f *fakeActivity) tick(time.Time) {}
 func (f *fakeActivity) live() bool     { return f.isLive }
 
-func (f *fakeActivity) chip(c *ui.Context) ui.Element {
-	box := ui.Row(c.Key("chip-"+f.label)).Height(chipH).Padding(0, 6, 0, 6).Radius(chipH / 2).
-		Background(fill1).AlignItems(ui.Center)
+func (f *fakeActivity) chip() ui.Element {
+	box := ui.Row().Key("chip-"+f.label).Style(s.Height(chipH), s.Padding(0, 6, 0, 6), s.Radius(chipH/2), s.Background(fill1), s.Align(s.Center))
 	box.Children(func() {
-		ui.Text(c, f.label).FontSize(11).TextColor(ink)
+		ui.Text(f.label).Style(s.FontSize(11), s.TextColor(ink))
 	})
 	return box
 }
@@ -400,13 +400,13 @@ func (f *fakeActivity) chip(c *ui.Context) ui.Element {
 // chip).
 func TestCapsuleTooltipIsReadable(t *testing.T) {
 	a := &rakko{visible: true, level: 1, topInset: 32, notchW: 180, notchH: 32}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	r, ok := view.Find("剪贴板")
 	if !ok {
 		t.Fatalf("clipboard capsule button missing; texts %v", view.Texts())
 	}
 	before := view.Image()
-	view.Move(r.X+r.W/2, r.Y+r.H/2)
+	view.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	view.Advance(time.Second)
 	after := view.Image()
 	var changed, bright int
@@ -443,7 +443,7 @@ func TestNotchPeekClickExpandsRakko(t *testing.T) {
 	}
 	defer s.Close()
 	a := &rakko{store: s, peeking: true, peekProgress: 1, notchW: 182, notchH: 32, topInset: 32}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if _, ok := view.Find("展开 Rakko"); !ok {
 		t.Fatal("peek pill missing its expand affordance (chevron)")
 	}
@@ -642,7 +642,7 @@ func TestDragGuardLandsInsideCollapsedStrip(t *testing.T) {
 // 测试环境没有真实窗口，tester 尺寸即窗口帧。
 func TestPeekShellFlushWithWindowTop(t *testing.T) {
 	a := &rakko{peeking: true, peekProgress: 1, notchW: 180, notchH: 32}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	img := view.Image()
 	b := img.Bounds()
 	first, last := -1, -1
@@ -666,9 +666,10 @@ func TestPeekLeavesNoPaintWhenPointerLeaves(t *testing.T) {
 	// A non-nil window selects the production rendering branch; the tester
 	// supplies the surface and never invokes a native window operation here.
 	a := &rakko{win: &mygo.Window{}, notchW: 180, notchH: 32}
-	view := ui.NewTester(a.view, 280, 72)
+	view := newRealTester(a.view, 280, 72)
 	for range 12 {
-		a.peeking, a.peekProgress = true, 1
+		a.setPeek(true) // the production hover transition
+		view.Advance(400 * time.Millisecond)
 		view.Frame()
 		img := view.Image()
 		if _, _, _, alpha := img.At(140, 2).RGBA(); alpha == 0 {
@@ -679,7 +680,8 @@ func TestPeekLeavesNoPaintWhenPointerLeaves(t *testing.T) {
 				t.Fatal("peek painted beyond its bottom boundary")
 			}
 		}
-		a.peeking, a.peekProgress = false, 0
+		a.setPeek(false) // pointer left: fold back to the resting notch
+		view.Advance(400 * time.Millisecond)
 		view.Frame()
 		img = view.Image()
 		for y := range img.Bounds().Dy() {
@@ -715,7 +717,7 @@ func TestPinBadgesStayInsideTheirTiles(t *testing.T) {
 		}
 	}
 	a := &rakko{store: s}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	tile, ok := view.Find("pinned two") // 最新置顶项排第一格
 	if !ok {
 		t.Fatal("pinned tile missing")
@@ -842,17 +844,17 @@ type fakePage struct {
 
 func (p *fakePage) id() pageID    { return "fake" }
 func (p *fakePage) label() string { return "假页面" }
-func (p *fakePage) icon(c *ui.Context, _ bool) ui.Element {
-	return ui.Icon(c, textSymbol)
+func (p *fakePage) icon(_ bool) ui.Element {
+	return ui.Icon(textSymbol)
 }
 func (p *fakePage) enabled() bool { return p.on }
-func (p *fakePage) body(c *ui.Context, _ bool, _ bool) ui.Element {
-	return ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Text(c, "假页面内容").FontSize(13).TextColor(ink)
+func (p *fakePage) body(_ bool, _ bool) ui.Element {
+	return ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Text("假页面内容").Style(s.FontSize(13), s.TextColor(ink))
 	})
 }
 func (p *fakePage) title() string { return "假页面" }
-func (p *fakePage) actions(c *ui.Context) []ui.Element {
+func (p *fakePage) actions() []ui.Element {
 	return nil
 }
 
@@ -873,7 +875,7 @@ func TestRegisteredPageJoinsTheOrderAtFixedSize(t *testing.T) {
 	if got := a.desiredFrame(); got != before {
 		t.Fatalf("a registered page resized the sheet: %+v -> %+v", before, got)
 	}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if !view.HasText("假页面内容") {
 		t.Fatal("the fake page's content is missing")
 	}
@@ -885,13 +887,14 @@ func TestDisabledCurrentPageFallsBackToTray(t *testing.T) {
 	a := &rakko{visible: true}
 	fake := &fakePage{on: true}
 	a.registerPage(fake)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	a.setTab("fake")
 	view.Frame()
 	if !view.HasText("假页面内容") {
 		t.Fatal("the fake page did not render")
 	}
 	fake.on = false
+	a.invalidatePanelView()
 	view.Frame()
 	if a.tab != pageTray || a.currentPage().id() != pageTray {
 		t.Fatalf("a disabled current page must fall back to the tray, tab=%s", a.tab)
@@ -901,6 +904,7 @@ func TestDisabledCurrentPageFallsBackToTray(t *testing.T) {
 	}
 	// Re-enabling brings the icon back but the panel stays on the tray.
 	fake.on = true
+	a.invalidatePanelView()
 	view.Frame()
 	if a.tab != pageTray {
 		t.Fatal("the fallback must not be undone by re-enabling the page")
@@ -967,7 +971,7 @@ func TestTrayClearHidesClipboardCaptureInsteadOfDeleting(t *testing.T) {
 	}
 	managed := clip.Path
 	a := &rakko{store: s}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 
 	if err := view.Click("清空"); err != nil {
 		t.Fatalf("tray clear: %v", err)
@@ -1030,7 +1034,7 @@ func TestTrayMenuRemoveHidesClipboardCapture(t *testing.T) {
 	clip := s.Items[0]
 	managed := clip.Path
 	a := &rakko{store: s}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 
 	if err := view.RightClick(shownItemTitle(clip)); err != nil {
 		t.Fatalf("right-click clip: %v", err)
@@ -1082,7 +1086,15 @@ func TestScrollEdgesOnlyWhereThereIsMore(t *testing.T) {
 		{"moved by a pixel", 0.2, 500, 200, false, true},
 	}
 	for _, c := range cases {
-		st := &ui.ScrollState{Y: c.y, MaxY: c.maxY}
+		st := ui.NewScrollState()
+		sv := newRealTester(func() {
+			ui.ScrollView().Style(s.Width(200), s.Height(c.size)).TrackScroll(st).Children(func() {
+				ui.Box().Style(s.Width(200), s.Height(c.size+c.maxY))
+			})
+		}, 200, float32(c.size))
+		sv.Frame()
+		st.ScrollTo(0, c.y)
+		sv.Frame()
 		top, bottom, viewH := scrollEdges(st, c.size)
 		if top != c.top || bottom != c.bottom {
 			t.Fatalf("%s: bands top=%v bottom=%v, want %v/%v", c.name, top, bottom, c.top, c.bottom)

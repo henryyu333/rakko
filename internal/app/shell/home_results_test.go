@@ -41,7 +41,7 @@ func resultsRakko(t *testing.T) *rakko {
 func resultsView(t *testing.T, a *rakko) *ui.Tester {
 	t.Helper()
 	h := float32(bandH+homeBarH) + resultsGap + resultsHeight(a.homeHits()) + navGap + navH + 2
-	v := ui.NewTester(a.view, homeTypingW, int(h))
+	v := newRealTester(a.view, float32(homeTypingW), float32(int(h)))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -114,6 +114,7 @@ func TestResultsActionBarInsideTheSheet(t *testing.T) {
 	v := resultsView(t, a)
 	lit := func(sel int) (ui.Rect, ui.Rect) {
 		a.homeSel = sel
+		a.invalidatePanelView()
 		v.Frame()
 		open, ok := v.Find(a.appLoc().ItemOpen())
 		if !ok {
@@ -173,9 +174,9 @@ func TestResultsSheetFadeFactors(t *testing.T) {
 func TestResultsSheetFadesWithHeight(t *testing.T) {
 	paint := func(h float32) uint8 {
 		a := &rakko{homeQuery: "x"} // still gathering: the sheet has no rows
-		v := ui.NewTester(func(c *ui.Context) {
-			a.resultsView(c, ui.Rect{X: 0, Y: 0, W: 200, H: h}, 1)
-		}, 200, int(h)+1)
+		v := newRealTester(func() {
+			a.resultsView(ui.Rect{X: 0, Y: 0, W: 200, H: h}, 1)
+		}, 200, float32(int(h)+1))
 		v.SetLocale("zh-Hans")
 		v.Frame()
 		return v.Image().RGBAAt(100, int(h)/2).R
@@ -194,18 +195,18 @@ func TestResultsSheetFadesWithHeight(t *testing.T) {
 // (or a frozen value leaks into an open) the empty plate must not show
 // under the bar. A live query's sheet still paints.
 func TestResultsSheetEmptyQueryPaintsNothing(t *testing.T) {
-	pixel := func(view func(c *ui.Context)) uint8 {
-		v := ui.NewTester(view, 200, 200)
+	pixel := func(view func()) uint8 {
+		v := newRealTester(view, 200, 200)
 		v.SetLocale("zh-Hans")
 		v.Frame()
 		return v.Image().RGBAAt(100, 100).R
 	}
-	blank := pixel(func(*ui.Context) {})
-	empty := pixel(func(c *ui.Context) {
-		(&rakko{}).resultsView(c, ui.Rect{X: 0, Y: 0, W: 200, H: 200}, 1)
+	blank := pixel(func() {})
+	empty := pixel(func() {
+		(&rakko{}).resultsView(ui.Rect{X: 0, Y: 0, W: 200, H: 200}, 1)
 	})
-	live := pixel(func(c *ui.Context) {
-		(&rakko{homeQuery: "x"}).resultsView(c, ui.Rect{X: 0, Y: 0, W: 200, H: 200}, 1)
+	live := pixel(func() {
+		(&rakko{homeQuery: "x"}).resultsView(ui.Rect{X: 0, Y: 0, W: 200, H: 200}, 1)
 	})
 	if empty != blank {
 		t.Fatalf("a query-less sheet paints: centre pixel %v vs the backdrop's %v", empty, blank)

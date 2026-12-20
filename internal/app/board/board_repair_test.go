@@ -122,7 +122,7 @@ func TestBoardPageDeleteRequiresConfirmation(t *testing.T) {
 		t.Fatalf("open page menu: %v", err)
 	}
 	view.Frame()
-	if err := view.ChooseMenuItem(locales.In("").BoardPageDelete()); err != nil {
+	if err := chooseMenu(view, locales.In("").BoardPageDelete()); err != nil {
 		t.Fatalf("choose delete page: %v", err)
 	}
 	view.Frame()

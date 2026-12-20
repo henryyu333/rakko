@@ -6,6 +6,7 @@ package icons
 // the same proportion.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,15 +20,15 @@ const (
 
 // Mark draws logo inside the row's 20×20 slot, scaled from mark to
 // markArt. A nil logo leaves the slot empty.
-func Mark(c *ui.Context, logo *ui.SVG, color ui.Color, mark float32) ui.Element {
-	slot := ui.Box(c.Key("mark")).Size(markSlot, markSlot)
+func Mark(logo *ui.SVG, color s.Color, mark float32) ui.Element {
+	slot := ui.Box().Key("mark").Style(s.Width(markSlot), s.Height(markSlot))
 	slot.Children(func() {
 		if logo == nil {
 			return
 		}
 		scaled := mark * markArt / RowMark
 		off := (markSlot - scaled) / 2
-		ui.Icon(c, logo).Size(scaled, scaled).TextColor(color).Absolute().Left(off).Top(off)
+		ui.Icon(logo).Style(s.Width(scaled), s.Height(scaled), s.TextColor(color), s.Position(s.Absolute), s.Left(off), s.Top(off))
 	})
 	return slot
 }

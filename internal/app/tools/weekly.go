@@ -96,13 +96,13 @@ type Weekly struct {
 	aiErr        error
 	gen          int
 
-	scroll ui.ScrollState
+	scroll *ui.ScrollState
 }
 
 // NewWeekly wires the feature around an opened store. A store load error is
 // kept for the page; the store is still usable in memory.
 func NewWeekly(host Host, deps WeeklyDeps, store *weekly.Store, storeErr error) *Weekly {
-	f := &Weekly{host: host, deps: deps, store: store, storeErr: storeErr}
+	f := &Weekly{host: host, deps: deps, store: store, storeErr: storeErr, scroll: ui.NewScrollState()}
 	if f.deps.Now == nil {
 		f.deps.Now = time.Now
 	}
@@ -167,7 +167,9 @@ func (f *Weekly) setWeek(now, start time.Time) {
 		start = oldest
 	}
 	if !start.Equal(f.week) {
-		f.scroll = ui.ScrollState{}
+		if f.scroll != nil {
+			f.scroll.ScrollTo(0, 0)
+		}
 		f.cancelScan()
 	}
 	f.week = start

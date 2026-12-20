@@ -227,9 +227,9 @@ func (f *Feature) PetFrameForTest() (display int64, frame mygo.Rectangle, ok boo
 }
 
 // ViewForTest is the otter's window content for a headless tester.
-func (f *Feature) ViewForTest(c *ui.Context) {
+func (f *Feature) ViewForTest() {
 	if f.pet != nil {
-		f.pet.view(c)
+		f.pet.view()
 	}
 }
 

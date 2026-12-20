@@ -60,6 +60,11 @@ func (a *rakko) FileThumbnail(item store.Item) *ui.Bitmap {
 	return a.fileopsFeature().Thumbnail(item)
 }
 
+// ThumbnailRev publishes thumbnail cache changes to mounted tiles/rows.
+func (a *rakko) ThumbnailRev() int {
+	return a.fileopsFeature().ThumbnailRevision()
+}
+
 // SettingsBroken is true while settings.json could not be read.
 func (a *rakko) SettingsBroken() bool { return a.settingsBroken }
 
@@ -117,7 +122,10 @@ func (a *rakko) TogglePanel() { a.toggle() }
 func (a *rakko) TrayMenu() *mygo.Menu { return a.trayMenu() }
 
 // EndOwnDrag closes Rakko's own drag session.
-func (a *rakko) EndOwnDrag() { a.ownDrag = false }
+func (a *rakko) EndOwnDrag() {
+	a.ownDrag = false
+	a.invalidatePanelView()
+}
 
 // WeeklyTrayTake counts one tray take in the weekly report.
 func (a *rakko) WeeklyTrayTake() { a.weeklyEvent(weekly.EventTrayTake) }

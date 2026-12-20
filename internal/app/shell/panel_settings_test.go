@@ -3,8 +3,6 @@ package shell
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"rakko/internal/settings"
 	"rakko/internal/store"
 )
@@ -27,7 +25,7 @@ func TestPanelSettingsGearHidesThePanel(t *testing.T) {
 		appNames: map[string]string{},
 	}
 	a.prefsFeature().SetOpenForTest(func() { opened++ })
-	v := ui.NewTester(a.view, sheetW, 400)
+	v := newRealTester(a.view, float32(sheetW), 400)
 	v.SetLocale("en")
 	v.Frame()
 	v.Frame()

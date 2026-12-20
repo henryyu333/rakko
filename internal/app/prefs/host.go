@@ -50,7 +50,7 @@ type Host interface {
 	// InvalidatePanel repaints the notch panel.
 	InvalidatePanel()
 	// PanelLabel is the panel's non-content one-line text.
-	PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element
+	PanelLabel(key any, text string, size float32, weight int) ui.Element
 
 	// FocusMode is true while the panel owns the keyboard for clipboard
 	// search.
@@ -152,12 +152,12 @@ type Host interface {
 // what a headless fixture and a platform without that feature see.
 type Sections struct {
 	// Display draws the 显示 group's rows on the 外形 page.
-	Display func(c *ui.Context)
+	Display func()
 	// Pet draws the 桌宠 group on the 外形 page.
-	Pet func(c *ui.Context)
+	Pet func()
 	// AIUsage draws the 套餐额度, Agent 完成提醒 and Agent 审批 groups on
 	// the AI 用量 page, after its enable group.
-	AIUsage func(c *ui.Context)
+	AIUsage func()
 	// Update draws the 更新 card on the 关于 page.
-	Update func(c *ui.Context)
+	Update func()
 }

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -115,19 +116,15 @@ type Feature struct {
 	store *notestore.Store
 
 	win     *mygo.Window
-	booted  bool
-	top     bool
 	prevPID int
 	frame   mygo.Rectangle // last frame, so a reopen keeps the spot this launch
 
-	text  string
-	draft string
-	seen  string    // draft as of the last tick, for the save delay
-	since time.Time // when the draft last changed
-	// locked is set while the file could not be read: an empty editor over
-	// a note nobody has seen would overwrite it, so the window shows the
-	// failure instead of an editable copy and nothing is written back.
-	locked bool
+	text   *ui.Signal[string]
+	draft  *ui.Signal[string]
+	seen   string    // draft as of the last tick, for the save delay
+	since  time.Time // when the draft last changed
+	locked *ui.Signal[bool]
+	top    *ui.Signal[bool]
 
 	watch *notestore.Watch
 }
@@ -153,7 +150,11 @@ func NewWithSeams(host Host, seams Seams) (*Feature, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Feature{host: host, seams: seams, store: store}
+	n := &Feature{
+		host: host, seams: seams, store: store,
+		text: ui.NewSignal(""), draft: ui.NewSignal(""),
+		locked: ui.NewSignal(false), top: ui.NewSignal(false),
+	}
 	n.rewatch()
 	return n, nil
 }
@@ -189,7 +190,7 @@ func (n *Feature) Tick(now time.Time) { n.tick(now) }
 
 // NextTick is the pending autosave's deadline, zero when nothing waits.
 func (n *Feature) NextTick(now time.Time) time.Time {
-	if n == nil || n.locked || !n.dirty() {
+	if n == nil || n.locked.Peek() || !n.dirty() {
 		return time.Time{}
 	}
 	if n.since.IsZero() {
@@ -203,7 +204,7 @@ func (n *Feature) Flush() error { return n.flush() }
 
 // View draws the note's window content: the bar and the editor. The app's
 // gallery and real-window smokes render it headlessly.
-func (n *Feature) View(c *ui.Context) { n.noteView(c) }
+func (n *Feature) View() { n.noteView() }
 
 // Window is the floating note window, nil while it is closed.
 func (n *Feature) Window() *mygo.Window {
@@ -230,7 +231,7 @@ func (n *Feature) Text() string {
 	if n == nil {
 		return ""
 	}
-	return n.text
+	return n.text.Peek()
 }
 
 // Draft is the editor's current text.
@@ -238,17 +239,19 @@ func (n *Feature) Draft() string {
 	if n == nil {
 		return ""
 	}
-	return n.draft
+	return n.draft.Peek()
 }
 
 // SetDraft replaces the editor's text without touching disk; the app's
 // real-window smokes use it to type without synthetic keystrokes.
-func (n *Feature) SetDraft(text string) { n.draft = text }
+func (n *Feature) SetDraft(text string) { n.draft.Set(text) }
 
 // SeedText makes text both the saved text and the draft, without touching
 // disk, for a real-window smoke that starts from a written note.
 func (n *Feature) SeedText(text string) {
-	n.text, n.draft, n.seen = text, text, text
+	n.text.Set(text)
+	n.draft.Set(text)
+	n.seen = text
 }
 
 // SetTop turns 置顶 on or off; a window built later is told again on open.
@@ -274,7 +277,7 @@ func (n *Feature) Invalidate() { n.invalidate() }
 
 // SetLocked marks the editor unreadable for a gallery or smoke fixture; the
 // real lock always comes from a failed read.
-func (n *Feature) SetLocked(locked bool) { n.locked = locked }
+func (n *Feature) SetLocked(locked bool) { n.locked.Set(locked) }
 
 // Shutdown stops the file watch; the app calls it on quit.
 func (n *Feature) Shutdown() {
@@ -309,11 +312,13 @@ func (n *Feature) rewatch() {
 func (n *Feature) load() error {
 	text, err := n.store.Read()
 	if err != nil {
-		n.locked = true
+		n.locked.Set(true)
 		return err
 	}
-	n.locked = false
-	n.text, n.draft, n.seen = text, text, text
+	n.locked.Set(false)
+	n.text.Set(text)
+	n.draft.Set(text)
+	n.seen = text
 	return nil
 }
 
@@ -352,22 +357,23 @@ func (n *Feature) newNote() error {
 }
 
 // dirty reports unsaved text in the editor.
-func (n *Feature) dirty() bool { return n.draft != n.text }
+func (n *Feature) dirty() bool { return n.draft.Peek() != n.text.Peek() }
 
 // tick writes the draft once it has been still for saveDelay and
 // reports whether it wrote: the debounce the design asks for, driven by
 // the app's own 30 ms tick so no timer of its own runs.
 func (n *Feature) tick(now time.Time) bool {
-	if n.locked {
+	if n.locked.Peek() {
 		return false
 	}
+	draft := n.draft.Peek()
 	if !n.dirty() {
 		n.since = time.Time{}
-		n.seen = n.draft
+		n.seen = draft
 		return false
 	}
-	if n.draft != n.seen {
-		n.seen, n.since = n.draft, now
+	if draft != n.seen {
+		n.seen, n.since = draft, now
 	}
 	if n.since.IsZero() || now.Sub(n.since) < saveDelay {
 		return false
@@ -381,13 +387,15 @@ func (n *Feature) tick(now time.Time) bool {
 // flush writes the draft now: a close, Esc, the panel folding away or the
 // app quitting never drops what was typed.
 func (n *Feature) flush() error {
-	if n.locked || !n.dirty() {
+	if n.locked.Peek() || !n.dirty() {
 		return nil
 	}
-	if err := n.store.Write(n.draft); err != nil {
+	draft := n.draft.Peek()
+	if err := n.store.Write(draft); err != nil {
 		return err
 	}
-	n.text, n.seen, n.since = n.draft, n.draft, time.Time{}
+	n.text.Set(draft)
+	n.seen, n.since = draft, time.Time{}
 	n.host.NoteStale() // the search's index has older text
 	n.invalidate()     // the card's heading and preview follow the file
 	return nil
@@ -397,20 +405,18 @@ func (n *Feature) flush() error {
 // window holds unsaved input: then the user's text wins until it is
 // saved, and the card keeps showing the file's own copy.
 func (n *Feature) adopt(text string) bool {
-	if n.dirty() || text == n.text {
+	if n.dirty() || text == n.text.Peek() {
 		return false
 	}
-	n.text, n.draft, n.seen = text, text, text
+	n.text.Set(text)
+	n.draft.Set(text)
+	n.seen = text
 	return true
 }
 
-// invalidate redraws the card and the window, and the note's pinned card:
-// a free pin does not repaint on its own, so its heading and preview would
-// keep the old text until something else touched it.
+// invalidate tells the shell's cards to redraw; the window's own elements
+// follow their signals.
 func (n *Feature) invalidate() {
-	if n.win != nil {
-		n.win.Invalidate()
-	}
 	n.host.InvalidatePanel()
 	n.host.InvalidatePins("note")
 }
@@ -427,11 +433,13 @@ func (n *Feature) noteOutside() {
 		return
 	}
 	n.host.NoteStale() // another editor wrote; the search's index has older text
-	if n.locked {
+	if n.locked.Peek() {
 		// The file is readable again (an editor's save replaced it, or the
 		// permissions came back): the window returns to editing it.
-		n.locked = false
-		n.text, n.draft, n.seen = text, text, text
+		n.locked.Set(false)
+		n.text.Set(text)
+		n.draft.Set(text)
+		n.seen = text
 		n.invalidate()
 		return
 	}
@@ -445,7 +453,7 @@ func (n *Feature) noteOutside() {
 func (n *Feature) open() bool {
 	a := n.host
 	a.ReleaseKeys()
-	if n.locked {
+	if n.locked.Peek() {
 		if err := n.load(); err != nil {
 			n.host.Report(err)
 		}
@@ -465,7 +473,7 @@ func (n *Feature) open() bool {
 		w := n.seams.NewWindow(mygo.WindowOptions{
 			Title: n.windowTitle(), Width: frame.Width, Height: frame.Height,
 			X: frame.X, Y: frame.Y,
-			Hidden: true, BackgroundColor: bg, AlwaysOnTop: n.top,
+			Hidden: true, BackgroundColor: bg, AlwaysOnTop: n.top.Peek(),
 			TitleBarStyle:        mygo.TitleBarHidden,
 			TrafficLightPosition: &mygo.Point{X: 12, Y: 8},
 			DisableFullScreen:    true,
@@ -490,7 +498,6 @@ func (n *Feature) open() bool {
 			w.SetWindowButtonsTheme(mygo.ThemeDark)
 		}
 		n.win = w
-		n.booted = false
 	}
 	if n.win != nil {
 		n.frame = n.win.Bounds()
@@ -589,7 +596,7 @@ func noteFrameUnder(anchor, area mygo.Rectangle) mygo.Rectangle {
 
 // windowTitle is the window's title: the note's heading, or 便利贴.
 func (n *Feature) windowTitle() string {
-	if title := notestore.Title(n.text); title != "" {
+	if title := notestore.Title(n.text.Peek()); title != "" {
 		return title
 	}
 	return n.host.Loc().CardNote()
@@ -597,16 +604,17 @@ func (n *Feature) windowTitle() string {
 
 // noteView is the window: the 30pt bar with the heading and the three
 // buttons, and the note's Markdown under it.
-func (n *Feature) noteView(c *ui.Context) {
-	l := l10n.Loc(c)
-	c.Root().Background(theme.SurfaceRaise)
-	ui.Column(c.Key("note")).Fill().Children(func() {
-		n.noteBar(c, l)
+func (n *Feature) noteView() {
+	c := ui.Current()
+	l := l10n.Loc()
+	c.Root().Style(style.Background(theme.SurfaceRaise))
+	ui.Column().Key("note").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		n.noteBar(l)
 		// The hairline separates the bar from the sheet without a frame, so
 		// the note reads as one surface.
-		ui.Box(c.Key("note-sep")).FillWidth().Height(0.5).Shrink(0).IgnoreInput(true).
-			Background(ui.RGBA(255, 255, 255, 0.06))
-		n.noteArea(c, l)
+		ui.Box().Key("note-sep").Style(style.Width(style.Fill), style.Height(0.5), style.NoShrink(true), style.Background(style.RGBA(255, 255, 255, 0.06))).IgnoreInput(true)
+
+		n.noteArea(l)
 	})
 }
 
@@ -614,32 +622,56 @@ func (n *Feature) noteView(c *ui.Context) {
 // 关闭. The bar drags the window; the name lives in each button's tip and
 // accessible label only. The heading follows the editor, so it changes as
 // the first line is typed.
-func (n *Feature) noteBar(c *ui.Context, l locales.Messages) {
+func (n *Feature) noteBar(l locales.Messages) {
+	c := ui.Current()
 	bar := c.TitleBar()
-	title := notestore.Title(n.draft)
-	if title == "" {
-		title = l.CardNote()
-	}
-	winW, _ := c.Size()
-	if winW <= 0 {
-		winW = Width
-	}
+	winSize := c.Size()
 	const barBtns = 22 + 2 + 22 + 2 + 6 // two 22pt buttons, gaps, and 6pt title right margin
-	avail := max(40, winW-(bar.Left+10)-(bar.Right+8)-barBtns)
-	size := textfit.FitSize(c, title, 600, "", 11.5, 8.5, avail)
-	barRow := ui.Row(c.Key("note-bar")).Height(max(barH, bar.Height)).Shrink(0).FillWidth().
-		AlignItems(ui.Center).Padding(0, bar.Right+8, 0, bar.Left+10).Gap(2).DragWindow()
-	hovered := barRow.Hovered()
+	title := func() string {
+		if t := notestore.Title(n.draft.Get()); t != "" {
+			return t
+		}
+		return l.CardNote()
+	}
+	avail := func() float32 {
+		b := bar.Get()
+		winW := winSize.Get().Width
+		if winW <= 0 {
+			winW = Width
+		}
+		return max(40, winW-(b.Left+10)-(b.Right+8)-barBtns)
+	}
+	barRow := ui.Row().Key("note-bar").Group().Style(
+		style.Height(func() float32 { return max(barH, bar.Get().Height) }),
+		style.NoShrink(true),
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Padding(func() style.Edges {
+			b := bar.Get()
+			return style.Pad(0, b.Right+8, 0, b.Left+10)
+		}),
+		style.Gap(2),
+	).DragWindow()
 	barRow.Children(func() {
-		textfit.FitText(c.Key("note-title"), title, size, 600, avail).TextColor(theme.Ink2).Margin(0, 6, 0, 0).Grow(1).MinWidth(0)
-		n.noteButton(c, "note-reveal", icons.Reveal, nil, l10n.OSText(l.NoteReveal(), l.NoteRevealWin()), false, !hovered, func() {
+		ui.Text(title).Key("note-title").Style(
+			style.SingleLine(true),
+			style.FontSize(func() float32 {
+				return textfit.FitSize(title(), 600, "", 11.5, 8.5, avail())
+			}),
+			style.FontWeight(style.Weight(600)),
+			style.TextColor(theme.Ink2),
+			style.Margin(0, 6, 0, 0),
+			style.Grow(1),
+			style.MinWidth(0),
+		)
+		n.noteButton("note-reveal", icons.Reveal, nil, l10n.OSText(l.NoteReveal(), l.NoteRevealWin()), nil, func() {
 			if n.win != nil {
 				n.frame = n.win.Bounds()
 			}
 			n.seams.Reveal(n.store.Path())
 		})
-		n.noteButton(c, "note-top", icons.Pin, icons.PinFilled, l.NoteKeepOnTop(), n.top, !hovered, func() {
-			n.setTop(!n.top)
+		n.noteButton("note-top", icons.Pin, icons.PinFilled, l.NoteKeepOnTop(), n.top, func() {
+			n.setTop(!n.top.Peek())
 		})
 	})
 }
@@ -648,7 +680,7 @@ func (n *Feature) noteBar(c *ui.Context, l locales.Messages) {
 // window is rebuilt on every reopen: a rebuilt one is told again (open), and
 // the bar keeps drawing the flag from here.
 func (n *Feature) setTop(on bool) {
-	n.top = on
+	n.top.Set(on)
 	if n.win != nil {
 		n.win.SetAlwaysOnTop(on)
 	}
@@ -659,52 +691,56 @@ func (n *Feature) setTop(on bool) {
 // only. An off button fades to 45% while the bar is left alone, so the
 // resting sheet has one quiet affordance, not three competing glyphs;
 // onIcon is the solid variant of a toggle's glyph.
-func (n *Feature) noteButton(c *ui.Context, key string, icon, onIcon *ui.SVG, label string, on, faded bool, act func()) {
-	b := ui.Row(c.Key(key)).Size(22, 22).Radius(6).Center().Label(label).Tooltip(label)
-	glyph, col := icon, theme.Ink2
-	switch {
-	case on:
-		if onIcon != nil {
-			glyph = onIcon
-		}
-		col = theme.Accent
-		b.Background(theme.Accent24)
-	case b.Hovered():
-		b.Background(theme.Fill2)
-	}
-	if !on && faded {
-		b.Opacity(0.45)
+func (n *Feature) noteButton(key string, icon, onIcon *ui.SVG, label string, on *ui.Signal[bool], act func()) {
+	b := ui.Row().Key(key).Style(
+		style.Width(22), style.Height(22), style.Radius(6),
+		style.Align(style.Center), style.Justify(style.Center),
+		style.Opacity(0.45),
+		style.Hover(style.Background(theme.Fill2)),
+		style.GroupHover(style.Opacity(1)),
+		style.Checked(style.Background(theme.Accent24), style.Opacity(1)),
+	).Label(label).Tooltip(label)
+	if on != nil {
+		b = b.Checked(on)
 	}
 	b.Children(func() {
-		ui.Icon(c, glyph).Size(13, 13).TextColor(col)
+		if on != nil {
+			ui.Icon(func() *ui.SVG {
+				if on.Get() && onIcon != nil {
+					return onIcon
+				}
+				return icon
+			}).Style(style.Width(13), style.Height(13), style.TextColor(func() style.Color {
+				if on.Get() {
+					return theme.Accent
+				}
+				return theme.Ink2
+			}))
+			return
+		}
+		ui.Icon(icon).Style(style.Width(13), style.Height(13), style.TextColor(theme.Ink2))
 	})
-	if b.Clicked() && act != nil {
-		act()
+	if act != nil {
+		b = b.OnClick(act)
 	}
 }
 
 // noteArea is the note itself: Markdown source at 13pt, 1.55 line
 // height, the caret in it on the window's first draw. Esc closes.
-func (n *Feature) noteArea(c *ui.Context, l locales.Messages) {
-	if n.locked {
-		ui.Column(c.Key("note-locked")).Fill().Grow(1).MinHeight(0).Center().Padding(0, 12, 12, 12).
+func (n *Feature) noteArea(l locales.Messages) {
+	c := ui.Current()
+	ui.Show(func() bool { return n.locked.Get() }, func() {
+		ui.Column().Key("note-locked").Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 12, 12, 12)).
 			Children(func() {
-				textfit.PanelLines(c, l.NoteUnreadable(), 11.5, 0).TextAlign(ui.Center).TextColor(theme.Ink3)
+				textfit.PanelLines(l.NoteUnreadable(), 11.5, 0).Style(style.TextAlign(style.Center), style.TextColor(theme.Ink3))
 			})
-		return
-	}
-	area := ui.TextAreaBase(c.Key("note-area"), &n.draft).Fill().Grow(1).MinHeight(0).
-		FontSize(theme.TypeBody).LineHeight(1.55).TextColor(theme.Ink).
-		Padding(8, 14, 14, 14).Label(l.CardNote())
-	if !n.booted {
-		area.Focus()
-		n.booted = true
-	}
-	area.OnTextKey(func(k ui.TextKey) bool {
-		if k.Key == ui.KeyEscape {
-			n.close()
-			return true
-		}
-		return false
+	}, func() {
+		ui.TextAreaBase(n.draft).OnTextKey(func(k ui.TextKey) bool {
+			if k.Key == ui.KeyEscape {
+				n.close()
+				return true
+			}
+			return false
+		}).Key("note-area").Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.MinHeight(0), style.FontSize(theme.TypeBody), style.LineHeight(1.55), style.TextColor(theme.Ink), style.Padding(8, 14, 14, 14), style.CaretColor(func() style.Color { return c.Theme().Accent })).Label(l.CardNote()).AutoFocus()
 	})
 }

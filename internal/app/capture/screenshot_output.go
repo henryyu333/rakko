@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -45,9 +46,10 @@ func (s *shotSession) outputPNG(withAnnotations bool) ([]byte, error) {
 		sy := float64(h) / float64(max(s.sel.Height, 1))
 		origin := mygo.Point{X: s.sel.X, Y: s.sel.Y}
 		scale := float32((sx + sy) / 2)
-		layer := ui.Render(func(c *ui.Context) {
-			c.Root().Background(ui.Transparent)
-			ui.Box(c.Key("marks")).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+		layer := ui.Render(func() {
+			c := ui.Current()
+			c.Root().Style(style.Background(style.Transparent))
+			ui.Box().Key("marks").Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 				for _, an := range s.hist.annots {
 					shotDrawAnnotation(p, an, origin, scale)
 				}

@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"rakko/internal/aiusage"
 	appusage "rakko/internal/app/usage"
@@ -89,6 +89,7 @@ func TestSmokePanelEvidence(t *testing.T) {
 		a.progress, a.animationFrom = 1, 1
 		a.animationStart = time.Time{}
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	time.Sleep(500 * time.Millisecond)
@@ -230,7 +231,7 @@ func renderEvidence(t *testing.T, now time.Time) {
 	a := &rakko{store: s, dataDir: t.TempDir(), level: 1, visible: true, settings: settings.Default(),
 		appNames: map[string]string{}}
 	mountPlayer(a, seededNowPlaying(a, platform.NowPlayingState{Playing: true, Title: "座右铭", Artist: "吴雨霏", App: "com.apple.Music", Duration: 243, Elapsed: 112, Rate: 1, Received: now}))
-	a.playerWidget().SetArtwork(nil, ui.Hex("#C9A27E"))
+	a.playerWidget().SetArtwork(nil, style.Hex("#C9A27E"))
 	a.modules = []module{nowPlayingModule{a.playerWidget()}}
 	f := appusage.NewWithSeams(a, appusage.Deps{
 		FetchCodex:  func(context.Context) aiusage.Quota { return okQuota(aiusage.ToolCodex, "Plus", now) },
@@ -246,7 +247,7 @@ func renderEvidence(t *testing.T, now time.Time) {
 	}, usageSeamsWith(func(fn func()) { fn() }))
 	a.registerPage(newUsagePage(f))
 	a.settings.AIUsage = settings.AIUsageSettings{Enabled: true, QuotaCodex: true, QuotaClaude: true}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	savePNG(t, view.Image(), "render-island")
 
@@ -256,7 +257,7 @@ func renderEvidence(t *testing.T, now time.Time) {
 	savePNG(t, view.Image(), "render-island-counts")
 
 	mountPlayer(a, seededNowPlaying(a, platform.NowPlayingState{Playing: true, Title: "座右铭", Artist: "吴雨霏", App: "com.apple.Music", Duration: 243, Elapsed: 112, Rate: 1, Received: now}))
-	a.playerWidget().SetArtwork(nil, ui.Hex("#C9A27E"))
+	a.playerWidget().SetArtwork(nil, style.Hex("#C9A27E"))
 	a.modules = []module{nowPlayingModule{a.playerWidget()}}
 	a.level = 2
 	view.Frame()

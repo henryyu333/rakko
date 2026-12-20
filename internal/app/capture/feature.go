@@ -9,6 +9,8 @@ package capture
 
 import (
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Feature is the capture feature behind the tray menu, the shortcuts, the
@@ -28,6 +30,24 @@ type Feature struct {
 	ocrSheet        bool
 	ocrSheetGranted bool
 	ocrSheetShot    bool
+	sheetRev        *ui.Signal[int]
+}
+
+func (f *Feature) ensureSheetSignals() {
+	if f.sheetRev == nil {
+		f.sheetRev = ui.NewSignal(0)
+	}
+}
+
+func (f *Feature) bumpSheet() {
+	f.ensureSheetSignals()
+	f.sheetRev.Set(f.sheetRev.Peek() + 1)
+}
+
+// SheetRevision publishes the permission card's state to retained views.
+func (f *Feature) SheetRevision() *ui.Signal[int] {
+	f.ensureSheetSignals()
+	return f.sheetRev
 }
 
 // New is the feature with the real OS seams.
@@ -37,6 +57,7 @@ func New(host Host) *Feature { return NewWithSeams(host, DefaultSeams()) }
 func NewWithSeams(host Host, seams Seams) *Feature {
 	f := &Feature{host: host, seams: seams.withDefaults()}
 	f.ocr.f = f
+	f.ensureSheetSignals()
 	return f
 }
 
@@ -53,7 +74,11 @@ func (f *Feature) Scanning() bool { return f.ocrScan }
 // CancelSheet drops the permission card; the panel closing does this so an
 // old card never comes back with the next opening.
 func (f *Feature) CancelSheet() {
+	if !f.ocrSheet && !f.ocrSheetShot && !f.ocrSheetGranted {
+		return
+	}
 	f.ocrSheet, f.ocrSheetShot, f.ocrSheetGranted = false, false, false
+	f.bumpSheet()
 }
 
 // TickOCR is the monitor tick for the background recognizer.

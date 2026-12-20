@@ -69,7 +69,7 @@ func onMain(fn func()) {
 // overlay needs; the panel stays closed for the whole capture.
 type smokeHost struct{ *testHost }
 
-func (h *smokeHost) NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func(*ui.Context)) *mygo.Window {
+func (h *smokeHost) NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func()) *mygo.Window {
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Width: frame.Width, Height: frame.Height,
 		X: frame.X, Y: frame.Y, Opacity: opacity,

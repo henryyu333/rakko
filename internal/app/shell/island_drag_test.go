@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	appprefs "rakko/internal/app/prefs"
 	"rakko/internal/settings"
@@ -392,7 +391,7 @@ func TestResetIslandPositionRow(t *testing.T) {
 	if got := a.islandRect(); got.Y != 400 {
 		t.Fatalf("the saved place was not applied: %+v", got)
 	}
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	openSettingsPage(t, view, "外形与提示")
 	if !view.HasText("恢复默认位置") {
 		t.Fatalf("恢复默认位置 is missing: %v", view.Texts())
@@ -412,7 +411,7 @@ func TestResetIslandPositionRow(t *testing.T) {
 	b := islandRakko(true, settings.ShellStyleNotch)
 	b.dataDir = t.TempDir()
 	b.appNames = map[string]string{}
-	if view := ui.NewTester(b.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight); view.HasText("恢复默认位置") {
+	if view := newRealTester(b.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight)); view.HasText("恢复默认位置") {
 		t.Fatal("the notch shape offered 恢复默认位置")
 	}
 }

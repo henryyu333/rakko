@@ -186,7 +186,7 @@ func TestUsagePanelDynamicWidthAndRenderEvidence(t *testing.T) {
 			if mw != appusage.WideSheetW || mh != theme.SheetH {
 				t.Fatalf("maxSize() = (%.0f, %.0f), want (%.0f, %.0f)", mw, mh, float32(appusage.WideSheetW), float32(theme.SheetH))
 			}
-			view := ui.NewTester(a.view, int(cs.wantW), theme.SheetH)
+			view := newRealTester(a.view, float32(int(cs.wantW)), float32(theme.SheetH))
 			view.SetLocale(lang)
 			view.SetScale(2)
 			view.Frame()
@@ -212,8 +212,8 @@ func TestCodexResetConfirmAndConsumeFlow(t *testing.T) {
 			}
 		})
 
-	view := ui.NewTester(a.view, theme.SheetW, theme.SheetH)
-	view.Move(theme.SheetW-4, theme.SheetH-4)
+	view := newRealTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
 	view.Frame()
 	if view.HasText("使用") {
 		t.Fatalf("unhovered card must not show the 使用 button; texts=%v", view.Texts())
@@ -222,7 +222,7 @@ func TestCodexResetConfirmAndConsumeFlow(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Codex card")
 	}
-	view.Move(codexRect.X+codexRect.W/2, codexRect.Y+codexRect.H/2)
+	view.MoveTo(ui.Point{X: codexRect.X + codexRect.W/2, Y: codexRect.Y + codexRect.H/2})
 	view.Frame()
 	view.Frame()
 	if err := view.Click("使用"); err != nil {

@@ -95,7 +95,11 @@ type ApprovalCard struct {
 	armedUntil  time.Time
 	resultUntil time.Time
 	inPending   bool
-	scroll      ui.ScrollState
+	scroll      *ui.ScrollState
+	viewRev     *ui.Signal[int]
+	reasonSig   *ui.Signal[string]
+	holdGen     int
+	holdTicking bool
 }
 
 // approvalFeature owns the waiting requests and the settings group's last
@@ -409,6 +413,7 @@ func (f *approvalFeature) finish(ap *ApprovalCard, d agentnotify.Decision, st ap
 	}
 	f.syncKey()
 	f.owner.host.Invalidate()
+	ap.bumpView()
 	// The waiting hook hears last, once the card's state has settled: a
 	// returned ask never races the next frame's read.
 	select {
@@ -476,6 +481,7 @@ func (f *approvalFeature) keyAllow() {
 		ap.state = approvalArmed
 		ap.armedUntil = now.Add(approvalArmedWindow)
 	}
+	ap.bumpView()
 	if f.owner.host.HasWindow() {
 		f.owner.host.Invalidate()
 	}
@@ -526,6 +532,7 @@ func (ap *ApprovalCard) holdRelease() {
 	if ap.state == approvalHolding {
 		ap.state = approvalShown
 		ap.holdFrom = time.Time{}
+		ap.bumpView()
 	}
 }
 
@@ -750,10 +757,14 @@ func PreviewQueue(f *Feature, n int) {
 func (ap *ApprovalCard) BeginHold(now time.Time) {
 	ap.state = approvalHolding
 	ap.holdFrom = now
+	ap.bumpView()
 }
 
 // SetExpanded shows or hides the raw detail.
-func (ap *ApprovalCard) SetExpanded(on bool) { ap.expanded = on }
+func (ap *ApprovalCard) SetExpanded(on bool) {
+	ap.expanded = on
+	ap.bumpView()
+}
 
 // ShowAnswer turns the card into the result state its verdict produces.
 func (ap *ApprovalCard) ShowAnswer(verdict string, now time.Time) {
@@ -767,6 +778,7 @@ func (ap *ApprovalCard) ShowAnswer(verdict string, now time.Time) {
 	ap.state = st
 	ap.verdict = verdict
 	ap.resultUntil = now.Add(approvalResultHold)
+	ap.bumpView()
 }
 
 // PendingApproval is the permission card on screen, nil when none is

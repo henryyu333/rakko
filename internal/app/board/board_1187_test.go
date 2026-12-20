@@ -164,6 +164,7 @@ func TestBoardConfirmModalEscapeCancelsWithoutLeakingToCanvas(t *testing.T) {
 	// 1. Board delete modal: Esc cancels without deleting board or leaking to canvas.
 	boardsBefore := len(b.boards)
 	b.confirmDelete = true
+	b.invalidate()
 	view.Frame()
 	view.Frame()
 
@@ -189,6 +190,7 @@ func TestBoardConfirmModalEscapeCancelsWithoutLeakingToCanvas(t *testing.T) {
 	// 2. Page delete modal: Enter does not confirm or edit canvas; Esc cancels cleanly.
 	pagesBefore := len(b.ed.Pages())
 	b.confirmPageDelete = true
+	b.invalidate()
 	view.Frame()
 	view.Frame()
 
@@ -220,6 +222,7 @@ func TestBoardConfirmModalEscapeCancelsWithoutLeakingToCanvas(t *testing.T) {
 	b.ed.SelectNone()
 	b.ed.SetTool(editor.ToolDraw)
 	b.confirmDelete = true
+	b.invalidate()
 	view.Frame()
 	view.Frame()
 	view.Key(0, ui.KeyEscape)
@@ -784,7 +787,7 @@ func TestBoardAppearanceTernSizesRouteLabelAndResponsiveChrome(t *testing.T) {
 				theme = "light"
 			}
 			b.setDarkMode(dark)
-			v := ui.NewTester(b.boardView, tc.w, tc.h)
+			v := ui.NewTester(b.boardView, float32(tc.w), float32(tc.h))
 			v.SetLocale("zh-Hans")
 			v.Frame()
 			v.Frame()

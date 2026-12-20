@@ -12,6 +12,7 @@ package shell
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/theme"
@@ -40,10 +41,10 @@ var (
 
 	// Surfaces outside the pure-black shell: raised cards over it, the ⊖
 	// badge, and the glyph knockout inside a coloured dot.
-	surface      = ui.Hex("#000000")  // 外壳、固定项、篮子
+	surface      = s.Hex("#000000")   // 外壳、固定项、篮子
 	surfaceRaise = theme.SurfaceRaise // 悬停明细、目录卡片、格式角标
-	surfaceBadge = ui.Hex("#3A3A3C")  // ⊖ 移除角标
-	knockout     = ui.Hex("#000000")  // 彩色圆点上的字
+	surfaceBadge = s.Hex("#3A3A3C")   // ⊖ 移除角标
+	knockout     = s.Hex("#000000")   // 彩色圆点上的字
 )
 
 // Corner radii, in points.
@@ -141,12 +142,12 @@ func focusDropEase(t float32) float32 {
 }
 
 // reduceMotion reports whether motion should collapse to fades only.
-func reduceMotion(c *ui.Context) bool { return c.Preferences().ReduceMotion }
+func reduceMotion() bool { c := ui.Current(); return c.Preferences().ReduceMotion }
 
 // fadeOr returns the spring-backed animation normally and the plain fade
 // when the desktop asks for less motion: no scale, no travel, no bounce.
-func fadeOr(c *ui.Context, a ui.Animation) ui.Animation {
-	if reduceMotion(c) {
+func fadeOr(a ui.Animation) ui.Animation {
+	if reduceMotion() {
 		return fadeAnimation
 	}
 	return a

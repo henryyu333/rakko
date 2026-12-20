@@ -16,6 +16,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
@@ -120,9 +121,10 @@ func TestSnapSmokeDragToNotch(t *testing.T) {
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: "Rakko snap smoke", Width: 520, Height: 330, X: x, Y: y,
 		AlwaysOnTop: true, SkipTaskbar: true,
-		Content: ui.View(func(c *ui.Context) {
-			c.Root().Background(ui.RGB(246, 246, 247))
-			ui.Text(c, "Rakko 拖窗口分屏 · 冒烟窗口").FontSize(20)
+		Content: ui.View(func() {
+			c := ui.Current()
+			c.Root().Style(s.Background(s.RGB(246, 246, 247)))
+			ui.Text("Rakko 拖窗口分屏 · 冒烟窗口").Style(s.FontSize(20))
 		}),
 	})
 	t.Cleanup(func() {
@@ -257,9 +259,10 @@ func TestSnapSmokeIslandPanel(t *testing.T) {
 		Title: "Rakko snap island smoke", Width: 520, Height: 330,
 		X: work.X + 300, Y: work.Y + 300,
 		AlwaysOnTop: true, SkipTaskbar: true,
-		Content: ui.View(func(c *ui.Context) {
-			c.Root().Background(ui.RGB(246, 246, 247))
-			ui.Text(c, "Rakko 拖窗口分屏 · 灵动岛冒烟").FontSize(20)
+		Content: ui.View(func() {
+			c := ui.Current()
+			c.Root().Style(s.Background(s.RGB(246, 246, 247)))
+			ui.Text("Rakko 拖窗口分屏 · 灵动岛冒烟").Style(s.FontSize(20))
 		}),
 	})
 	onMain(func() { w.Show(); platform.ActivateSelf() })

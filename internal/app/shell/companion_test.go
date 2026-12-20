@@ -46,6 +46,7 @@ func homeWithCompanion(t *testing.T, day int, clicked bool) (*rakko, *ui.Tester)
 	t.Helper()
 	a, view, _ := homeRakko(t, nil)
 	a.companion = companionFor(t, a.dataDir, day, clicked)
+	a.invalidatePanelView()
 	view.Frame()
 	view.Frame()
 	return a, view
@@ -138,6 +139,7 @@ func TestHomeCompanionTakesTheLastLine(t *testing.T) {
 	// third resident line, keep awake.
 	seededAwake(a, time.Hour, time.Now().Add(42*time.Minute))
 	a.companion = companionFor(t, a.dataDir, 30, false)
+	a.invalidatePanelView()
 	view.Frame()
 	view.Frame()
 	texts := strings.Join(view.Texts(), " | ")
@@ -168,6 +170,7 @@ func TestHomeCompanionCorruptShowsNothing(t *testing.T) {
 		t.Fatalf("open error %v, want ErrCorrupt", err)
 	}
 	a.companion = s
+	a.invalidatePanelView()
 	view.Frame()
 	view.Frame()
 	for _, text := range view.Texts() {
@@ -259,7 +262,7 @@ func TestSettingsAboutButtonsFitNarrowWindow(t *testing.T) {
 	for _, c := range cases {
 		stubSettingsSeams(t, false, nil, nil)
 		_, view := newSettingsRakko(t)
-		view.SetSize(c.width, appprefs.DefaultHeight)
+		view.Resize(float32(c.width), float32(appprefs.DefaultHeight))
 		view.SetLocale(c.lang)
 		view.Frame()
 		openSettingsPage(t, view, c.page)

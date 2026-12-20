@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/icons"
@@ -45,6 +46,7 @@ func (f *Feature) StartScreenOCR() {
 			// this attempt asked for instead of being swallowed.
 			f.ocrSheetShot = false
 			f.ocrSheetGranted = false
+			f.bumpSheet()
 			if f.host.HasWindow() {
 				f.host.InvalidatePanel()
 			}
@@ -54,6 +56,7 @@ func (f *Feature) StartScreenOCR() {
 			// stage with the permission card instead (design §5).
 			f.ocrSheet = true
 			f.ocrSheetShot = false
+			f.bumpSheet()
 			if !f.host.PanelVisible() {
 				f.host.ShowPanel()
 			} else if f.host.HasWindow() {
@@ -225,66 +228,67 @@ func (f *Feature) LiveStatus(now time.Time) (string, any, bool) {
 // (only the picked region, on-device, no screenshot kept) plus the
 // relaunch note — a grant only reaches CGPreflightScreenCaptureAccess on
 // the next launch — and the two actions.
-func (f *Feature) SheetStage(c *ui.Context) {
-	l := l10n.Loc(c)
-	title := l.OcrPermissionTitle()
-	var glyph *ui.SVG = icons.OCR
-	if f.ocrSheetShot {
-		title = l.ShotPermissionTitle()
-		glyph = icons.Screenshot
-	}
-	if f.ocrSheetGranted {
-		// Second step: the user has opened System Settings; the grant only
-		// reaches the cached preflight on the next launch, so the card says
-		// so and offers the Settings page's own relaunch button.
-		title = l.PermRelaunchStep()
-	}
-	card := ui.Row(c.Key("ocr-sheet")).Margin(0, 0, 6, 0).Radius(14).Background(theme.Fill1).
-		Padding(16, 16, 16, 16).Gap(14).AlignItems(ui.Start)
-	card.Children(func() {
-		chip := ui.Column(c.Key("ic")).Size(36, 36).Radius(10).Background(theme.Fill2).Center()
-		chip.Children(func() {
-			ui.Icon(c, glyph).Size(18, 18).TextColor(theme.Ink)
-		})
-		ui.Column(c.Key("txt")).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(theme.Ink)
-			ui.Row(c.Key("acts")).Gap(8).Margin(10, 0, 0, 0).Children(func() {
-				primaryLabel := l10n.OSText(l.OcrOpenSettings(), l.OcrOpenSettingsWin())
-				if f.ocrSheetGranted {
-					primaryLabel = l.PermRelaunchButton()
-				}
-				primary := ui.ButtonBase(c.Key("grant")).Height(24).Radius(12).Padding(0, 10, 0, 10).
-					Background(theme.Accent).Center().Label(primaryLabel)
-				primary.Children(func() {
-					ui.Text(c, primaryLabel).SingleLine().FontSize(11).FontWeight(600).TextColor(theme.Ink)
-				})
-				if primary.Clicked() {
+func (f *Feature) SheetStage() {
+	f.ensureSheetSignals()
+	ui.Dynamic(func() {
+		_ = f.sheetRev.Get()
+		l := l10n.Loc()
+		title := l.OcrPermissionTitle()
+		var glyph *ui.SVG = icons.OCR
+		if f.ocrSheetShot {
+			title = l.ShotPermissionTitle()
+			glyph = icons.Screenshot
+		}
+		if f.ocrSheetGranted {
+			// Second step: the user has opened System Settings; the grant only
+			// reaches the cached preflight on the next launch, so the card says
+			// so and offers the Settings page's own relaunch button.
+			title = l.PermRelaunchStep()
+		}
+		card := ui.Row().Key("ocr-sheet").Style(s.Margin(0, 0, 6, 0), s.Radius(14), s.Background(theme.Fill1), s.Padding(16, 16, 16, 16), s.Gap(14), s.Align(s.Start))
+		card.Children(func() {
+			chip := ui.Column().Key("ic").Style(s.Width(36), s.Height(36), s.Radius(10), s.Background(theme.Fill2), s.Align(s.Center), s.Justify(s.Center))
+			chip.Children(func() {
+				ui.Icon(glyph).Style(s.Width(18), s.Height(18), s.TextColor(theme.Ink))
+			})
+			ui.Column().Key("txt").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(theme.Ink))
+				ui.Row().Key("acts").Style(s.Gap(8), s.Margin(10, 0, 0, 0)).Children(func() {
+					primaryLabel := l10n.OSText(l.OcrOpenSettings(), l.OcrOpenSettingsWin())
 					if f.ocrSheetGranted {
-						f.host.Relaunch()
-					} else {
-						f.seams.OCRGrant()
-						f.ocrSheetGranted = true
+						primaryLabel = l.PermRelaunchButton()
+					}
+					primary := ui.ButtonBase().Key("grant").Style(s.Height(24), s.Radius(12), s.Padding(0, 10, 0, 10), s.Background(theme.Accent), s.Align(s.Center), s.Justify(s.Center)).Label(primaryLabel)
+					primary.Children(func() {
+						ui.Text(primaryLabel).Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.TextColor(theme.Ink))
+					})
+					primary.OnClick(func() {
+						if f.ocrSheetGranted {
+							f.host.Relaunch()
+						} else {
+							f.seams.OCRGrant()
+							f.ocrSheetGranted = true
+							f.bumpSheet()
+							if f.host.HasWindow() {
+								f.host.InvalidatePanel()
+							}
+						}
+					})
+					cancel := ui.ButtonBase().Key("cancel").Style(
+						s.Height(24), s.Radius(12), s.Padding(0, 10, 0, 10),
+						s.Background(theme.Fill1), s.Hover(s.Background(theme.Fill2)),
+						s.Align(s.Center), s.Justify(s.Center),
+					).Label(l.Cancel())
+					cancel.Children(func() {
+						ui.Text(l.Cancel()).Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(600), s.TextColor(theme.Ink))
+					})
+					cancel.OnClick(func() {
+						f.CancelSheet()
 						if f.host.HasWindow() {
 							f.host.InvalidatePanel()
 						}
-					}
-				}
-				cancel := ui.ButtonBase(c.Key("cancel")).Height(24).Radius(12).Padding(0, 10, 0, 10).
-					Center().Label(l.Cancel())
-				if cancel.Hovered() {
-					cancel.Background(theme.Fill2)
-				} else {
-					cancel.Background(theme.Fill1)
-				}
-				cancel.Children(func() {
-					ui.Text(c, l.Cancel()).SingleLine().FontSize(11).FontWeight(600).TextColor(theme.Ink)
+					})
 				})
-				if cancel.Clicked() {
-					f.CancelSheet()
-					if f.host.HasWindow() {
-						f.host.InvalidatePanel()
-					}
-				}
 			})
 		})
 	})

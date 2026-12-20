@@ -9,10 +9,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
-	"rakko/internal/l10n"
 	"rakko/internal/layout"
 	"rakko/internal/platform"
 	"rakko/internal/settings"
+	"rakko/locales"
 )
 
 func hoverTestRakko(t *testing.T, tab pageID, playingH int) (*rakko, *ui.Tester) {
@@ -46,7 +46,7 @@ func hoverTestRakko(t *testing.T, tab pageID, playingH int) (*rakko, *ui.Tester)
 	a.ensurePages()
 	w := int(a.pageShellW()) + 2*earR + 2
 	h := int(a.pageShellH()) + navGap + navH + 4
-	return a, ui.NewTester(a.view, w, h)
+	return a, newRealTester(a.view, float32(w), float32(h))
 }
 
 func circleLumSum(img *image.RGBA, rect ui.Rect) int64 {
@@ -98,12 +98,12 @@ func assertControlHoverAndPress(t *testing.T, view *ui.Tester, name string, labe
 		}
 		cx, cy := rect.X+rect.W/2, rect.Y+rect.H/2
 
-		view.Move(1, 1)
+		view.MoveTo(ui.Point{X: 1, Y: 1})
 		view.Frame()
 		idleImg := view.Image()
 		idle := circleLumSum(idleImg, rect)
 
-		view.Move(cx, cy)
+		view.MoveTo(ui.Point{X: cx, Y: cy})
 		view.Frame()
 		hoveredImg := view.Image()
 		hovered := circleLumSum(hoveredImg, rect)
@@ -126,15 +126,15 @@ func assertControlHoverAndPress(t *testing.T, view *ui.Tester, name string, labe
 			}
 		}
 
-		view.Press(cx, cy)
+		view.PressButton(ui.Point{X: cx, Y: cy}, 0, 1)
 		view.Frame()
 		pressed := circleLumSum(view.Image(), rect)
 		if pressed <= hovered {
 			t.Fatalf("%s %q: press lum %d did not brighten over hovered %d", name, label, pressed, hovered)
 		}
 
-		view.Release(cx, cy)
-		view.Move(1, 1)
+		view.ReleaseButton(ui.Point{X: cx, Y: cy}, 0)
+		view.MoveTo(ui.Point{X: 1, Y: 1})
 		view.Frame()
 		after := circleLumSum(view.Image(), rect)
 		if after >= hovered {
@@ -144,7 +144,7 @@ func assertControlHoverAndPress(t *testing.T, view *ui.Tester, name string, labe
 }
 
 func TestControlButtonHoverAndPress(t *testing.T) {
-	l := l10n.Loc(nil)
+	l := locales.In("")
 	labels := []string{l.PreviousTrack(), apptools.PlayPauseText(l, true), l.NextTrack()}
 
 	_, homeView := hoverTestRakko(t, pageHome, 0)

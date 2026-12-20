@@ -67,14 +67,14 @@ func TestToolsLibraryDragIntoGrid(t *testing.T) {
 	if !ok {
 		t.Fatal("the first card is missing")
 	}
-	view.Press(tile.X+tile.W/2, tile.Y+tile.H/2)
-	view.Move(target.X+target.W/2, target.Y+target.H/2)
+	view.PressButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
 	view.Frame()
 	if p.Press == nil || !p.Press.Fresh || p.Press.Index < 0 {
 		t.Logf("viewport=%+v scroll=%v tile=%+v target=%+v", p.Viewport, p.Scroll, tile, target)
 		t.Fatalf("the tile did not start a fresh drag: %+v", p.Press)
 	}
-	view.Release(target.X+target.W/2, target.Y+target.H/2)
+	view.ReleaseButton(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2}, 0)
 	view.Advance(500 * time.Millisecond)
 	view.Frame()
 	cards := a.toolsLayout().Cards
@@ -104,13 +104,13 @@ func TestToolsDragToLibraryRemoves(t *testing.T) {
 	if !ok {
 		t.Fatal("the drawer tile is missing")
 	}
-	view.Press(card.X+card.W/2, card.Y+card.H/2)
-	view.Move(tile.X+tile.W/2, tile.Y+tile.H/2)
+	view.PressButton(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2})
 	view.Frame()
 	if !p.OverLibrary() {
 		t.Fatalf("the pointer is not over the drawer: press=%+v viewport=%+v", p.Press, p.Viewport)
 	}
-	view.Release(tile.X+tile.W/2, tile.Y+tile.H/2)
+	view.ReleaseButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2}, 0)
 	view.Advance(300 * time.Millisecond)
 	view.Frame()
 	for _, c := range a.toolsLayout().Cards {
@@ -142,7 +142,7 @@ func TestToolsMinusBadgeRemovesTheCard(t *testing.T) {
 	if badge.W <= 0 || badge.H <= 0 {
 		t.Fatalf("the ⊖ badge has no box: %+v", badge)
 	}
-	view.ClickAt(badge.X+badge.W/2, badge.Y+badge.H/2)
+	view.ClickAt(ui.Point{X: badge.X + badge.W/2, Y: badge.Y + badge.H/2})
 	view.Frame()
 	if !p.EditingMode {
 		t.Fatal("the badge press left the editing mode")
@@ -158,7 +158,7 @@ func TestToolsMinusBadgeRemovesTheCard(t *testing.T) {
 	if !ok {
 		t.Fatal("the remaining card lost its badge")
 	}
-	view.ClickAt(badge.X+badge.W/2, badge.Y+badge.H/2)
+	view.ClickAt(ui.Point{X: badge.X + badge.W/2, Y: badge.Y + badge.H/2})
 	view.Frame()
 	if got := a.toolsLayout().Cards; len(got) != 0 {
 		t.Fatalf("the second badge left a card behind: %v", idsOf(got))
@@ -178,8 +178,8 @@ func TestToolsResizeHandleSnapsAndSaves(t *testing.T) {
 	if !ok {
 		t.Fatalf("the resize handle is missing; texts %v", view.Texts())
 	}
-	view.Press(handle.X+handle.W/2, handle.Y+handle.H/2)
-	view.Move(handle.X+handle.W/2+90, handle.Y+handle.H/2)
+	view.PressButton(ui.Point{X: handle.X + handle.W/2, Y: handle.Y + handle.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: handle.X + handle.W/2 + 90, Y: handle.Y + handle.H/2})
 	view.Frame()
 	if p.RS == nil || p.RS.Cur != [2]int{2, 1} {
 		t.Fatalf("the drag did not snap to 2×1: %+v", p.RS)
@@ -192,7 +192,7 @@ func TestToolsResizeHandleSnapsAndSaves(t *testing.T) {
 			t.Fatal("the in-memory layout changed before the release")
 		}
 	}
-	view.Release(handle.X+handle.W/2+90, handle.Y+handle.H/2)
+	view.ReleaseButton(ui.Point{X: handle.X + handle.W/2 + 90, Y: handle.Y + handle.H/2}, 0)
 	view.Frame()
 	for _, c := range a.toolsLayout().Cards {
 		if c.ID == "awake" && c.Cols() != 2 {
@@ -210,14 +210,14 @@ func TestToolsContextMenuSetsSizeAndRemoves(t *testing.T) {
 	if !ok {
 		t.Fatal("the awake card is missing")
 	}
-	view.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
+	view.RightClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	view.Frame()
 	l := a.appLoc()
 	shape, ok := view.Find(l.CellSize(1, 1))
 	if !ok {
 		t.Fatalf("the menu has no 1×1 shape; texts %v", view.Texts())
 	}
-	view.ClickAt(shape.X+shape.W/2, shape.Y+shape.H/2)
+	view.ClickAt(ui.Point{X: shape.X + shape.W/2, Y: shape.Y + shape.H/2})
 	view.Frame()
 	for _, c := range a.toolsLayout().Cards {
 		if c.ID == "awake" && c.Cols() != 1 {
@@ -229,13 +229,13 @@ func TestToolsContextMenuSetsSizeAndRemoves(t *testing.T) {
 	if !ok {
 		t.Fatal("the awake card left the page")
 	}
-	view.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
+	view.RightClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	view.Frame()
 	remove, ok := view.Find(l.ToolsMenuRemove())
 	if !ok {
 		t.Fatalf("the menu has no remove item; texts %v", view.Texts())
 	}
-	view.ClickAt(remove.X+remove.W/2, remove.Y+remove.H/2)
+	view.ClickAt(ui.Point{X: remove.X + remove.W/2, Y: remove.Y + remove.H/2})
 	view.Frame()
 	for _, c := range a.toolsLayout().Cards {
 		if c.ID == "awake" {
@@ -267,7 +267,7 @@ func TestToolsMenuPinsCard(t *testing.T) {
 	if !ok {
 		t.Fatal("the ocr card is missing")
 	}
-	view.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
+	view.RightClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	view.Frame()
 	pin, ok := view.Find(a.appLoc().ToolsMenuPin())
 	if !ok {
@@ -278,7 +278,7 @@ func TestToolsMenuPinsCard(t *testing.T) {
 	if pin.Y+pin.H > a.pageShellH() {
 		t.Fatalf("the menu is clipped by the short page: item %+v in a %vpt shell", pin, a.pageShellH())
 	}
-	view.ClickAt(pin.X+pin.W/2, pin.Y+pin.H/2)
+	view.ClickAt(ui.Point{X: pin.X + pin.W/2, Y: pin.Y + pin.H/2})
 	view.Frame()
 	if len(a.pins) != 1 || a.pins[0].cardID != "ocr" {
 		t.Fatalf("the menu did not pin ocr: %d pins", len(a.pins))
@@ -302,7 +302,7 @@ func TestToolsLegacySizeKeepsItsShape(t *testing.T) {
 	if !ok {
 		t.Fatal("the awake card is missing")
 	}
-	view.RightClickAt(card.X+card.W/2, card.Y+card.H/2)
+	view.RightClickAt(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 	view.Frame()
 	if !view.HasText(a.appLoc().CellSize(1, 2)) {
 		t.Fatalf("the menu dropped the card's current 1 × 2 shape; texts %v", view.Texts())
@@ -371,10 +371,10 @@ func TestToolsDropBelowThePanelPins(t *testing.T) {
 				t.Fatal("the ocr card is missing")
 			}
 			x, y := tc.at(a, earR)
-			view.Press(card.X+card.W/2, card.Y+card.H/2)
-			view.Move(float32(x), float32(y))
+			view.PressButton(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2}, 0, 1)
+			view.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 			view.Frame()
-			view.Release(float32(x), float32(y))
+			view.ReleaseButton(ui.Point{X: float32(x), Y: float32(y)}, 0)
 			view.Frame()
 			if len(a.pins) != 1 || a.pins[0].cardID != "ocr" {
 				t.Fatalf("the drop deleted ocr without pinning it: %d pins, cards %v", len(a.pins), idsOf(a.toolsLayout().Cards))
@@ -409,9 +409,9 @@ func TestToolsResizeHandleSurvivesReflow(t *testing.T) {
 	// The awake is the last cell; its arc handle's centre, from the same
 	// shell/content geometry the chrome uses.
 	hx := earR + sheetPadX + awakeCell.X + awakeCell.W - 14
-	hy := p.ContentTop() + awakeCell.Y - p.Scroll.Y + awakeCell.H - 14
-	view.Press(hx, hy)
-	view.Move(hx+200, hy+180)
+	hy := p.ContentTop() + awakeCell.Y - p.Scroll.Y() + awakeCell.H - 14
+	view.PressButton(ui.Point{X: hx, Y: hy}, 0, 1)
+	view.MoveTo(ui.Point{X: hx + 200, Y: hy + 180})
 	view.Frame()
 	rs := p.RS
 	var movedCell apptools.Cell
@@ -424,7 +424,7 @@ func TestToolsResizeHandleSurvivesReflow(t *testing.T) {
 	if rs == nil {
 		t.Fatal("the handle press did not start a resize")
 	}
-	view.Release(hx+200, hy+180)
+	view.ReleaseButton(ui.Point{X: hx + 200, Y: hy + 180}, 0)
 	view.Frame()
 	if p.RS != nil {
 		t.Fatalf("the resize never ended: %+v", p.RS)
@@ -458,8 +458,8 @@ func TestToolsFreshDragKeepsTheGridWidth(t *testing.T) {
 	if !ok {
 		t.Fatalf("the shot tile is missing: %v", view.Texts())
 	}
-	view.Press(tile.X+tile.W/2, tile.Y+tile.H/2)
-	view.Move(tile.X+tile.W/2+30, tile.Y+tile.H/2)
+	view.PressButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: tile.X + tile.W/2 + 30, Y: tile.Y + tile.H/2})
 	view.Frame()
 	if got := p.DragCols; got != wantCols {
 		t.Fatalf("the fresh drag locked %d columns, want %d", got, wantCols)
@@ -480,9 +480,9 @@ func TestToolsFreshDropOutsideTheGridCancels(t *testing.T) {
 	}
 	// Above the grid, in the action row: inside the panel, outside the
 	// scroll viewport.
-	view.Press(tile.X+tile.W/2, tile.Y+tile.H/2)
-	view.Move(tile.X+tile.W/2, 10)
-	view.Release(tile.X+tile.W/2, 10)
+	view.PressButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: tile.X + tile.W/2, Y: 10})
+	view.ReleaseButton(ui.Point{X: tile.X + tile.W/2, Y: 10}, 0)
 	view.Frame()
 	if slices.ContainsFunc(a.toolsLayout().Cards, func(c layout.Card) bool { return c.ID == "shot" }) {
 		t.Fatalf("a drop outside the grid added shot: %v", idsOf(a.toolsLayout().Cards))
@@ -562,6 +562,7 @@ func TestToolsLibraryHitRectFollowsTheIslandTop(t *testing.T) {
 	newPage := func(t *testing.T) (*rakko, *apptools.Page, *ui.Tester) {
 		a := islandRakko(true, settings.ShellStyleIsland)
 		a.dataDir = t.TempDir()
+		flushToolsLayoutOnCleanup(t, a)
 		a.tab, a.level, a.visible = pageTools, 2, true
 		a.ensurePages()
 		a.toolsLay = &layout.Layout{Version: layout.Version, Cards: []layout.Card{{ID: "ocr"}, {ID: "zip"}}}
@@ -575,13 +576,13 @@ func TestToolsLibraryHitRectFollowsTheIslandTop(t *testing.T) {
 		return a, p, view
 	}
 	toWindow := func(p *apptools.Page, x, y float32) (float32, float32) {
-		return p.Viewport.X + x - p.Scroll.X, p.Viewport.Y + y - p.Scroll.Y
+		return p.Viewport.X + x - p.Scroll.X(), p.Viewport.Y + y - p.Scroll.Y()
 	}
 	drag := func(t *testing.T, view *ui.Tester, fromX, fromY, toX, toY float32) {
-		view.Press(fromX, fromY)
-		view.Move(toX, toY)
+		view.PressButton(ui.Point{X: fromX, Y: fromY}, 0, 1)
+		view.MoveTo(ui.Point{X: toX, Y: toY})
 		view.Frame()
-		view.Release(toX, toY)
+		view.ReleaseButton(ui.Point{X: toX, Y: toY}, 0)
 		view.Frame()
 	}
 
@@ -623,7 +624,7 @@ func TestToolsLibraryHitRectFollowsTheIslandTop(t *testing.T) {
 		}
 		// The drawer's drawn bottom, from the shell's own top offset.
 		shellTop := float32(a.sheetTop())
-		contentBottom := shellTop + a.pageShellH() - p.Viewport.Y + p.Scroll.Y
+		contentBottom := shellTop + a.pageShellH() - p.Viewport.Y + p.Scroll.Y()
 		x, ty := toWindow(p, apptools.ColW(2)/2, contentBottom-10)
 		drag(t, view, zip.X+zip.W/2, zip.Y+zip.H/2, x, ty)
 		found := false
@@ -643,21 +644,22 @@ func TestToolsLibraryHitRectFollowsTheIslandTop(t *testing.T) {
 	newScrolledPage := func(t *testing.T) (*rakko, *apptools.Page, *ui.Tester) {
 		a := islandRakko(true, settings.ShellStyleIsland)
 		a.dataDir = t.TempDir()
+		flushToolsLayoutOnCleanup(t, a)
 		a.tab, a.level, a.visible = pageTools, 2, true
 		a.ensurePages()
 		l := toolsOverflowLayout()
 		a.toolsLay = &l
 		p := a.toolsPage()
 		p.EditingMode = true
-		view := ui.NewTester(a.view, int(a.pageShellW())+2*earR, 520)
+		view := newRealTester(a.view, float32(int(a.pageShellW())+2*earR), 520)
 		view.Frame()
 		view.Frame()
 		view.Advance(300 * time.Millisecond)
 		view.Frame()
-		if p.Scroll.MaxY <= 0 {
-			t.Fatalf("expected scrollable grid, got MaxY=%v", p.Scroll.MaxY)
+		if p.Scroll.MaxY() <= 0 {
+			t.Fatalf("expected scrollable grid, got MaxY=%v", p.Scroll.MaxY())
 		}
-		p.Scroll.Y = p.Scroll.MaxY / 2
+		p.Scroll.ScrollTo(0, p.Scroll.MaxY()/2)
 		view.Frame()
 		return a, p, view
 	}
@@ -726,6 +728,7 @@ func TestToolsLibraryHitRectFollowsTheIslandTop(t *testing.T) {
 	t.Run("mid spring", func(t *testing.T) {
 		a := islandRakko(true, settings.ShellStyleIsland)
 		a.dataDir = t.TempDir()
+		flushToolsLayoutOnCleanup(t, a)
 		a.tab, a.level, a.visible = pageTools, 2, true
 		a.ensurePages()
 		a.toolsLay = &layout.Layout{Version: layout.Version, Cards: []layout.Card{{ID: "ocr"}, {ID: "zip"}}}
@@ -792,9 +795,9 @@ func TestMinusBadgeDragAwayKeepsCard(t *testing.T) {
 		t.Fatalf("no ⊖ badge: %+v ok=%v", badge, ok)
 	}
 	bx, by := badge.X+badge.W/2, badge.Y+badge.H/2
-	view.Press(bx, by)
-	view.Move(bx+120, by+120)
-	view.Release(bx+120, by+120)
+	view.PressButton(ui.Point{X: bx, Y: by}, 0, 1)
+	view.MoveTo(ui.Point{X: bx + 120, Y: by + 120})
+	view.ReleaseButton(ui.Point{X: bx + 120, Y: by + 120}, 0)
 	view.Frame()
 	for _, c := range a.toolsLayout().Cards {
 		if c.ID == "awake" {

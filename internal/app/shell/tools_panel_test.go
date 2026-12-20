@@ -53,8 +53,7 @@ func settleToolPanel(view *ui.Tester) {
 func TestToolsPanelFollowsCards(t *testing.T) {
 	a := toolsPanelRakko(t, []layout.Card{{ID: "ocr"}, {ID: "zip"}})
 	p := a.toolsPage()
-	view := ui.NewTester(a.view, int(apptools.PanelW(apptools.MaxCols, sheetPadX))+2*earR,
-		int(apptools.PanelH(apptools.MaxRows, toolPageMetrics))+apptools.LibraryH+navGap+navH+2)
+	view := newRealTester(a.view, float32(int(apptools.PanelW(apptools.MaxCols, sheetPadX))+2*earR), float32(int(apptools.PanelH(apptools.MaxRows, toolPageMetrics))+apptools.LibraryH+navGap+navH+2))
 	settleToolPanel(view)
 	if got := a.pageShellW(); got != 334.5 {
 		t.Fatalf("two action cards ask for %vpt, want 334.5", got)
@@ -98,8 +97,7 @@ func TestToolsPanelFollowsCards(t *testing.T) {
 // while the native window's envelope stays put.
 func TestToolsPanelSpringsToTheNewBox(t *testing.T) {
 	a := toolsPanelRakko(t, []layout.Card{{ID: "ocr"}, {ID: "zip"}})
-	view := ui.NewTester(a.view, int(apptools.PanelW(apptools.MaxCols, sheetPadX))+2*earR,
-		int(apptools.PanelH(apptools.MaxRows, toolPageMetrics))+apptools.LibraryH+navGap+navH+2)
+	view := newRealTester(a.view, float32(int(apptools.PanelW(apptools.MaxCols, sheetPadX))+2*earR), float32(int(apptools.PanelH(apptools.MaxRows, toolPageMetrics))+apptools.LibraryH+navGap+navH+2))
 	settleToolPanel(view)
 	if got := a.fx.w; got != 334.5 {
 		t.Fatalf("settled shell is %vpt wide, want 334.5", got)

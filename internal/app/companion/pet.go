@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -77,6 +78,13 @@ type petWindow struct {
 	slideAt            time.Time
 	slideDur           time.Duration
 	slideScale         float32
+	// What the view shows. The view creates the signals when it mounts;
+	// the monitor tick and drop handlers set them.
+	poseSig   *ui.Signal[string]
+	scaleSig  *ui.Signal[float32]
+	widthSig  *ui.Signal[float32]
+	heightSig *ui.Signal[float32]
+	overSig   *ui.Signal[bool]
 	// The press: where it landed, and whether it became a move.
 	pressed, moving, didMove bool
 	grabX, grabY             int
@@ -474,12 +482,32 @@ func (f *Feature) petTick(now time.Time, p mygo.Point, down bool) {
 		}
 	}
 	f.petAdvance(now)
-	// One comparison per tick decides whether anything is redrawn: a
-	// standing otter asks for no frames at all.
-	if pose := f.petPoseFor(now, f.petHoverAt(p)); pose != pet.drawn {
+	// One comparison per tick decides whether the view's pose signal
+	// changes: a standing otter asks for no frames at all.
+	hover := f.petHoverAt(p)
+	if !hover && pet.overSig != nil && !f.host.OwnDrag() {
+		hover = pet.overSig.Peek()
+	}
+	if pose := f.petPoseFor(now, hover); pose != pet.drawn {
 		pet.drawn = pose
 		pet.invalidate()
 	}
+}
+
+// refreshPetPose applies the current pose outside the monitor pass, as
+// when a drop handler changes what the otter just caught or a drag enters
+// or leaves its drop zone.
+func (f *Feature) refreshPetPose(now time.Time, hover bool) {
+	pet := f.pet
+	if pet == nil {
+		return
+	}
+	pose := f.petPoseFor(now, hover)
+	if pose == pet.drawn {
+		return
+	}
+	pet.drawn = pose
+	pet.invalidate()
 }
 
 // petAdvance steps a move in flight. With no move there is nothing to do
@@ -564,12 +592,30 @@ func (pet *petWindow) placeAt(r mygo.Rectangle) {
 // applyFrame puts the native window at the logical place, ending any slide.
 func (pet *petWindow) applyFrame() {
 	pet.placeAt(pet.frame)
+	pet.syncSizeSignals()
 }
 
-func (pet *petWindow) invalidate() {
-	if pet.win != nil {
-		pet.win.Invalidate()
+// syncSizeSignals publishes the logical box's size to the view, so a
+// resize reaches the picture without the view running again.
+func (pet *petWindow) syncSizeSignals() {
+	if pet.widthSig != nil {
+		pet.widthSig.Set(float32(pet.frame.Width))
 	}
+	if pet.heightSig != nil {
+		pet.heightSig.Set(float32(pet.frame.Height))
+	}
+}
+
+// invalidate publishes the visual state the view binds to. In 1.0 a
+// window repaint does not run the view again; changing these signals does.
+func (pet *petWindow) invalidate() {
+	if pet.poseSig != nil {
+		pet.poseSig.Set(pet.drawn)
+	}
+	if pet.scaleSig != nil {
+		pet.scaleSig.Set(pet.slideScale)
+	}
+	pet.syncSizeSignals()
 }
 
 // pressAt arms a press: the grab point is where it landed, and the
@@ -658,77 +704,88 @@ func (f *Feature) petReceive(data transfer.Data) {
 		pet.invalidate()
 		return
 	}
-	pet.caught = f.seams.Now().Add(petCaughtFor)
-	f.lastAct = f.seams.Now() // catching something is an activity
-	pet.invalidate()
+	now := f.seams.Now()
+	pet.caught = now.Add(petCaughtFor)
+	f.lastAct = now // catching something is an activity
+	f.refreshPetPose(now, false)
 }
 
 // view draws the otter: the picture of the moment, scaled a hair while a
 // move settles. The element is the whole window, so the drop target and
 // the click target are the picture's own rectangle.
-func (pet *petWindow) view(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
+func (pet *petWindow) view() {
+	c := ui.Current()
+	c.Root().Style(style.Background(style.Transparent))
 	f := pet.owner
-	pet.reduceMotion = c.Preferences().ReduceMotion
-	zone := ui.Column(c.Key("pet")).Fill().Label(f.host.Loc().PetLabel())
-	// A drag held over the otter is the view's own reading of the pointer:
-	// asking the screen module here would need the main loop, which a
-	// headless render does not run.
-	_, over := ui.DataDragOver(zone, f.host.DesktopDropOptions())
-	if f.host.OwnDrag() {
-		over = false // our own drag-out is not something to catch
-	}
-	pose := f.petPoseFor(c.Now(), over)
+	reduce := ui.NewMemo(func() bool { return c.Preferences().ReduceMotion })
+	ui.Watch(func() bool { return reduce.Get() }, func(v, _ bool) {
+		pet.reduceMotion = v
+	})
+	// A drag held over the otter is the view's own reading: the drop
+	// handlers report entering and leaving, while the monitor's pointer
+	// geometry remains the headless fallback.
+	over := ui.NewSignal(false)
+	pose := f.petPoseFor(c.Now(), false)
 	pet.drawn = pose
-	b := f.image(pose)
-	if b != nil {
-		zone.Children(func() {
-			art := ui.Image(c.Key("pet-art"), b).
-				Size(float32(pet.frame.Width), float32(pet.frame.Height)).Fit(ui.Contain)
-			// The settle: a hair under full size while a move lands, back
-			// to full on the last frame. Reduce Motion swaps pictures only.
-			if s := pet.slideScale; s > 0 && s < 1 && !pet.reduceMotion {
-				art.Scale(s, s)
-			}
-		})
-	}
+	poseSig := ui.NewSignal(pose)
+	scaleSig := ui.NewSignal(pet.slideScale)
+	widthSig := ui.NewSignal(float32(pet.frame.Width))
+	heightSig := ui.NewSignal(float32(pet.frame.Height))
+	pet.poseSig, pet.scaleSig = poseSig, scaleSig
+	pet.widthSig, pet.heightSig = widthSig, heightSig
+	pet.overSig = over
+	zone := ui.Column().Key("pet").Style(style.Width(style.Fill), style.Height(style.Fill)).Label(f.host.Loc().PetLabel())
+	zone.Children(func() {
+		ui.Image(func() ui.ImageSource { return f.image(poseSig.Get()) }).
+			Fit(ui.Contain).Key("pet-art").
+			Style(
+				style.Width(widthSig),
+				style.Height(heightSig),
+				style.Scale(func() float32 {
+					s := scaleSig.Get()
+					if s > 0 && s < 1 && !reduce.Get() {
+						return s
+					}
+					return 1
+				}),
+			)
+	})
 	pet.trackPress(zone, f)
 	pet.menu(zone)
-	if drop, ok := ui.DropData(zone, f.host.DesktopDropOptions()); ok {
+	zone.OnDataDrop(f.host.DesktopDropOptions(), func(drop transfer.Drop) {
+		over.Set(false)
 		f.petReceive(drop.Data)
-	}
+	})
+	zone.OnDataDragOver(func(_ transfer.Offer, in bool) {
+		in = in && !f.host.OwnDrag()
+		if in == over.Peek() {
+			return
+		}
+		over.Set(in)
+		f.refreshPetPose(f.seams.Now(), in)
+	})
 }
 
-// trackPress wires the otter's pointer session: a primary Down arms a
-// fresh press, a Move past petDragStart carries the window, and the Up ends
-// it — a tap opens the notch, a move settles the otter down.
+// trackPress wires the otter's pointer session: a primary press arms a
+// fresh press, a move past petDragStart carries the window, and the
+// release ends it — a tap opens the notch, a move settles the otter down.
 // The secondary button is left to the context menu.
 func (pet *petWindow) trackPress(e ui.Element, f *Feature) {
-	e.PointerPosition()
-	e.HandleInput(func(ev ui.InputEvent) bool {
+	e.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			if ev.Button != 0 {
-				return false // the context menu takes the secondary press
+				return // the context menu takes the secondary press
 			}
 			pet.pressAt(float64(ev.X), float64(ev.Y))
-			return true
-		case ui.InputPointerMove:
+		case ui.PointerMove:
 			if !pet.pressed {
-				return false
+				return
 			}
 			pet.lockMove(int(ev.X)-pet.grabX, int(ev.Y)-pet.grabY)
-			return true
-		case ui.InputPointerUp:
+		case ui.PointerRelease:
 			if !pet.pressed || ev.Button != 0 {
-				return false
-			}
-			if ev.Canceled {
-				pet.pressed, pet.moving, pet.didMove, pet.tapReady = false, false, false, false
-				pet.upMisses = 0
-				pet.frame = pet.pressFrame
-				pet.applyFrame()
-				return true
+				return
 			}
 			// A fast drag's release still locks as a move before it ends.
 			pet.lockMove(int(ev.X)-pet.grabX, int(ev.Y)-pet.grabY)
@@ -736,16 +793,22 @@ func (pet *petWindow) trackPress(e ui.Element, f *Feature) {
 			pet.pressed, pet.moving, pet.tapReady = false, false, false
 			if tap {
 				f.host.ShowPanel()
-				return true
+				return
 			}
 			if pet.didMove {
 				// The window has not moved since the last poll, so this
 				// point is the release in screen coordinates.
 				f.petRelease(mygo.Point{X: pet.frame.X + int(ev.X), Y: pet.frame.Y + int(ev.Y)})
 			}
-			return true
+		case ui.PointerCancel:
+			if !pet.pressed {
+				return
+			}
+			pet.pressed, pet.moving, pet.didMove, pet.tapReady = false, false, false, false
+			pet.upMisses = 0
+			pet.frame = pet.pressFrame
+			pet.applyFrame()
 		}
-		return false
 	})
 }
 
@@ -754,12 +817,12 @@ func (pet *petWindow) menu(e ui.Element) {
 	f := pet.owner
 	l := f.host.Loc()
 	e.ContextMenu(func(m *ui.Menu) {
-		if m.Item(l.PetOpen()).Chosen() {
+		m.Item(l.PetOpen()).OnClick(func() {
 			f.host.ShowPanel()
-		}
-		if m.Item(l10n.OSText(l.PetStow(), l.PetStowWin())).Chosen() {
+		})
+		m.Item(l10n.OSText(l.PetStow(), l.PetStowWin())).OnClick(func() {
 			f.hidePet()
-		}
+		})
 		m.Separator()
 		m.Submenu(l.PetSizeRow(), func(sub *ui.Menu) {
 			for _, choice := range []struct {
@@ -771,13 +834,13 @@ func (pet *petWindow) menu(e ui.Element) {
 				{settings.PetSizeLarge, l.PetSizeLarge()},
 			} {
 				size := choice.size
-				if sub.Item(choice.label).Checked(f.host.Settings().Pet.Size.Normalized() == size).Chosen() {
+				sub.Item(choice.label).Checked(f.host.Settings().Pet.Size.Normalized() == size).OnClick(func() {
 					f.setPetSize(size)
-				}
+				})
 			}
 		})
-		if m.Item(l.TraySettings()).Chosen() {
+		m.Item(l.TraySettings()).OnClick(func() {
 			f.host.OpenSettings()
-		}
+		})
 	})
 }

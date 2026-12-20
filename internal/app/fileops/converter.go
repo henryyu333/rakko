@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/docx"
@@ -146,12 +147,26 @@ var errConvertCanceled = errors.New("canceled")
 // chip is the running job's capsule: a 16pt progress ring whose tooltip
 // carries 「正在转成 JPEG · 2/3」. Tapping the ring turns it into 取消;
 // finished outputs are kept.
-func (f *Feature) Chip(c *ui.Context) ui.Element {
-	j := f.job
-	if j == nil {
-		return ui.Box(c).Size(0, 0)
-	}
-	l := l10n.Loc(c)
+func (f *Feature) Chip() ui.Element {
+	f.ensureSignals()
+	slot := ui.Box().Key("conv-chip-slot")
+	slot.Children(func() {
+		ui.Dynamic(func() {
+			_ = f.chipRev.Get()
+			j := f.job
+			if j == nil {
+				return
+			}
+			f.buildChip(j)
+		})
+	})
+	return slot
+}
+
+// buildChip draws one snapshot of j; chipRev bumps when the job, its
+// progress or the revealed 取消 changes.
+func (f *Feature) buildChip(j *convertJob) {
+	l := l10n.Loc()
 	done, total := int(j.done.Load()), max(int(j.total.Load()), 1)
 	frac := float32(done) / float32(total)
 	title := l.ConvToFormat(strings.ToUpper(convertExt(j.target)))
@@ -176,26 +191,24 @@ func (f *Feature) Chip(c *ui.Context) ui.Element {
 		step = l.ConvCanceling()
 	}
 	tip := l.ConvChipTooltip(title, step)
-	chip := ui.Row(c.Key("conv-chip")).Height(chipH).Radius(chipH/2).Background(fill1).
-		Padding(0, 2, 0, 2).Gap(3).AlignItems(ui.Center).
+	chip := ui.Row().Key("conv-chip").Style(s.Height(chipH), s.Radius(chipH/2), s.Background(fill1), s.Padding(0, 2, 0, 2), s.Gap(3), s.Align(s.Center)).
 		Label(title).Tooltip(tip)
 	chip.Children(func() {
 		if f.cancelOpen {
-			b := ui.ButtonBase(c.Key("conv-chip-cancel")).Height(16).Radius(8).
-				Padding(0, 5, 0, 5).Center().Label(l.ConvCancelLabel())
-			if b.Hovered() {
-				b.Background(fill2)
-			}
+			b := ui.ButtonBase().Key("conv-chip-cancel").Style(
+				s.Height(16), s.Radius(8), s.Padding(0, 5, 0, 5), s.Align(s.Center), s.Justify(s.Center),
+				s.Hover(s.Background(fill2)),
+			).Label(l.ConvCancelLabel())
 			b.Children(func() {
-				ui.Text(c, l.ConvCancel()).SingleLine().FontSize(9.5).TextColor(ink)
+				ui.Text(l.ConvCancel()).Style(s.SingleLine(true), s.FontSize(9.5), s.TextColor(ink))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				j.cancel.Store(true)
-				f.cancelOpen = false
-			}
+				f.setCancelOpen(false)
+			})
 			return
 		}
-		ring := ui.ButtonBase(c.Key("conv-chip-ring")).Size(16, 16).Radius(8).Center().Label(tip)
+		ring := ui.ButtonBase().Key("conv-chip-ring").Style(s.Width(16), s.Height(16), s.Radius(8), s.Align(s.Center), s.Justify(s.Center)).Label(tip)
 		ring.Draw(func(p *ui.Painter, r ui.Rect) {
 			cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, r.W/2-1.5
 			var track ui.Path
@@ -207,11 +220,10 @@ func (f *Feature) Chip(c *ui.Context) ui.Element {
 				p.StrokePath(&arc, 2, ink)
 			}
 		})
-		if ring.Clicked() {
-			f.cancelOpen = true
-		}
+		ring.OnClick(func() {
+			f.setCancelOpen(true)
+		})
 	})
-	return chip
 }
 
 // convertOut is one finished output (or failure) of a job.
@@ -407,6 +419,10 @@ func (f *Feature) wordFromImage(src, dst string) (noText bool, err error) {
 func (f *Feature) finishConvert(job *convertJob, outs []convertOut) {
 	if f.job == job {
 		f.job = nil
+		f.ensureSignals()
+		f.cancelOpen = false
+		f.cancelSig.Set(false)
+		f.bumpChip()
 	}
 	if f.host.Quitting() {
 		return
@@ -589,16 +605,16 @@ func (f *Feature) Menu(m *ui.Menu, items []store.Item) {
 			label = l.ConvMenuConvertItems(len(items))
 		}
 		m.Submenu(label, func(sm *ui.Menu) {
-			if sm.Item(l.ConvMenuPDFWord()).Disabled(busy).Chosen() {
+			sm.Item(l.ConvMenuPDFWord()).Disabled(busy).OnClick(func() {
 				f.Start(items, ToWord)
-			}
+			})
 			sm.Separator()
-			if sm.Item(l.ConvMenuPDFPNG()).Disabled(busy).Chosen() {
+			sm.Item(l.ConvMenuPDFPNG()).Disabled(busy).OnClick(func() {
 				f.Start(items, ToPNG)
-			}
-			if sm.Item(l.ConvMenuPDFJPEG()).Disabled(busy).Chosen() {
+			})
+			sm.Item(l.ConvMenuPDFJPEG()).Disabled(busy).OnClick(func() {
 				f.Start(items, ToJPEG)
-			}
+			})
 		}).Disabled(busy)
 	case allImages:
 		f.imageConvertMenu(m, items, busy)
@@ -608,17 +624,17 @@ func (f *Feature) Menu(m *ui.Menu, items []store.Item) {
 		if len(items) > 1 {
 			label = l.ConvMenuExtractN(len(items))
 		}
-		if m.Item(label).Disabled(busy).Chosen() {
+		m.Item(label).Disabled(busy).OnClick(func() {
 			f.Start(items, ToExtract)
-		}
+		})
 	}
 	label := l.ConvMenuZip()
 	if len(items) > 1 {
 		label = l.ConvMenuZipN(len(items))
 	}
-	if m.Item(label).Disabled(busy).Chosen() {
+	m.Item(label).Disabled(busy).OnClick(func() {
 		f.Start(items, ToZip)
-	}
+	})
 }
 
 // imageConvertMenu is convertMenu's group for pictures.
@@ -643,22 +659,22 @@ func (f *Feature) imageConvertMenu(m *ui.Menu, items []store.Item, busy bool) {
 			if same {
 				name = l.ConvMenuCurrent(name)
 			}
-			if sm.Item(name).Disabled(busy || same).Chosen() {
+			sm.Item(name).Disabled(busy || same).OnClick(func() {
 				f.Start(items, cand.t)
-			}
+			})
 		}
 		sm.Separator()
-		if sm.Item("PDF").Disabled(busy).Chosen() {
+		sm.Item("PDF").Disabled(busy).OnClick(func() {
 			f.Start(items, ToPDF)
-		}
-		if sm.Item(l.ConvMenuWord()).Disabled(busy).Chosen() {
+		})
+		sm.Item(l.ConvMenuWord()).Disabled(busy).OnClick(func() {
 			f.Start(items, ToWord)
-		}
+		})
 	}).Disabled(busy)
 	if len(items) > 1 {
-		if m.Item(l.ConvMenuMergePDF()).Disabled(busy).Chosen() {
+		m.Item(l.ConvMenuMergePDF()).Disabled(busy).OnClick(func() {
 			f.Start(items, ToMergedPDF)
-		}
+		})
 	}
 	// The longest side among the targets: a size it does not exceed would
 	// only re-encode, so that choice is greyed.
@@ -679,9 +695,9 @@ func (f *Feature) imageConvertMenu(m *ui.Menu, items []store.Item, busy bool) {
 		}{{ToLarge, l.ConvMenuLarge()}, {ToMedium, l.ConvMenuMedium()}, {ToSmall, l.ConvMenuSmall()}} {
 			px := resizePx(cand.t)
 			name := l.ConvMenuTier(cand.label, px)
-			if sm.Item(name).Disabled(busy || longest <= px).Chosen() {
+			sm.Item(name).Disabled(busy || longest <= px).OnClick(func() {
 				f.Start(items, cand.t)
-			}
+			})
 		}
 	}).Disabled(busy || longest <= resizePx(ToSmall))
 	f.compressMenu(m, items, busy)

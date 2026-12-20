@@ -59,4 +59,7 @@ func (f *Feature) PermissionStage() PermissionStage { return f.perm.stage }
 
 // SetPermissionStage moves the walk's stage; tests use it to reach the
 // states a real grant would produce.
-func (f *Feature) SetPermissionStageForTest(stage PermissionStage) { f.perm.stage = stage }
+func (f *Feature) SetPermissionStageForTest(stage PermissionStage) {
+	f.perm.stage = stage
+	f.bumpRev()
+}

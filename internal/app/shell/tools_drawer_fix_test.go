@@ -33,7 +33,7 @@ func makeToolsEditDrawerTester(t *testing.T, island bool, scale float32) (*rakko
 	p := a.toolsPage()
 	p.EditingMode = true
 	f := a.desiredFrame()
-	view := ui.NewTester(a.view, f.Width, f.Height)
+	view := newRealTester(a.view, float32(f.Width), float32(f.Height))
 	if scale > 0 {
 		view.SetScale(scale)
 	}
@@ -53,33 +53,33 @@ func stepDrawerFrames(view *ui.Tester, total time.Duration) {
 
 func TestToolsLibraryWheelScrollsHorizontally(t *testing.T) {
 	_, p, view := makeToolsEditDrawerTester(t, true, 1)
-	if p.LibScroll.MaxX <= 0 {
+	if p.LibScroll.MaxX() <= 0 {
 		t.Fatalf("library drawer did not overflow horizontally: %+v", p.LibScroll)
 	}
 	cx := p.LibraryRect.X + p.LibraryRect.W/2
 	cy := p.LibraryRect.Y + p.LibraryRect.H/2
-	view.Move(cx, cy)
-	view.Wheel(cx, cy, 0, 120)
+	view.MoveTo(ui.Point{X: cx, Y: cy})
+	view.Wheel(ui.Point{X: cx, Y: cy}, 0, 120, false, 0)
 	stepDrawerFrames(view, 240*time.Millisecond)
-	first := p.LibScroll.X
+	first := p.LibScroll.X()
 	if first <= 50 {
-		t.Fatalf("vertical mouse wheel did not scroll library horizontally: X=%.1f MaxX=%.1f", first, p.LibScroll.MaxX)
+		t.Fatalf("vertical mouse wheel did not scroll library horizontally: X=%.1f MaxX=%.1f", first, p.LibScroll.MaxX())
 	}
-	if p.Scroll.Y != 0 {
-		t.Fatalf("wheel over drawer unexpectedly scrolled grid: Y=%.1f", p.Scroll.Y)
+	if p.Scroll.Y() != 0 {
+		t.Fatalf("wheel over drawer unexpectedly scrolled grid: Y=%.1f", p.Scroll.Y())
 	}
 
-	view.Wheel(cx, cy, 0, 120)
+	view.Wheel(ui.Point{X: cx, Y: cy}, 0, 120, false, 0)
 	stepDrawerFrames(view, 240*time.Millisecond)
-	second := p.LibScroll.X
-	if second <= first && second < p.LibScroll.MaxX {
-		t.Fatalf("second wheel notch did not advance library scroll: first=%.1f second=%.1f max=%.1f", first, second, p.LibScroll.MaxX)
+	second := p.LibScroll.X()
+	if second <= first && second < p.LibScroll.MaxX() {
+		t.Fatalf("second wheel notch did not advance library scroll: first=%.1f second=%.1f max=%.1f", first, second, p.LibScroll.MaxX())
 	}
 
-	view.Wheel(cx, cy, 0, -400)
+	view.Wheel(ui.Point{X: cx, Y: cy}, 0, -400, false, 0)
 	stepDrawerFrames(view, 280*time.Millisecond)
-	if p.LibScroll.X != 0 {
-		t.Fatalf("reverse wheel did not return library scroll to 0: X=%.1f", p.LibScroll.X)
+	if p.LibScroll.X() != 0 {
+		t.Fatalf("reverse wheel did not return library scroll to 0: X=%.1f", p.LibScroll.X())
 	}
 }
 
@@ -89,7 +89,7 @@ func TestToolsLibraryScrollbarClearsTiles(t *testing.T) {
 	if !ok {
 		t.Fatalf("library tile missing; texts=%v", view.Texts())
 	}
-	view.Move(tile.X+tile.W/2, tile.Y+tile.H/2)
+	view.MoveTo(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2})
 	view.Frame()
 	if tile.Y < p.LibraryRect.Y+6 {
 		t.Fatalf("library tile touches drawer top edge: tile.Y=%.1f drawer.Y=%.1f", tile.Y, p.LibraryRect.Y)
@@ -114,7 +114,7 @@ func TestToolsEditDrawerBottomCornersHaveNoGhost(t *testing.T) {
 			_, p, view := makeToolsEditDrawerTester(t, tc.island, scale)
 			cx := p.LibraryRect.X + p.LibraryRect.W/2
 			cy := p.LibraryRect.Y + p.LibraryRect.H/2
-			view.Move(cx, cy)
+			view.MoveTo(ui.Point{X: cx, Y: cy})
 			view.Frame()
 			img := view.Image()
 

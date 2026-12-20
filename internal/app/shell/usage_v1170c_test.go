@@ -54,7 +54,7 @@ func TestSettingsAIUsageSwitchToggleHoverAndDrag(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing row %s", target)
 		}
-		view.Move(r.X+r.W/2, r.Y+r.H/2)
+		view.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		view.Frame()
 	}
 	if !slices.Equal(before, a.settings.AIUsage.OrderedQuotaTools()) {
@@ -92,12 +92,12 @@ func TestSettingsAIUsageSwitchToggleHoverAndDrag(t *testing.T) {
 		t.Fatal("missing GLM row")
 	}
 	held = true
-	view.Press(glmRect.X+40, glmRect.Y+glmRect.H/2)
+	view.PressButton(ui.Point{X: glmRect.X + 40, Y: glmRect.Y + glmRect.H/2}, 0, 1)
 	view.Frame()
-	view.Move(codexRect.X+40, codexRect.Y+codexRect.H/2)
+	view.MoveTo(ui.Point{X: codexRect.X + 40, Y: codexRect.Y + codexRect.H/2})
 	view.Frame()
 	held = false
-	view.Release(codexRect.X+40, codexRect.Y+codexRect.H/2)
+	view.ReleaseButton(ui.Point{X: codexRect.X + 40, Y: codexRect.Y + codexRect.H/2}, 0)
 	view.Frame()
 	if slices.Equal(before, a.settings.AIUsage.OrderedQuotaTools()) {
 		t.Fatalf("expected order to change after dragging GLM onto Codex, still %v", a.settings.AIUsage.OrderedQuotaTools())
@@ -175,7 +175,7 @@ func TestV1170cEvidenceScreenshots(t *testing.T) {
 	now := time.Date(2026, 11, 19, 14, 0, 0, 0, time.Local)
 	cards := []aiusage.Tool{aiusage.ToolGLM, aiusage.ToolDeepSeek, aiusage.ToolCodex, aiusage.ToolClaude}
 	ua, _ := makeV1170Rakko(t, "zh-Hans", cards, now)
-	uview := ui.NewTester(ua.view, int(appusage.WideSheetW), theme.SheetH)
+	uview := newRealTester(ua.view, float32(int(appusage.WideSheetW)), float32(theme.SheetH))
 	uview.SetLocale("zh-Hans")
 	uview.SetScale(2)
 	uview.Frame()
@@ -239,7 +239,7 @@ func TestV1170cEvidenceScreenshots(t *testing.T) {
 			if got := cf.Width(); got != appusage.WideSheetW {
 				t.Fatalf("%d-card/%s width = %.0f, want %.0f", count, langTag, got, float32(appusage.WideSheetW))
 			}
-			cview := ui.NewTester(ca.view, int(appusage.WideSheetW), theme.SheetH)
+			cview := newRealTester(ca.view, float32(int(appusage.WideSheetW)), float32(theme.SheetH))
 			cview.SetLocale(lang)
 			cview.SetScale(2)
 			cview.Frame()
@@ -263,7 +263,7 @@ func TestUsageCompactCodexHoverPopoverReset(t *testing.T) {
 			return aiusage.ResetOutcome{Code: "reset", Windows: 2}, nil
 		}
 	})
-	view := ui.NewTester(a.view, int(appusage.WideSheetW), theme.SheetH)
+	view := newRealTester(a.view, float32(int(appusage.WideSheetW)), float32(theme.SheetH))
 	view.SetLocale("zh-Hans")
 	view.Frame()
 
@@ -271,7 +271,7 @@ func TestUsageCompactCodexHoverPopoverReset(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Codex compact row")
 	}
-	view.Move(codexRect.X+codexRect.W/2, codexRect.Y+codexRect.H/2)
+	view.MoveTo(ui.Point{X: codexRect.X + codexRect.W/2, Y: codexRect.Y + codexRect.H/2})
 	view.Frame()
 	view.Frame()
 	if !view.HasText("使用") {

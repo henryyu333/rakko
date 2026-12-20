@@ -113,6 +113,9 @@ type Host interface {
 	FocusMode() bool
 	// FileThumbnail is the cached thumbnail of a stored item, if decoded.
 	FileThumbnail(item store.Item) *ui.Bitmap
+	// ThumbnailRev publishes thumbnail completion/discard/invalidation so
+	// mounted tiles and clipboard rows re-read their own picture.
+	ThumbnailRev() int
 
 	// BeginOwnDrag marks the drag now starting as Rakko's own.
 	BeginOwnDrag()
@@ -156,10 +159,10 @@ type Host interface {
 	// clipboard.
 	CopyDroppedText(files []string)
 	// PanelLabel is the panel's label text with its measurement seam.
-	PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element
+	PanelLabel(key any, text string, size float32, weight int) ui.Element
 	// Otter is one picture of the brand otter, nil without the artwork.
 	Otter(OtterPose) *ui.Bitmap
 	// NewOverlayWindow creates one transparent, frameless, always-on-top
 	// overlay with the app's own window policy.
-	NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func(*ui.Context)) *mygo.Window
+	NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func()) *mygo.Window
 }

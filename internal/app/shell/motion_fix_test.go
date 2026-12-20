@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
@@ -25,9 +26,10 @@ import (
 // window must hold the ears on every frame of the open flight and at rest.
 func TestFrameAlwaysHoldsTheEars(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.visible = true
+	a.invalidatePanelView()
 	for i := range 120 {
 		view.Frame()
 		f := a.desiredFrame()
@@ -52,15 +54,17 @@ func TestFrameAlwaysHoldsTheEars(t *testing.T) {
 // spring's outward velocity does not carry into the fold.
 func TestMidOpenCloseNeverGrowsOutward(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.visible = true
+	a.invalidatePanelView()
 	// Open partway: long enough to be fast-moving, not settled.
 	for range 8 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
 	}
 	a.visible = false
+	a.invalidatePanelView()
 	prevW, prevH := a.fx.w, a.fx.h
 	for i := range 60 {
 		view.Frame()
@@ -81,19 +85,22 @@ func TestMidOpenCloseNeverGrowsOutward(t *testing.T) {
 // old spring's inward velocity wears off.
 func TestMidCloseReopenIsContinuous(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.visible = true
+	a.invalidatePanelView()
 	for range 40 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
 	}
 	a.visible = false
+	a.invalidatePanelView()
 	for range 8 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
 	}
 	a.visible = true // reopen mid-fold
+	a.invalidatePanelView()
 	reopenedH := a.fx.h
 	prevH := reopenedH
 	targetH := float32(a.panelH())
@@ -118,14 +125,16 @@ func TestMidCloseReopenIsContinuous(t *testing.T) {
 // eased progress still says "open".
 func TestFoldedShellRestoresClicksAndTheStrip(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.visible = true
+	a.invalidatePanelView()
 	for range 40 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
 	}
 	a.visible = false
+	a.invalidatePanelView()
 	for range 60 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -147,14 +156,16 @@ func TestFoldedShellRestoresClicksAndTheStrip(t *testing.T) {
 // notch band is sub-point, not a visible snap.
 func TestCloseTailHasNoVisibleSnap(t *testing.T) {
 	a := motionWindow()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.visible = true
+	a.invalidatePanelView()
 	for range 40 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
 	}
 	a.visible = false
+	a.invalidatePanelView()
 	base := float32(max(32, a.notchH))
 	prev := a.fx.h
 	finalStep := float32(-1)
@@ -182,14 +193,14 @@ type tallPage struct{ host *rakko }
 func (p *tallPage) id() pageID    { return "tall" }
 func (p *tallPage) label() string { return "高页" }
 func (p *tallPage) enabled() bool { return true }
-func (p *tallPage) icon(c *ui.Context, active bool) ui.Element {
-	return ui.Box(c).Size(16, 16)
+func (p *tallPage) icon(active bool) ui.Element {
+	return ui.Box().Style(style.Width(16), style.Height(16))
 }
-func (p *tallPage) body(c *ui.Context, over bool, live bool) ui.Element {
-	return ui.Box(c).Grow(1)
+func (p *tallPage) body(over bool, live bool) ui.Element {
+	return ui.Box().Style(style.Grow(1))
 }
 func (p *tallPage) title() string { return "高页" }
-func (p *tallPage) actions(c *ui.Context) []ui.Element {
+func (p *tallPage) actions() []ui.Element {
 	return nil
 }
 
@@ -199,7 +210,7 @@ func TestClosingFreezeFollowsTheDrawnShell(t *testing.T) {
 	a := motionWindow()
 	a.registerPage(&tallPage{host: a})
 	a.tab, a.level, a.visible = "tall", 2, true
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	for range 40 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -241,7 +252,8 @@ func TestHeadlessSnapNeverReadsTheRealBoard(t *testing.T) {
 func TestDropZoneKeepsTheSheetSize(t *testing.T) {
 	a := motionWindow()
 	a.visible = true
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	a.invalidatePanelView()
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	for range 40 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -250,6 +262,7 @@ func TestDropZoneKeepsTheSheetSize(t *testing.T) {
 	dir := t.TempDir()
 	img := writeFile(t, dir, "1.png", testPNGBytes(t))
 	t.Setenv("RAKKO_DEBUG_DROP_FILES", img)
+	a.invalidatePanelView()
 	view.Frame()
 	if a.frame != before {
 		t.Fatalf("the drop zone resized the window: %+v -> %+v", before, a.frame)
@@ -258,6 +271,7 @@ func TestDropZoneKeepsTheSheetSize(t *testing.T) {
 		t.Fatalf("the zone did not draw; texts %v", view.Texts())
 	}
 	t.Setenv("RAKKO_DEBUG_DROP_FILES", "")
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(300 * time.Millisecond)
 	for range 40 {
@@ -282,13 +296,15 @@ func TestOpeningFrameStaysAlignedAndFreezesPeekMorph(t *testing.T) {
 	dir := t.TempDir()
 	img := writeFile(t, dir, "1.png", testPNGBytes(t))
 	t.Setenv("RAKKO_DEBUG_DROP_FILES", img)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	// Start a peek morph partway (as a drag or hover wings does), then open.
 	a.dragging, a.peeking = true, true
+	a.invalidatePanelView()
 	view.Frame()
 	view.Advance(32 * time.Millisecond)
 	view.Frame()
 	a.visible, a.edgeOpened = true, true
+	a.invalidatePanelView()
 	a.trayFeature().Snap(true)
 	a.fx.openMoving = true
 	a.syncMousePassThrough()
@@ -337,14 +353,17 @@ func TestClosingFollowsCurrentPeekAfterOpeningStateChanges(t *testing.T) {
 				mountPlayer(a, seededNowPlaying(a, platform.NowPlayingState{Title: "Track"}))
 				a.modules = []module{nowPlayingModule{a.playerWidget()}}
 				a.dragging = name == "drag ends"
-				v := ui.NewTester(a.view, sheetW, panelTestH)
+				v := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 				v.Frame()
 				a.peeking = true
+				a.invalidatePanelView()
 				for range 24 {
 					v.Frame()
 					v.Advance(16 * time.Millisecond)
 				}
 				a.visible = true
+				a.invalidatePanelView()
+				a.invalidatePanelView()
 				v.Frame()
 				v.Advance(96 * time.Millisecond)
 				v.Frame()
@@ -362,6 +381,8 @@ func TestClosingFollowsCurrentPeekAfterOpeningStateChanges(t *testing.T) {
 			}
 			changed.visible, changed.peeking = false, false
 			control.visible, control.peeking = false, false
+			changed.invalidatePanelView()
+			control.invalidatePanelView()
 			for range 3 {
 				changedView.Frame()
 				controlView.Frame()

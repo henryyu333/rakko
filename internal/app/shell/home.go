@@ -1,15 +1,14 @@
 package shell
 
 import (
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appsearch "rakko/internal/app/search"
-	"rakko/internal/filekind"
 	"rakko/internal/icons"
 	"rakko/internal/l10n"
 	"rakko/internal/paint"
@@ -60,6 +59,7 @@ type homeHit struct {
 	group  string
 	icon   *ui.SVG
 	path   string
+	id     string // pathless row identity (clipboard/tray item or note id)
 	title  string
 	sub    string
 	run    func()
@@ -72,9 +72,9 @@ type homeHit struct {
 }
 
 // rowTitle is the title a drawn row shows: a screenshot's name is a time.
-func (h homeHit) rowTitle(l locales.Messages, c *ui.Context) string {
+func (h homeHit) rowTitle(l locales.Messages) string {
 	if h.hasItem {
-		return l10n.ItemTitleShown(l, c, h.item)
+		return l10n.ItemTitleShown(l, h.item)
 	}
 	return h.title
 }
@@ -128,7 +128,7 @@ func (a *rakko) computeHomeHits() []homeHit {
 		switch r.Kind {
 		case appsearch.Tray:
 			it := r.Item
-			tray = append(tray, homeHit{group: l.HomeGroupTray(), icon: fileSymbol, path: it.Path,
+			tray = append(tray, homeHit{group: l.HomeGroupTray(), icon: fileSymbol, path: it.Path, id: it.ID,
 				title: l10n.ItemTitleIn(l, it), item: it, hasItem: true,
 				sub: l10n.RelativeTime(l, it.CreatedAt, now), run: func() {
 					if err := mygo.Shell.OpenPath(it.Path); err != nil {
@@ -139,7 +139,7 @@ func (a *rakko) computeHomeHits() []homeHit {
 				}})
 		case appsearch.Clipboard:
 			it := r.Item
-			clip = append(clip, homeHit{group: l.HomeGroupClipboard(), icon: clipNavSymbol,
+			clip = append(clip, homeHit{group: l.HomeGroupClipboard(), icon: clipNavSymbol, id: it.ID,
 				title: l10n.ItemTitleIn(l, it), item: it, hasItem: true,
 				sub: a.trayFeature().ClipRowMeta(l, it), run: func() {
 					if a.copyItem(it) {
@@ -152,7 +152,7 @@ func (a *rakko) computeHomeHits() []homeHit {
 			if r.Note.Line != "" {
 				sub = textfit.Clip(r.Note.Line, 40)
 			}
-			notes = append(notes, homeHit{group: l.HomeGroupNotes(), icon: icons.Note,
+			notes = append(notes, homeHit{group: l.HomeGroupNotes(), icon: icons.Note, id: r.Note.ID,
 				title: r.Note.Title, sub: sub, run: func() { a.openNote(id) }})
 		case appsearch.App:
 			apps = append(apps, a.spotHitRow(l.HomeGroupApps(), r.Hit))
@@ -318,30 +318,39 @@ func (a *rakko) overBelow(p mygo.Point) bool {
 
 // homeBar is the level-1 content: the menu-bar band (black, empty) and the
 // search row. The field holds the keyboard while the panel is open on it.
-func (a *rakko) homeBar(c *ui.Context, w float32) {
-	l := l10n.Loc(c)
-	a.homeLocale, a.homeRegion = c.Locale(), c.Region()
-	ui.Column(c.Key("home")).Width(w).Height(float32(bandH + homeBarH)).Children(func() {
+func (a *rakko) homeBarLive(geom *ui.Memo[panelGeom]) {
+	c := ui.Current()
+	l := l10n.Loc()
+	a.homeLocale, a.homeRegion = c.Locale(), ui.Untrack(c.Region().Get)
+	if a.homeQuerySig == nil {
+		a.homeQuerySig = ui.NewSignal(a.homeQuery)
+	}
+	qSig := a.homeQuerySig
+	ui.Column().Key("home").Style(s.Dynamic(func() s.Attr {
+		g := geom.Get()
+		return s.Of(s.Width(g.homeW), s.Height(float32(bandH+homeBarH)))
+	})).Children(func() {
 		// The search bar's black strip is the band at this level: a ringing
 		// countdown keeps its 停止 capsule here too, so the alert always has
 		// its stop control while the panel is open.
-		band := ui.Row(c.Key("home-band")).Height(bandH).FillWidth().
-			Padding(0, sheetPadX, 0, sheetPadX).AlignItems(ui.Center).Justify(ui.End)
-		if a.clockWidget() != nil && a.clockWidget().AlarmUp() {
-			band.Children(func() { timerChip{m: a.clockWidget()}.chip(c) })
-		}
-		row := ui.Row(c.Key("home-row")).Height(homeBarH).FillWidth().Padding(4, 16, 10, 18).Gap(10).AlignItems(ui.Center)
+		band := ui.Row().Key("home-band").Style(s.Height(bandH), s.Width(s.Fill), s.Padding(0, sheetPadX, 0, sheetPadX), s.Align(s.Center), s.Justify(s.End))
+		band.Children(func() {
+			ui.Show(func() bool {
+				_ = a.panelEpoch.Get()
+				return a.clockWidget() != nil && a.clockWidget().AlarmUp()
+			}, func() { timerChip{m: a.clockWidget()}.chip() })
+		})
+		row := ui.Row().Key("home-row").Style(s.Height(homeBarH), s.Width(s.Fill), s.Padding(4, 16, 10, 18), s.Gap(10), s.Align(s.Center))
 		row.Children(func() {
-			ui.Icon(c, searchSymbol).Size(17, 17).TextColor(ink3)
-			in := ui.TextInputBase(c.Key("home-query"), &a.homeQuery).Grow(1).MinWidth(0).
-				Placeholder(l.HomeSearch()).Label(l.HomeSearch()).FontSize(15).TextColor(ink).
-				OnChange(func() { a.homeQueryChanged() })
-			if a.visible && a.focusMode && a.currentLevel() == 1 {
-				in.Focus()
-			}
+			ui.Icon(searchSymbol).Style(s.Width(17), s.Height(17), s.TextColor(ink3))
+			var in *ui.TextInputElement
+			in = ui.TextInputBase(qSig)
+			in.Placeholder(l.HomeSearch())
+			in.OnChange(func() {
+				a.homeQuery = qSig.Peek()
+				a.homeQueryChanged()
+			})
 			in.OnTextKey(func(k ui.TextKey) bool {
-				// An empty bar takes Tab for the modes; with text in it Tab
-				// stays the focus key it is everywhere else.
 				if k.Key == ui.KeyTab {
 					if k.Mods != 0 || strings.TrimSpace(a.homeQuery) != "" {
 						return false
@@ -365,44 +374,67 @@ func (a *rakko) homeBar(c *ui.Context, w float32) {
 				default:
 					return false
 				}
-				if a.win != nil {
-					a.win.Invalidate()
-				}
+				a.invalidatePanelView()
 				return true
+			})
+			in.Key("home-query").Style(s.Grow(1), s.MinWidth(0), s.FontSize(15), s.TextColor(ink), s.CaretColor(accent)).Label(l.HomeSearch())
+			if a.visible && a.focusMode && a.currentLevel() == 1 {
+				in.AutoFocus()
+			}
+			ui.Watch(func() bool {
+				_ = a.panelEpoch.Get()
+				return a.focusMode && a.currentLevel() == 1 && a.visible
+			}, func(on, _ bool) {
+				if on && in != nil {
+					in.AutoFocus()
+				}
 			})
 			// The mode capsule hangs right of the field, left of the clear
 			// button: 全部 draws none, and the empty bar carries the Tab hint
 			// because that is when Tab switches modes.
-			if a.homeScope != platform.ScopeAll {
-				icon, name := fileSymbol, l.SearchModeFiles()
-				if a.homeScope == platform.ScopeApps {
-					icon, name = icons.Apps, l.SearchModeApps()
-				}
-				mode := ui.ButtonBase(c.Key("home-mode")).Height(24).Radius(7).Background(fill2).
-					Padding(0, 7, 0, 7).Gap(5).AlignItems(ui.Center).
-					Label(name).Description(l.SearchModeSwitchTip(name))
-				mode.Children(func() {
-					ui.Icon(c, icon).Size(13, 13).TextColor(ink2)
-					ui.Text(c, name).FontSize(12).TextColor(ink)
-					if strings.TrimSpace(a.homeQuery) == "" {
-						ui.Box(c.Key("home-mode-tab")).Padding(2, 4, 2, 4).Radius(4).
-							Background(ui.RGBA(255, 255, 255, 0.12)).Center().Children(func() {
-							ui.Text(c, "Tab").FontSize(10).TextColor(ink3)
+			ui.Show(func() bool {
+				_ = a.panelEpoch.Get()
+				return a.homeScope != platform.ScopeAll
+			}, func() {
+				ui.DynamicOn(func() platform.SearchScope {
+					_ = a.panelEpoch.Get()
+					return a.homeScope
+				}, func(scope platform.SearchScope) {
+					icon, name := fileSymbol, l.SearchModeFiles()
+					if scope == platform.ScopeApps {
+						icon, name = icons.Apps, l.SearchModeApps()
+					}
+					mode := ui.ButtonBase().Key("home-mode").Style(s.Height(24), s.Radius(7), s.Background(fill2), s.Padding(0, 7, 0, 7), s.Gap(5), s.Align(s.Center)).
+						Label(name).Description(l.SearchModeSwitchTip(name))
+					mode.Children(func() {
+						ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(ink2))
+						ui.Text(name).Style(s.FontSize(12), s.TextColor(ink))
+						ui.Show(func() bool {
+							return strings.TrimSpace(qSig.Get()) == ""
+						}, func() {
+							ui.Box().Key("home-mode-tab").Style(s.Padding(2, 4, 2, 4), s.Radius(4), s.Background(s.RGBA(255, 255, 255, 0.12)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Text("Tab").Style(s.FontSize(10), s.TextColor(ink3))
+							})
 						})
+					})
+					mode.OnClick(func() {
+						a.cycleHomeScope()
+						if in != nil {
+							in.AutoFocus()
+						}
+					})
+				})
+			})
+			ui.Show(func() bool { return qSig.Get() != "" }, func() {
+				clr := ui.ButtonBase().Key("home-clear").Style(s.Width(18), s.Height(18), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Background(s.RGBA(255, 255, 255, 0.22))).Label(l.HomeClear())
+				clr.Children(func() { ui.Icon(closeSymbol).Style(s.Width(9), s.Height(9), s.TextColor(surface)) })
+				clr.OnClick(func() {
+					a.resetHomeSearch()
+					if in != nil {
+						in.AutoFocus()
 					}
 				})
-				if mode.Clicked() {
-					a.cycleHomeScope()
-				}
-			}
-			if a.homeQuery != "" {
-				clr := ui.ButtonBase(c.Key("home-clear")).Size(18, 18).Radius(9).Center().
-					Background(ui.RGBA(255, 255, 255, 0.22)).Label(l.HomeClear())
-				clr.Children(func() { ui.Icon(c, closeSymbol).Size(9, 9).TextColor(surface) })
-				if clr.Clicked() {
-					a.resetHomeSearch()
-				}
-			}
+			})
 		})
 	})
 }
@@ -445,12 +477,13 @@ func resultsFade(h float32) float32 {
 // A box with no query behind it paints nothing: the sheet only exists for
 // a query, and a still-positive spring height after the query is gone
 // would otherwise leave an empty opaque plate under the bar.
-func (a *rakko) resultsView(c *ui.Context, r ui.Rect, opacity float32) {
+func (a *rakko) resultsView(r ui.Rect, opacity float32) {
+	c := ui.Current()
 	if strings.TrimSpace(a.homeQuery) == "" {
 		return
 	}
-	l := l10n.Loc(c)
-	a.homeLocale, a.homeRegion = c.Locale(), c.Region()
+	l := l10n.Loc()
+	a.homeLocale, a.homeRegion = c.Locale(), ui.Untrack(c.Region().Get)
 	hits := a.homeHits()
 	a.homeSel = min(a.homeSel, max(len(hits)-1, 0))
 	a.notePainted(hits)
@@ -461,15 +494,13 @@ func (a *rakko) resultsView(c *ui.Context, r ui.Rect, opacity float32) {
 	opacity *= resultsFade(r.H)
 	native := a.usesNativeNotchGlass()
 	if !native {
-		paint.GlassBase(c, "results-base", r, radius, opacity)
+		paint.GlassBase("results-base", r, radius, opacity)
 	} else {
 		radius = min(28, r.H/2)
 	}
-	box := ui.Column(c.Key("results")).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
-		Padding(resultsPad, resultsPad, resultsPad, resultsPad).Clip().Opacity(opacity).
-		Radius(radius)
+	box := ui.Column().Key("results").Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H), s.Padding(resultsPad, resultsPad, resultsPad, resultsPad), s.Overflow(s.Clip), s.Opacity(opacity), s.Radius(radius))
 	if !native {
-		box.Draw(paint.Glass(radius)).Border(0.5, paint.GlassRim)
+		box.Draw(paint.Glass(radius)).Style(s.BorderWidth(0.5), s.BorderColor(paint.GlassRim))
 	}
 	box.Children(func() {
 		if len(hits) == 0 {
@@ -478,8 +509,8 @@ func (a *rakko) resultsView(c *ui.Context, r ui.Rect, opacity float32) {
 			if a.homeSearching() {
 				return
 			}
-			ui.Row(c.Key("results-none")).Height(resultsRowH).Padding(0, 8, 0, 8).AlignItems(ui.Center).Children(func() {
-				panelLabel(c, nil, l.HomeNoMatch(), 13, 500).TextColor(ink3)
+			ui.Row().Key("results-none").Style(s.Height(resultsRowH), s.Padding(0, 8, 0, 8), s.Align(s.Center)).Children(func() {
+				panelLabel(nil, l.HomeNoMatch(), 13, 500).Style(s.TextColor(ink3))
 			})
 			return
 		}
@@ -487,67 +518,54 @@ func (a *rakko) resultsView(c *ui.Context, r ui.Rect, opacity float32) {
 		for i, hit := range hits {
 			if hit.group != group {
 				group = hit.group
-				ui.Row(c.Key(rowKey{"sec", i})).Height(resultsSecH).Padding(6, 8, 4, 8).Children(func() {
-					panelLabel(c, nil, group, 11, 600).TextColor(ink3)
+				ui.Row().Key(rowKey{"sec", i}).Style(s.Height(resultsSecH), s.Padding(6, 8, 4, 8)).Children(func() {
+					panelLabel(nil, group, 11, 600).Style(s.TextColor(ink3))
 				})
 			}
-			row := ui.ButtonBase(c.Key(rowKey{"hit", i})).Height(resultsRowH).FillWidth().Radius(12).
-				Padding(0, 8, 0, 8).Gap(10).AlignItems(ui.Center).Justify(ui.Start).Label(hit.rowTitle(l, c))
+			rowAttrs := []s.Attr{s.Height(resultsRowH), s.Width(s.Fill), s.Radius(12), s.Padding(0, 8, 0, 8), s.Gap(10), s.Align(s.Center), s.Justify(s.Start)}
 			if i == a.homeSel {
-				row.Background(fill2)
-			} else if row.Hovered() {
-				row.Background(fill1)
+				rowAttrs = append(rowAttrs, s.Background(fill2))
+			} else {
+				rowAttrs = append(rowAttrs, s.Hover(s.Background(fill1)))
 			}
+			row := ui.ButtonBase().Key(rowKey{"hit", i}).Style(rowAttrs...).Label(hit.rowTitle(l))
 			row.Children(func() {
-				ui.Box(c.Key(rowKey{"hit-ic", i})).Size(28, 28).Radius(7).Background(fill2).Center().Children(func() {
-					bmp := hit.bitmap(a)
-					switch {
-					case bmp != nil:
-						im := ui.Image(c.Key(rowKey{"hit-img", i}), bmp).Size(19, 19)
-						if filekind.ImageExts[strings.ToLower(filepath.Ext(hit.path))] {
-							im.Radius(4).Fit(ui.Cover)
-						}
-					case hit.icon != nil:
-						ui.Icon(c, hit.icon).Size(15, 15).TextColor(ink2)
-					default:
-						ui.Icon(c, fileSymbol).Size(15, 15).TextColor(ink2)
-					}
+				ui.Box().Key(rowKey{"hit-ic", i}).Style(s.Width(28), s.Height(28), s.Radius(7), s.Background(fill2), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					a.spotIconCell(hit, rowKey{"hit-img", i})
 				})
 				// A row shows the name and its source beneath the group heading.
-				ui.Column(c.Key(rowKey{"hit-txt", i})).Grow(1).MinWidth(0).Gap(1).Justify(ui.Center).Children(func() {
-					ui.Text(c, hit.rowTitle(l, c)).SingleLine().FontSize(13).FontWeight(600).TextColor(ink)
+				ui.Column().Key(rowKey{"hit-txt", i}).Style(s.Grow(1), s.MinWidth(0), s.Gap(1), s.Justify(s.Center)).Children(func() {
+					ui.Text(hit.rowTitle(l)).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(600), s.TextColor(ink))
 					if hit.sub != "" {
-						ui.Text(c, hit.sub).SingleLine().FontSize(11.5).TextColor(ink3)
+						ui.Text(hit.sub).Style(s.SingleLine(true), s.FontSize(11.5), s.TextColor(ink3))
 					}
 				})
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				a.homeSel = i
 				hit.run()
-			}
+			})
 		}
 		// The action bar is the sheet's last row, inside its rounded
 		// corners: the results end above it instead of running under it.
-		bar := ui.Row(c.Key("results-act")).Height(resultsActBar).FillWidth().Margin(resultsActGap, 0, 0, 0).
-			Gap(16).AlignItems(ui.Center).Justify(ui.End)
+		bar := ui.Row().Key("results-act").Style(s.Height(resultsActBar), s.Width(s.Fill), s.Margin(resultsActGap, 0, 0, 0), s.Gap(16), s.Align(s.Center), s.Justify(s.End))
 		bar.Children(func() {
 			keycap := func(name, key string) {
-				ui.Box(c.Key("results-key-"+name)).Padding(2, 5, 2, 5).Radius(5).
-					Background(ui.RGBA(255, 255, 255, 0.14)).Center().Children(func() {
-					ui.Text(c, key).FontSize(10).TextColor(ink2)
+				ui.Box().Key("results-key-"+name).Style(s.Padding(2, 5, 2, 5), s.Radius(5), s.Background(s.RGBA(255, 255, 255, 0.14)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(key).Style(s.FontSize(10), s.TextColor(ink2))
 				})
 			}
-			open := ui.Row(c.Key("results-open")).Gap(5).AlignItems(ui.Center)
+			open := ui.Row().Key("results-open").Style(s.Gap(5), s.Align(s.Center))
 			open.Children(func() {
-				panelLabel(c, nil, l.ItemOpen(), 11.5, 600).TextColor(ink2)
+				panelLabel(nil, l.ItemOpen(), 11.5, 600).Style(s.TextColor(ink2))
 				keycap("open", l10n.OSText("↩", "Enter"))
 			})
 			// Files, folders and apps can also be shown where they live;
 			// the clipboard, notes, tray rows and actions cannot.
 			if hits[max(0, min(a.homeSel, len(hits)-1))].reveal != nil {
-				reveal := ui.Row(c.Key("results-reveal")).Gap(5).AlignItems(ui.Center)
+				reveal := ui.Row().Key("results-reveal").Style(s.Gap(5), s.Align(s.Center))
 				reveal.Children(func() {
-					panelLabel(c, nil, l10n.OSText(l.ItemShowInFinder(), l.ItemShowInFinderWin()), 11.5, 600).TextColor(ink2)
+					panelLabel(nil, l10n.OSText(l.ItemShowInFinder(), l.ItemShowInFinderWin()), 11.5, 600).Style(s.TextColor(ink2))
 					keycap("reveal-cmd", l10n.OSText("⌘", "Ctrl"))
 					keycap("reveal-enter", l10n.OSText("↩", "Enter"))
 				})
@@ -559,17 +577,16 @@ func (a *rakko) resultsView(c *ui.Context, r ui.Rect, opacity float32) {
 // navView draws the page capsule's buttons inside its box r (window-local):
 // the pages, a divider, settings and collapse. A page button opens its
 // page; on the page already shown it goes back to the search bar.
-func (a *rakko) navView(c *ui.Context, r ui.Rect, opacity float32) {
-	l := l10n.Loc(c)
+func (a *rakko) navView(r ui.Rect, opacity float32) {
+	l := l10n.Loc()
 	native := a.usesNativeNotchGlass()
 	if !native {
-		paint.GlassBase(c, "nav-base", r, navH/2, opacity)
+		paint.GlassBase("nav-base", r, navH/2, opacity)
 	}
-	row := settingsui.CapsuleRow(c, "nav", r.H, navPadX, navBtnGap).
-		Absolute().Left(r.X).Top(r.Y).Width(r.W).
-		Opacity(opacity)
+	row := settingsui.CapsuleRow("nav", r.H, navPadX, navBtnGap).
+		Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), ui.LiveOpacity(opacity))
 	if native {
-		row.Border(0, ui.Transparent)
+		row.Style(s.BorderWidth(0), s.BorderColor(s.Transparent))
 	} else {
 		row.Draw(paint.Glass(navH / 2))
 	}
@@ -577,8 +594,8 @@ func (a *rakko) navView(c *ui.Context, r ui.Rect, opacity float32) {
 		row.IgnoreInput(true)
 	}
 	button := func(key string, label string, on bool, icon func()) ui.Element {
-		b := settingsui.CapsuleButton(c, "nav-"+key, label, navBtnW, navBtnH,
-			ui.RGBA(255, 255, 255, 0.16), ui.RGBA(255, 255, 255, 0.08),
+		b := settingsui.CapsuleButton("nav-"+key, label, navBtnW, navBtnH,
+			s.RGBA(255, 255, 255, 0.16), s.RGBA(255, 255, 255, 0.08),
 			on, true)
 		b.Children(icon)
 		return b
@@ -587,41 +604,43 @@ func (a *rakko) navView(c *ui.Context, r ui.Rect, opacity float32) {
 		for _, p := range a.navPages() {
 			p := p
 			on := a.currentLevel() == 2 && a.tab == p.id()
-			b := button(string(p.id()), pageLabel(c, p), on, func() {
-				g := p.icon(c, on).Size(16, 16)
+			b := button(string(p.id()), pageLabel(p), on, func() {
+				col := ink2
 				if on {
-					g.TextColor(ink)
-				} else {
-					g.TextColor(ink2)
+					col = ink
 				}
+				p.icon(on).Style(s.Width(16), s.Height(16), s.TextColor(col))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				if on {
 					a.goHome()
 				} else {
 					a.openPage(p.id())
 				}
-			}
+			})
 		}
-		ui.Box(c.Key("nav-sep")).Width(1).Height(18).Margin(0, 4, 0, 4).Background(ui.RGBA(255, 255, 255, 0.18))
+		ui.Box().Key("nav-sep").Style(s.Width(1), s.Height(18), s.Margin(0, 4, 0, 4), s.Background(s.RGBA(255, 255, 255, 0.18)))
 		// 应用入口: 面板内打开应用切换的两翼, 与收起态入口同一路径。
-		if b := button("apps", l.AppsSwitch(), false, func() {
-			ui.Icon(c, icons.Apps).Size(16, 16).TextColor(ink2)
-		}); b.Clicked() {
+		appsBtn := button("apps", l.AppsSwitch(), false, func() {
+			ui.Icon(icons.Apps).Style(s.Width(16), s.Height(16), s.TextColor(ink2))
+		})
+		appsBtn.OnClick(func() {
 			a.hide(hideExplicit)
 			a.appSwitch().Open()
-		}
-		if b := button("settings", l.PanelSettings(), false, func() {
-			ui.Icon(c, gearSymbol).Size(16, 16).TextColor(ink2)
-		}); b.Clicked() {
+		})
+		settingsBtn := button("settings", l.PanelSettings(), false, func() {
+			ui.Icon(gearSymbol).Style(s.Width(16), s.Height(16), s.TextColor(ink2))
+		})
+		settingsBtn.OnClick(func() {
 			a.hide(hideExplicit)
 			a.prefsFeature().OpenSettings()
-		}
-		if b := button("collapse", l.PanelCollapse(), false, func() {
-			ui.Icon(c, chevronUpSymbol).Size(16, 16).TextColor(ink2)
-		}); b.Clicked() {
+		})
+		collapseBtn := button("collapse", l.PanelCollapse(), false, func() {
+			ui.Icon(chevronUpSymbol).Style(s.Width(16), s.Height(16), s.TextColor(ink2))
+		})
+		collapseBtn.OnClick(func() {
 			a.hide(hideExplicit)
-		}
+		})
 	})
 }
 
@@ -660,7 +679,10 @@ func (a *rakko) takeKeyboard() {
 	// The field has the keyboard: Esc and Space go to it, not to the
 	// global keys.
 	a.releaseKeys()
-	a.win.Invalidate()
+	a.invalidatePanelView()
+	if a.win != nil {
+		a.win.Invalidate()
+	}
 }
 
 // rowKey keys a repeated row of the results.

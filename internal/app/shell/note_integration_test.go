@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
@@ -52,10 +53,10 @@ func TestNoteCardPreviewLines(t *testing.T) {
 		if surf == apptools.SurfaceDesktop {
 			h = pinCardH
 		}
-		view := ui.NewTester(func(c *ui.Context) {
-			card := ui.Column(c.Key("card")).Width(apptools.ColW(span)).Height(h).Radius(14).Background(fill1)
-			a.noteBody(c, card, span, surf)
-		}, 400, int(h)+20)
+		view := newRealTester(func() {
+			card := ui.Column().Key("card").Style(s.Width(apptools.ColW(span)), s.Height(h), s.Radius(14), s.Background(fill1))
+			a.noteBody(card, span, surf)
+		}, 400, float32(int(h)+20))
 		view.Frame()
 		view.Frame()
 		return view

@@ -60,12 +60,12 @@ type Host interface {
 	HidePanel()
 
 	// IconButton is one 22pt circular icon button for a page's action row.
-	IconButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element
+	IconButton(key string, icon *ui.SVG, label string) ui.Element
 	// EmptyState is the shared centred empty-page layout.
-	EmptyState(c *ui.Context, icon *ui.SVG, title, hint string) ui.Element
+	EmptyState(icon *ui.SVG, title, hint string) ui.Element
 	// PanelLabel is the panel's non-content one-line text; while a test
 	// measures, it reports labels that do not fit their box.
-	PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element
+	PanelLabel(key any, text string, size float32, weight int) ui.Element
 
 	// PushLive queues a card on the notch for hold. at is when it arrived.
 	PushLive(card LiveCard, hold time.Duration, at time.Time)

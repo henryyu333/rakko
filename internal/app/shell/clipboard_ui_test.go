@@ -58,7 +58,7 @@ func clipRakko(t *testing.T, texts ...string) (*rakko, *ui.Tester, *recordClip) 
 		store: s, dataDir: dir, visible: true, settings: settings.Default(),
 		appNames: map[string]string{}, write: rec,
 	}
-	return a, ui.NewTester(a.view, sheetW, panelTestH), rec
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH)), rec
 }
 
 func clipTexts(a *rakko) []string {
@@ -74,6 +74,7 @@ func TestClipboardTabFiltersToCaptures(t *testing.T) {
 	if err := a.store.AddText("拖进来的文字"); err != nil {
 		t.Fatal(err)
 	}
+	a.changed(nil) // the production notification a store write ends with
 	view.Frame()
 	if !view.HasText("拖进来的文字") {
 		t.Fatal("tray tab should show dropped text")
@@ -111,7 +112,7 @@ func TestClipboardSearchFiltersBySubstring(t *testing.T) {
 	if len(a.visibleItems()) != 3 {
 		t.Fatalf("want 3 clipboard rows, got %d", len(a.visibleItems()))
 	}
-	a.search = "dentist"
+	a.setClipSearch("dentist")
 	view.Frame()
 	if got := clipTexts(a); !slices.Equal(got, []string{"Dentist on Tuesday"}) {
 		t.Fatalf("search by substring+case failed: %v", got)
@@ -119,15 +120,60 @@ func TestClipboardSearchFiltersBySubstring(t *testing.T) {
 	if view.HasText("购物清单") {
 		t.Fatal("search left a non-matching row")
 	}
-	a.search = "清单"
+	a.setClipSearch("清单")
 	view.Frame()
 	if got := clipTexts(a); !slices.Equal(got, []string{"需要退回的购物清单"}) {
 		t.Fatalf("CJK substring search failed: %v", got)
 	}
-	a.search = ""
+	a.setClipSearch("")
 	view.Frame()
 	if len(a.visibleItems()) != 3 {
 		t.Fatalf("empty search must restore images too, got %v", clipTexts(a))
+	}
+}
+
+// 搜索把选中项移出可见结果时自动选中第一条命中；仍在结果里的选择保留，
+// 清空搜索后选中项保持不动。
+func TestClipboardSearchSelectsFirstMatch(t *testing.T) {
+	a, view, _ := clipRakko(t, "git rebase main", "Dentist on Tuesday", "git status")
+	a.setTab(pageClipboard)
+	view.Frame()
+	a.setClipSearch("git")
+	view.Frame()
+	matches := a.clipboardItems()
+	if len(matches) != 2 {
+		t.Fatalf("git matches = %d, want 2", len(matches))
+	}
+	if got := a.selection.Anchor(); got != matches[0].ID {
+		t.Fatalf("search selected %q, want first match %q", got, matches[0].ID)
+	}
+	if !a.trayFeature().ItemSelected(matches[0].ID) {
+		t.Fatal("auto-selected row is not reported selected")
+	}
+	// A selection already inside the matches stays put when the query
+	// narrows or changes without dropping it.
+	second := matches[1].ID
+	a.moveClipSelection(1)
+	if got := a.selection.Anchor(); got != second {
+		t.Fatalf("keyboard move selected %q, want the second match %q", got, second)
+	}
+	a.setClipSearch("git status")
+	view.Frame()
+	if got := a.selection.Anchor(); got != second {
+		t.Fatalf("search dropped an in-result selection: %q, want %q", got, second)
+	}
+	// A query that drops the anchor selects its own first match...
+	a.setClipSearch("dentist")
+	view.Frame()
+	if got := a.selection.Anchor(); got != a.clipboardItems()[0].ID || !view.HasText("Dentist on Tuesday") {
+		t.Fatalf("dentist search selection = %q", got)
+	}
+	kept := a.selection.Anchor()
+	// ...and clearing the query keeps that selection.
+	a.setClipSearch("")
+	view.Frame()
+	if got := a.selection.Anchor(); got != kept {
+		t.Fatalf("clearing search changed selection to %q, want %q", got, kept)
 	}
 }
 
@@ -182,6 +228,7 @@ func TestTrayPinnedFirst(t *testing.T) {
 	if err := a.store.AddClipText("gamma bottom", "com.example.Source"); err != nil {
 		t.Fatal(err)
 	}
+	a.changed(nil)
 	view.Frame()
 	if a.tab != pageTray {
 		t.Fatal("expected the tray tab")
@@ -194,6 +241,7 @@ func TestTrayPinnedFirst(t *testing.T) {
 	if err := a.store.SetPinned(a.store.Items[0].ID, true); err != nil {
 		t.Fatal(err)
 	}
+	a.changed(nil)
 	view.Frame()
 	if got := clipTexts(a); !slices.Equal(got, []string{"gamma bottom", "beta mid", "alpha top"}) {
 		t.Fatalf("pinned item did not come first on the tray tab: %v", got)
@@ -203,7 +251,10 @@ func TestTrayPinnedFirst(t *testing.T) {
 	if err := view.Click("gamma bottom"); err != nil {
 		t.Fatal(err)
 	}
-	if err := view.ClickWith(ui.Shift, "alpha top"); err != nil {
+	view.HoldModifiers(ui.Shift)
+	err := view.Click("alpha top")
+	view.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if n := a.selection.Count(); n != 3 {
@@ -343,6 +394,7 @@ func TestSelectionFollowsTheVisibleList(t *testing.T) {
 	if err := a.store.AddText("tray only"); err != nil {
 		t.Fatal(err)
 	}
+	a.changed(nil)
 	view.Frame()
 	if err := view.Click("tray only"); err != nil {
 		t.Fatal(err)
@@ -359,7 +411,10 @@ func TestSelectionFollowsTheVisibleList(t *testing.T) {
 	if err := view.Click("clip a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := view.ClickWith(ui.Shift, "clip b"); err != nil {
+	view.HoldModifiers(ui.Shift)
+	err := view.Click("clip b")
+	view.HoldModifiers(0)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if a.selection.Count() != 2 {
@@ -474,7 +529,8 @@ func TestClearKeepsPinnedItems(t *testing.T) {
 	if err := a.store.SetPinned(a.store.Items[1].ID, true); err != nil {
 		t.Fatal(err)
 	}
-	a.tab = pageClipboard
+	a.changed(nil)
+	a.setTab(pageClipboard)
 	gone := a.store.Items[0].ID
 	a.fileopsFeature().SetThumbnailForTest(gone, &ui.Bitmap{})
 	a.selection.Only(gone) // 选中将被清掉的那行

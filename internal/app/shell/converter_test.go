@@ -153,7 +153,7 @@ func convertRakko(t *testing.T, names ...string) (*rakko, *ui.Tester, []string) 
 	a := &rakko{store: s}
 	a.fileops = appfileops.NewWithSeams(a, launchSeams.FileopsSeams())
 	a.modules = []module{fileopsModule{host: a}}
-	return a, ui.NewTester(a.view, sheetW, panelTestH), paths
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH)), paths
 }
 
 func selectAll(a *rakko) {
@@ -630,6 +630,7 @@ func TestZipFilesAndFolders(t *testing.T) {
 	if err := a.store.AddFiles([]string{other, project}); err != nil {
 		t.Fatal(err)
 	}
+	a.changed(nil)
 	selectAll(a)
 	view.Frame()
 	if err := view.RightClick("项目"); err != nil {

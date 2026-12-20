@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	appcapture "rakko/internal/app/capture"
 	"rakko/internal/platform"
@@ -63,8 +62,11 @@ func (a *rakko) Store() *store.Store { return a.store }
 // Stop closes when the app begins to quit.
 func (a *rakko) Stop() <-chan struct{} { return a.stop }
 
-// InvalidatePanel repaints the notch panel when there is one.
+// InvalidatePanel publishes a feature state change to the retained panel
+// bindings and repaints the notch panel when there is one.
 func (a *rakko) InvalidatePanel() {
+	a.invalidatePanelView()
+	a.invalidatePins("clipboard")
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -72,7 +74,7 @@ func (a *rakko) InvalidatePanel() {
 
 // NewOverlayWindow is the shell's transparent, frameless, always-on-top
 // panel used by the capture overlays and the pinned pictures.
-func (a *rakko) NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func(*ui.Context)) *mygo.Window {
+func (a *rakko) NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func()) *mygo.Window {
 	return newOverlayWindow(title, frame, opacity, view)
 }
 

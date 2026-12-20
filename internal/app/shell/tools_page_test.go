@@ -147,7 +147,7 @@ func TestToolsPageLibraryAddsCard(t *testing.T) {
 	if !ok {
 		t.Fatal("the airdrop tile is missing")
 	}
-	view.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	view.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	view.Frame()
 	if !slices.ContainsFunc(a.toolsLayout().Cards, func(c layout.Card) bool { return c.ID == "shot" }) {
 		t.Fatalf("the tile click did not add the card: %v", idsOf(a.toolsLayout().Cards))
@@ -308,13 +308,13 @@ func TestToolsStillLongPressEntersEdit(t *testing.T) {
 	if !ok {
 		t.Fatal("ocr card missing")
 	}
-	view.Press(r.X+r.W/2, r.Y+r.H/2)
+	view.PressButton(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 1)
 	view.Advance(durLongPress + 100*time.Millisecond)
 	p := a.toolsPage()
 	if p == nil || !p.EditingMode {
 		t.Fatalf("still long press did not enter editing: %v", p)
 	}
-	view.Release(r.X+r.W/2, r.Y+r.H/2)
+	view.ReleaseButton(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
 	if !p.EditingMode {
 		t.Fatal("releasing the long press left editing")
 	}
@@ -357,14 +357,14 @@ func TestToolsSettleEndsWhenFlightNeverMoves(t *testing.T) {
 		t.Fatal("zip card missing")
 	}
 	x, y := r.X+20, r.Y+20
-	view.Press(x, y)
+	view.PressButton(ui.Point{X: x, Y: y}, 0, 1)
 	view.Advance(durLongPress + 80*time.Millisecond)
 	p := a.toolsPage()
 	if !p.EditingMode {
 		t.Fatal("long press did not enter edit")
 	}
-	view.Move(x+10, y)
-	view.Release(x, y) // released back at the press point: the flight starts at its goal
+	view.MoveTo(ui.Point{X: x + 10, Y: y})
+	view.ReleaseButton(ui.Point{X: x, Y: y}, 0) // released back at the press point: the flight starts at its goal
 	// The flight rests at once (it starts where it ends) or within the
 	// animation; either way the press must be gone after it.
 	view.Advance(2 * time.Second)
@@ -376,12 +376,12 @@ func TestToolsSettleEndsWhenFlightNeverMoves(t *testing.T) {
 	if !ok {
 		t.Fatal("second card missing")
 	}
-	view.Press(next.X+20, next.Y+20)
-	view.Move(next.X+40, next.Y+20)
+	view.PressButton(ui.Point{X: next.X + 20, Y: next.Y + 20}, 0, 1)
+	view.MoveTo(ui.Point{X: next.X + 40, Y: next.Y + 20})
 	if p.Press == nil || p.Press.ID != "fit1m" {
 		t.Fatalf("the next card could not start its own drag: %+v", p.Press)
 	}
-	view.Release(next.X+40, next.Y+20)
+	view.ReleaseButton(ui.Point{X: next.X + 40, Y: next.Y + 20}, 0)
 }
 
 // toolsOverflowLayout is every card the catalogue can place: at six
@@ -420,10 +420,10 @@ func TestToolsGridScrollsPastThreeRows(t *testing.T) {
 		t.Fatal("zip card missing")
 	}
 	view.Frame()
-	if p.Scroll.MaxY <= 0 {
+	if p.Scroll.MaxY() <= 0 {
 		t.Fatalf("an overflowing grid did not scroll: %+v", p.Scroll)
 	}
-	view.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 200)
+	view.Scroll(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0, 200)
 	view.Advance(300 * time.Millisecond)
 	after, _ := view.Find("打成 zip")
 	if after.Y == first.Y {
@@ -434,11 +434,11 @@ func TestToolsGridScrollsPastThreeRows(t *testing.T) {
 	if !ok {
 		t.Fatal("overflow-row card missing after the scroll")
 	}
-	view.Press(last.X+10, last.Y+10)
+	view.PressButton(ui.Point{X: last.X + 10, Y: last.Y + 10}, 0, 1)
 	if p.Press == nil || p.Press.ID != "stopwatch" {
 		t.Fatalf("a card past the visible rows could not be pressed: %+v", p.Press)
 	}
-	view.Release(last.X+10, last.Y+10)
+	view.ReleaseButton(ui.Point{X: last.X + 10, Y: last.Y + 10}, 0)
 }
 
 // A release inside the visible grid commits the reorder: the drop
@@ -460,14 +460,14 @@ func TestToolsDropInVisibleGridCommits(t *testing.T) {
 	p.EditingMode = true
 	view.Frame()
 	stage := p.Viewport.H
-	if p.Scroll.MaxY <= 28 {
+	if p.Scroll.MaxY() <= 28 {
 		t.Fatalf("fixture did not overflow the content box enough: %+v", p.Scroll)
 	}
 	// Near the viewport's bottom: the old bound (contentH−MaxY) is
 	// negative for this overflowing grid, so a release here must still
 	// count as inside the stage rather than pin the card.
-	py := p.Scroll.Y + stage - 20
-	if py < p.Scroll.Y || py > p.Scroll.Y+stage-4 {
+	py := p.Scroll.Y() + stage - 20
+	if py < p.Scroll.Y() || py > p.Scroll.Y()+stage-4 {
 		t.Fatalf("probe is not inside the viewport: py=%.1f scroll=%+v", py, p.Scroll)
 	}
 	last := l.Cards[len(l.Cards)-1].ID
@@ -562,8 +562,8 @@ func TestToolsExactFitGridDoesNotScroll(t *testing.T) {
 	view := toolsTester(a)
 	p := a.toolsPage()
 	view.Frame()
-	if p.Scroll.MaxY != 0 {
-		t.Fatalf("an exact-fit grid has false overflow and edge fading: MaxY=%.1f", p.Scroll.MaxY)
+	if p.Scroll.MaxY() != 0 {
+		t.Fatalf("an exact-fit grid has false overflow and edge fading: MaxY=%.1f", p.Scroll.MaxY())
 	}
 }
 
@@ -598,7 +598,7 @@ func TestToolsEditBadgeIsVisibleAndClickableAtGridEdges(t *testing.T) {
 			if edge == "left" {
 				x, y = r.X+2, r.Y+r.H/2
 			}
-			view.ClickAt(x, y)
+			view.ClickAt(ui.Point{X: x, Y: y})
 			if slices.ContainsFunc(a.toolsLayout().Cards, func(c layout.Card) bool { return c.ID == first }) {
 				t.Errorf("the %s edge of the first badge cannot remove its card", edge)
 			}
@@ -631,8 +631,8 @@ func TestToolsGridDrawsNoEdgeBlur(t *testing.T) {
 	view.Frame()
 	view.Frame()
 	p := a.toolsPage()
-	if p.Scroll.MaxY <= 0 {
-		t.Fatalf("the default grid does not scroll: MaxY=%.0f", p.Scroll.MaxY)
+	if p.Scroll.MaxY() <= 0 {
+		t.Fatalf("the default grid does not scroll: MaxY=%.0f", p.Scroll.MaxY())
 	}
 	card, ok := view.Find(a.appLoc().Music())
 	if !ok {
@@ -645,13 +645,13 @@ func TestToolsGridDrawsNoEdgeBlur(t *testing.T) {
 		return bandSharpness(img, int(x+6), int(x+apptools.ColW(2)-6), int(top+2), int(top+14))
 	}
 	open := strip(view.Image(), card.X, card.Y+cut)
-	p.Scroll.Y = cut // the offset the wheel leaves
+	p.Scroll.ScrollTo(0, cut) // the offset the wheel leaves
 	view.Frame()
 	view.Frame()
-	if got := p.Scroll.Y; got != cut {
+	if got := p.Scroll.Y(); got != cut {
 		t.Fatalf("the grid did not scroll to %.0f: Y=%.0f", cut, got)
 	}
-	edgeCard, ok := view.Find(a.appLoc().Music())
+	edgeCard, ok := shownTextRect(view, view.AccessAll(), a.appLoc().Music())
 	if !ok {
 		t.Fatal("the music card left the grid")
 	}

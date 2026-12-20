@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/agentnotify"
@@ -226,9 +227,9 @@ func galleryWrite(t *testing.T, dir, name string, src *image.RGBA, notch bool) {
 
 // galleryView makes a tester for a view, at 2× and in the requested
 // language, and settles its first two frames.
-func galleryView(t *testing.T, lang string, view func(c *ui.Context), w, h int) *ui.Tester {
+func galleryView(t *testing.T, lang string, view func(), w, h int) *ui.Tester {
 	t.Helper()
-	v := ui.NewTester(view, w, h)
+	v := newRealTester(view, float32(w), float32(h))
 	v.SetLocale(lang)
 	v.SetScale(galleryScale)
 	v.Frame()
@@ -252,7 +253,7 @@ func galleryPanel(t *testing.T, lang string, a *rakko, w, h int) *ui.Tester {
 func galleryPanelPrepared(t *testing.T, lang string, a *rakko, w, h int, prepare func(v *ui.Tester)) *ui.Tester {
 	t.Helper()
 	a.locale = lang
-	v := ui.NewTester(a.view, w, h)
+	v := newRealTester(a.view, float32(w), float32(h))
 	v.SetLocale(lang)
 	v.SetScale(galleryScale)
 	if prepare != nil {
@@ -356,7 +357,7 @@ func galleryApproval(kind string, island bool) func(t *testing.T, lang string) g
 				// BeginHold uses the caller's clock; the card draws with the
 				// tester's still clock. Start the hold from that clock so the
 				// fill is exactly 380 ms of the 600 ms design, every run.
-				ap.BeginHold(v.Now().Add(-380 * time.Millisecond))
+				ap.BeginHold(time.Now().Add(-380 * time.Millisecond))
 			}
 		}
 		return galleryRender{view: galleryPanelPrepared(t, lang, a, winW, int(h)+90, prepare)}
@@ -648,7 +649,7 @@ func galleryGroupC() []galleryItem {
 			st.Playing = !paused
 			a, view, _ := homeRakko(t, &st)
 			if cover {
-				a.playerWidget().SetArtwork(shotArt(), ui.Hex("#D86B9E"))
+				a.playerWidget().SetArtwork(shotArt(), style.Hex("#D86B9E"))
 			}
 			a.locale = lang
 			view.SetLocale(lang)
@@ -682,11 +683,11 @@ func galleryGroupC() []galleryItem {
 					p.fetched = true
 				}
 			})
-			a.playerWidget().SetArtwork(shotArt(), ui.Hex("#D86B9E"))
+			a.playerWidget().SetArtwork(shotArt(), style.Hex("#D86B9E"))
 			a.locale = lang
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
-			view.SetSize(homeLyricsW+2*earR, panelTestH)
+			view.Resize(homeLyricsW+2*earR, panelTestH)
 			view.Frame()
 			view.Advance(700 * time.Millisecond)
 			view.Frame()
@@ -762,7 +763,7 @@ func galleryGroupC() []galleryItem {
 		{ID: "C11", Group: g, Title: "播放器", State: "顶栏左耳显示当前时间", Build: func(t *testing.T, lang string) galleryRender {
 			st := homeTrack()
 			a, view, _ := homeRakko(t, &st)
-			a.playerWidget().SetArtwork(shotArt(), ui.Hex("#D86B9E"))
+			a.playerWidget().SetArtwork(shotArt(), style.Hex("#D86B9E"))
 			a.locale = lang
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
@@ -774,7 +775,7 @@ func galleryGroupC() []galleryItem {
 			st := homeTrack()
 			a, view, _ := homeRakko(t, &st)
 			a.island = true
-			a.playerWidget().SetArtwork(shotArt(), ui.Hex("#D86B9E"))
+			a.playerWidget().SetArtwork(shotArt(), style.Hex("#D86B9E"))
 			a.locale = lang
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
@@ -812,7 +813,7 @@ func galleryGroupB() []galleryItem {
 			a.locale = lang
 			hits := a.homeHits()
 			h := float32(homeShellH) + resultsGap + resultsHeight(hits) + navGap + navH + 4
-			v := ui.NewTester(a.view, homeTypingW+2*earR, int(h))
+			v := newRealTester(a.view, float32(homeTypingW+2*earR), float32(int(h)))
 			v.SetLocale(lang)
 			v.SetScale(galleryScale)
 			v.Frame()
@@ -839,8 +840,8 @@ func galleryGroupB() []galleryItem {
 				}
 			}
 			w := int(a.navW())
-			return galleryRender{view: galleryView(t, lang, func(c *ui.Context) {
-				a.navView(c, ui.Rect{X: 4, Y: 4, W: float32(w), H: navH}, 1)
+			return galleryRender{view: galleryView(t, lang, func() {
+				a.navView(ui.Rect{X: 4, Y: 4, W: float32(w), H: navH}, 1)
 			}, w+8, navH+8)}
 		}
 	}
@@ -902,7 +903,7 @@ func galleryGroupB() []galleryItem {
 			hits := r.view.Texts()
 			_ = hits
 			if rect, ok := r.view.Find(galleryText(lang, "设置页的间距改成 12pt", "Set the settings sheet padding to 12pt")); ok {
-				r.view.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+				r.view.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 			}
 			r.view.Frame()
 			return r
@@ -937,8 +938,8 @@ func galleryGroupB() []galleryItem {
 			a.visible, a.level, a.tab = true, 2, pageUsage
 			a.locale = lang
 			w := int(a.navW())
-			return galleryRender{view: galleryView(t, lang, func(c *ui.Context) {
-				a.navView(c, ui.Rect{X: 4, Y: 4, W: float32(w), H: navH}, 1)
+			return galleryRender{view: galleryView(t, lang, func() {
+				a.navView(ui.Rect{X: 4, Y: 4, W: float32(w), H: navH}, 1)
 			}, w+8, navH+8)}
 		}},
 		{ID: "B12", Group: g, Title: "更新提示条", State: "可更新 · v1.14.0", Build: update("available")},
@@ -1047,7 +1048,7 @@ func galleryGroupD() []galleryItem {
 		})},
 		{ID: "D9", Group: g, Title: "托盘", State: "滚动到第三行", Build: func(t *testing.T, lang string) galleryRender {
 			r := page(20, nil)(t, lang)
-			r.view.Scroll(sheetW/2, 140, 0, 400)
+			r.view.Scroll(ui.Point{X: sheetW / 2, Y: 140}, 0, 400)
 			for range 4 {
 				r.view.Advance(120 * time.Millisecond)
 				r.view.Frame()
@@ -1114,7 +1115,8 @@ func galleryGroupE() []galleryItem {
 	filtered := func(query string, focus bool) func(t *testing.T, lang string) galleryRender {
 		return page(func(t *testing.T, st *store.Store, a *rakko, lang string) {
 			rows(t, st, a, lang)
-			a.search = query
+			a.tab = pageClipboard
+			a.setClipSearch(query)
 			a.focusMode = focus
 		}, "")
 	}
@@ -1302,10 +1304,12 @@ func galleryOtterView(pose string, h int) func(t *testing.T, lang string) galler
 		if w < 1 {
 			w = h
 		}
-		return galleryRender{view: galleryView(t, lang, func(c *ui.Context) {
-			c.Root().Background(ui.Transparent)
-			ui.Row(c.Key("pet-art")).Fill().Center().Children(func() {
-				ui.Image(c.Key("art"), b).Size(float32(w), float32(h)).Fit(ui.Contain)
+		return galleryRender{view: galleryView(t, lang, func() {
+			c := ui.Current()
+			c.Root().Style(style.Background(style.Transparent))
+			ui.Row().Key("pet-art").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .Size(float32(w)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Image(b).Fit(ui.Contain).Key("art").Style(style.Width(float32(w)), style.Height(float32(h)))
 			})
 		}, w+16, h+16)}
 	}
@@ -1401,7 +1405,7 @@ func galleryGroupF() []galleryItem {
 	hover := func(build func(t *testing.T, lang string) galleryRender) func(t *testing.T, lang string) galleryRender {
 		return func(t *testing.T, lang string) galleryRender {
 			r := build(t, lang)
-			r.view.Move(60, 100)
+			r.view.MoveTo(ui.Point{X: 60, Y: 100})
 			r.view.Frame()
 			r.view.Frame()
 			return r
@@ -1662,7 +1666,7 @@ func galleryGroupG() []galleryItem {
 				fx.claude.q = q
 			})(t, lang)
 			card, _ := r.view.Find("Claude Code")
-			r.view.Move(card.X+card.W/2, card.Y+card.H/2)
+			r.view.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2})
 			r.view.Frame()
 			r.view.Frame()
 			return r
@@ -1693,7 +1697,7 @@ func galleryGroupG() []galleryItem {
 			fx.view.Frame()
 			fx.view.Frame()
 			// The card's hover detail must not cover the page in the shot.
-			fx.view.Move(sheetW-4, sheetH-4)
+			fx.view.MoveTo(ui.Point{X: sheetW - 4, Y: sheetH - 4})
 			fx.view.Frame()
 			return galleryRender{view: fx.view}
 		}},
@@ -1745,7 +1749,7 @@ func galleryGroupH() []galleryItem {
 				a.trayFeature().SetZoneForTest(files(t, galleryText(lang, "封面.png", "cover.png")), apptray.ClassImages, true)
 			}
 			a.locale = lang
-			v := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+			v := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 			v.SetLocale(lang)
 			v.SetScale(galleryScale)
 			v.Frame()
@@ -1842,7 +1846,7 @@ func galleryGroupJ() []galleryItem {
 				cardID: id, span: span, rows: rows, cardW: w, display: 1, edge: pinFree, expanded: true,
 				frame: mygo.Rectangle{Width: w, Height: pinCardH},
 			})
-			return galleryRender{view: galleryView(t, lang, func(c *ui.Context) { it.view(c) }, w, pinCardH)}
+			return galleryRender{view: galleryView(t, lang, func() { it.view() }, w, pinCardH)}
 		}
 	}
 	note := func(zh, en string, locked bool) func(t *testing.T, lang string) galleryRender {
@@ -1930,7 +1934,7 @@ func galleryGroupJ() []galleryItem {
 			it := a.pinRegister(&pinItem{cardID: "awake", span: 2, rows: 2, cardW: pinCardW2,
 				display: 1, edge: pinFree, expanded: true,
 				frame: mygo.Rectangle{Width: pinCardW2, Height: pinCardH}})
-			return galleryRender{view: galleryView(t, lang, func(c *ui.Context) { it.view(c) }, pinCardW2, pinCardH)}
+			return galleryRender{view: galleryView(t, lang, func() { it.view() }, pinCardW2, pinCardH)}
 		}},
 		{ID: "J5", Group: g, Title: "便利贴窗口", State: "空", Build: note("", "", false)},
 		{ID: "J6", Group: g, Title: "便利贴窗口", State: "有内容", Build: note(
@@ -1974,7 +1978,7 @@ func galleryGroupK() []galleryItem {
 			if tweak != nil {
 				tweak(t, a)
 			}
-			view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+			view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
 			view.Frame()
@@ -2016,7 +2020,7 @@ func galleryGroupK() []galleryItem {
 			a.settings.AIUsage.Enabled = true
 			a.prefsFeature().SetPage(appprefs.PageAIUsage)
 			a.locale = lang
-			view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+			view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
 			view.Frame()
@@ -2039,7 +2043,7 @@ func galleryGroupK() []galleryItem {
 				if geminiVisible {
 					break
 				}
-				view.Scroll(appprefs.DefaultWidth/2, float32(appprefs.DefaultHeight)/2, 0, 140)
+				view.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: float32(appprefs.DefaultHeight) / 2}, 0, 140)
 				view.Frame()
 				record()
 			}
@@ -2091,7 +2095,7 @@ func galleryGroupK() []galleryItem {
 				appNames: map[string]string{},
 			}
 			a.prefsFeature().SetPage(appprefs.PagePermissions)
-			view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+			view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
 			view.Frame()
@@ -2107,7 +2111,7 @@ func galleryGroupK() []galleryItem {
 				appNames: map[string]string{},
 			}
 			a.prefsFeature().SetPage(appprefs.PagePermissions)
-			view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+			view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
 			view.Frame()
@@ -2124,7 +2128,7 @@ func galleryGroupK() []galleryItem {
 			}
 			a.prefsFeature().SetOpenForTest(func() {})
 			a.prefsFeature().ShowPermissions()
-			view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+			view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 			view.SetLocale(lang)
 			view.SetScale(galleryScale)
 			view.Frame()
@@ -2154,7 +2158,7 @@ func galleryGroupL() []galleryItem {
 			a.win = &mygo.Window{}
 			a.visible, a.progress = false, 0
 			a.locale = lang
-			v := ui.NewTester(a.view, 220, 110)
+			v := newRealTester(a.view, 220, 110)
 			v.SetLocale(lang)
 			v.SetScale(galleryScale)
 			v.Frame()
@@ -2180,7 +2184,7 @@ func galleryGroupL() []galleryItem {
 				st.Title, st.Artist = c.title, c.artist
 			}
 			mountPlayer(a, seededNowPlaying(a, st))
-			a.playerWidget().SetArtwork(shotArt(), ui.Hex("#D86B9E"))
+			a.playerWidget().SetArtwork(shotArt(), style.Hex("#D86B9E"))
 			return galleryRender{view: galleryPanel(t, lang, a, sheetW+40, 350)}
 		}},
 		{ID: "L5", Group: g, Title: "灵动岛", State: "完成胶囊 · 36 高整颗", Notch: true, Build: func(t *testing.T, lang string) galleryRender {
@@ -2190,7 +2194,7 @@ func galleryGroupL() []galleryItem {
 			text := galleryText(lang, "已转换 3 项", "Converted 3 items")
 			a.toastStatus(text, time.Now().Add(8*time.Second), statusOK)
 			a.locale = lang
-			v := ui.NewTester(a.view, 460, 120)
+			v := newRealTester(a.view, 460, 120)
 			v.SetLocale(lang)
 			v.SetScale(galleryScale)
 			grownCapsule(a, v)
@@ -2220,12 +2224,16 @@ func galleryGroupM() []galleryItem {
 			a := motionWindow()
 			a.settings = settings.Default()
 			a.locale = lang
-			v := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+			v := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 			v.SetLocale(lang)
 			v.SetScale(galleryScale)
 			v.SetPreferences(ui.Preferences{ReduceMotion: true})
-			a.visible = true
-			a.progress, a.animationFrom, a.animationStart = 1, 1, time.Time{}
+			// Drive the production opening; park the placeholder native
+			// window during show() so no window seam is touched.
+			win := a.win
+			a.win = nil
+			a.show(true)
+			a.win = win
 			v.Frame()
 			return galleryRender{view: v}
 		}},
@@ -2235,7 +2243,7 @@ func galleryGroupM() []galleryItem {
 			text := galleryText(lang, "已转换 3 项", "Converted 3 items")
 			a.toastStatus(text, time.Now().Add(8*time.Second), statusOK)
 			a.locale = lang
-			v := ui.NewTester(a.view, sheetW, 100)
+			v := newRealTester(a.view, float32(sheetW), 100)
 			v.SetLocale(lang)
 			v.SetScale(galleryScale)
 			v.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -2339,7 +2347,7 @@ func galleryUpdateFace(t *testing.T, lang string, dark bool, fx appupdate.Fixtur
 	a.updateFeature().SetFixtureForTest(fx)
 	a.locale = lang
 	w, h := a.updateFeature().SizeForTest()
-	v := ui.NewTester(a.updateFeature().ViewForTest, w, h)
+	v := newRealTester(a.updateFeature().ViewForTest, float32(w), float32(h))
 	v.SetLocale(lang)
 	v.SetScale(galleryScale)
 	v.SetDark(dark)

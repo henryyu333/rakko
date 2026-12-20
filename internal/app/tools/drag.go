@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -33,7 +34,7 @@ const (
 // PinHeight is a desktop pin card's height.
 const PinHeight = 84
 
-var liftedCardFill = ui.Hex("#3A3A3D")
+var liftedCardFill = s.Hex("#3A3A3D")
 
 // PinGrabOffset maps a grab offset inside a srcW × srcH grid card into the
 // proportional point inside a cardW × PinHeight desktop pin. The shell's
@@ -175,7 +176,7 @@ func lerpF(a, b, t float32) float32 {
 	return a + (b-a)*t
 }
 
-func lerpColor(a, b ui.Color, t float32) ui.Color {
+func lerpColor(a, b s.Color, t float32) s.Color {
 	u := func(x, y uint8) uint8 {
 		v := float32(x) + (float32(y)-float32(x))*t
 		if v <= 0 {
@@ -186,7 +187,7 @@ func lerpColor(a, b ui.Color, t float32) ui.Color {
 		}
 		return uint8(math.Round(float64(v)))
 	}
-	return ui.RGBA(u(a.R, b.R), u(a.G, b.G), u(a.B, b.B), lerpF(float32(a.A)/255, float32(b.A)/255, t))
+	return s.RGBA(u(a.R, b.R), u(a.G, b.G), u(a.B, b.B), lerpF(float32(a.A)/255, float32(b.A)/255, t))
 }
 
 // DragMorphValue is the morph value at now.
@@ -227,7 +228,7 @@ type DragCardVisual struct {
 	CurGrabY   float32
 	ShadowA    float32
 	BorderA    float32
-	Bg         ui.Color
+	Bg         s.Color
 }
 
 // ComputeDragCardVisual is the pose shared by the panel's lifted card and
@@ -255,32 +256,30 @@ func ComputeDragCardVisual(spec layout.Card, cardW int, grabDX, grabDY, liftK, m
 }
 
 // DrawDragCard draws the lifted card at left/top with the pose v.
-func (p *Page) DrawDragCard(c *ui.Context, spec layout.Card, key string, cardW int, left, top float32, v DragCardVisual, morph, tilt float32) ui.Element {
-	card := ui.Column(c.Key(key)).Absolute().Left(left).Top(top).
-		Width(v.W).Height(v.H).Radius(v.Radius).Background(v.Bg).Clip().IgnoreInput(true)
+func (p *Page) DrawDragCard(spec layout.Card, key string, cardW int, left, top float32, v DragCardVisual, morph, tilt float32) ui.Element {
+	attrs := []s.Attr{s.Position(s.Absolute), s.Left(left), s.Top(top), s.Width(v.W), s.Height(v.H), s.Radius(v.Radius), s.Background(v.Bg), s.Overflow(s.Clip)}
 	if v.BorderA > 0.001 {
-		card.Border(0.5, ui.RGBA(255, 255, 255, v.BorderA))
+		attrs = append(attrs, s.BorderWidth(0.5), s.BorderColor(s.RGBA(255, 255, 255, v.BorderA)))
 	}
 	if v.ShadowA > 0.001 {
-		card.Shadow(0, 14*(1-morph), 28*(1-morph), 0, ui.RGBA(0, 0, 0, v.ShadowA))
+		attrs = append(attrs, s.Shadow(s.BoxShadow{X: 0, Y: 14 * (1 - morph), Blur: 28 * (1 - morph), Spread: 0, Color: s.RGBA(0, 0, 0, v.ShadowA)}))
 	}
 	if v.Scale != 1 || tilt != 0 {
-		card.Scale(v.Scale, v.Scale).Rotate(tilt).TransformOrigin(0.5, 0.5)
+		attrs = append(attrs, s.Scale(v.Scale), s.Rotate(tilt), s.Origin(0.5, 0.5))
 	}
+	card := ui.Column().Key(key).Style(attrs...).IgnoreInput(true)
 	card.Children(func() {
 		if morph < 0.999 {
 			ex := (v.W - v.SrcW) / 2
 			ey := (v.H - v.SrcH) / 2
-			editWrap := ui.Column(c.Key("drag-edit")).Absolute().Left(ex).Top(ey).
-				Width(v.SrcW).Height(v.SrcH).Opacity(1 - morph)
-			p.CardDragBody(c, editWrap, spec, SurfaceEdit)
+			editWrap := ui.Column().Key("drag-edit").Style(s.Position(s.Absolute), s.Left(ex), s.Top(ey), s.Width(v.SrcW), s.Height(v.SrcH), s.Opacity(1-morph))
+			p.CardDragBody(editWrap, spec, SurfaceEdit)
 		}
 		if morph > 0.001 {
 			dx := (v.W - float32(cardW)) / 2
 			dy := (v.H - float32(PinHeight)) / 2
-			deskWrap := ui.Column(c.Key("drag-desk")).Absolute().Left(dx).Top(dy).
-				Width(float32(cardW)).Height(PinHeight).Background(fill1).Opacity(morph)
-			p.CardDragBody(c, deskWrap, spec, SurfaceDesktop)
+			deskWrap := ui.Column().Key("drag-desk").Style(s.Position(s.Absolute), s.Left(dx), s.Top(dy), s.Width(float32(cardW)), s.Height(PinHeight), s.Background(fill1), s.Opacity(morph))
+			p.CardDragBody(deskWrap, spec, SurfaceDesktop)
 		}
 	})
 	return card
@@ -358,14 +357,14 @@ func (p *Page) closeDragPreview() { p.Preview.closeAll() }
 
 // Events carry the pointer's actual location. A cursor poll can lag the
 // event during fast direction changes, especially while a window is moving.
-func (p *Page) toolPointer(ev ui.InputEvent) mygo.Point {
+func (p *Page) toolPointer(ev ui.PointerEvent) mygo.Point {
+	_ = ev
 	d := p.Press
 	if d == nil {
 		return mygo.Point{}
 	}
-	sx, sy := d.cardLocalToStage(ev.X, ev.Y)
-	x := p.Viewport.X + sx
-	y := p.Viewport.Y + sy - p.Scroll.Y
+	x := p.Viewport.X + d.PX
+	y := p.Viewport.Y + d.PY - p.Scroll.Y()
 	frame := p.host.PanelFrame()
 	return mygo.Point{
 		X: frame.X + int(math.Round(float64(x))),

@@ -11,6 +11,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,12 +29,12 @@ const (
 )
 
 // shotAnnotationColors are the five presets, in toolbar order.
-var shotAnnotationColors = []ui.Color{
-	ui.Hex("#FF453A"), // red
-	ui.Hex("#FFD60A"), // yellow
-	ui.Hex("#30D158"), // green
-	ui.Hex("#0A84FF"), // blue
-	ui.Hex("#FFFFFF"), // white
+var shotAnnotationColors = []s.Color{
+	s.Hex("#FF453A"), // red
+	s.Hex("#FFD60A"), // yellow
+	s.Hex("#30D158"), // green
+	s.Hex("#0A84FF"), // blue
+	s.Hex("#FFFFFF"), // white
 }
 
 // shotAnnotationWidths are the three stroke widths, in points.
@@ -79,12 +80,12 @@ func shotNumberTypeFor(width int) float32 {
 // shotNumberInk is a badge's label colour: the perceptually light fills —
 // white and yellow — take near-black, every other preset takes white, so
 // the digit never disappears into its own badge.
-func shotNumberInk(c ui.Color) ui.Color {
+func shotNumberInk(c s.Color) s.Color {
 	lum := 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)
 	if lum > 180 {
-		return ui.Hex("#111214")
+		return s.Hex("#111214")
 	}
-	return ui.Hex("#FFFFFF")
+	return s.Hex("#FFFFFF")
 }
 
 // shotNextNumber is the step number a new badge takes: one past the
@@ -103,7 +104,7 @@ func shotNextNumber(annots []shotAnnotation) int {
 // the average colour it covers.
 type shotMosaicCell struct {
 	rect  mygo.Rectangle
-	color ui.Color
+	color s.Color
 }
 
 // shotAnnotation is one mark. a and b are the drag's endpoints (a is the
@@ -112,7 +113,7 @@ type shotMosaicCell struct {
 // box's content width in points; the height follows from the wrapped text.
 type shotAnnotation struct {
 	tool   shotTool
-	color  ui.Color
+	color  s.Color
 	width  int
 	a, b   mygo.Point
 	points []mygo.Point
@@ -200,7 +201,7 @@ func shotDrawAnnotation(p *ui.Painter, an shotAnnotation, origin mygo.Point, sca
 		x0, y0 := px(an.a)
 		x1, y1 := px(an.b)
 		r := ui.Rect{X: min(x0, x1), Y: min(y0, y1), W: absF(x1 - x0), H: absF(y1 - y0)}
-		p.Stroke(r, an.color, 0, w)
+		p.Border(r, an.color, w, 0)
 	case shotToolArrow:
 		// Painter.Line fills an axis-aligned box, so a slanted arrow came
 		// out as a horizontal or vertical bar. The shaft is a polyline; the
@@ -257,12 +258,12 @@ func shotDrawAnnotation(p *ui.Painter, an shotAnnotation, origin mygo.Point, sca
 		lx := float32(an.a.X - origin.X)
 		ly := float32(an.a.Y - origin.Y)
 		draw := func() {
-			p.RichText(lx, ly, float32(an.boxW), ui.Span{Text: an.text, Size: size, Color: an.color})
+			p.RichText(lx, ly, float32(an.boxW), ui.Span{Text: an.text, Style: s.Of(s.FontSize(size), s.TextColor(an.color))})
 		}
 		if scale == 1 {
 			draw()
 		} else {
-			p.Transform(ui.Scaling(scale, scale), 0, 0, draw)
+			p.Transform(ui.Scaling(scale, scale).Around(0, 0), draw)
 		}
 	case shotToolNumber:
 		cx, cy := px(an.a)
@@ -270,29 +271,29 @@ func shotDrawAnnotation(p *ui.Painter, an shotAnnotation, origin mygo.Point, sca
 		box := ui.Rect{X: cx - r, Y: cy - r, W: 2 * r, H: 2 * r}
 		// A soft shadow lifts the badge off any wallpaper; the hairline
 		// ring keeps its edge readable where the fill matches the picture.
-		p.Shadow(box, r, 0, 2*scale, 8*scale, 0, ui.RGBA(0, 0, 0, 0.36))
+		p.Shadow(box, r, 0, 2*scale, 8*scale, 0, s.RGBA(0, 0, 0, 0.36))
 		p.Fill(box, an.color, r)
-		ring := ui.RGBA(255, 255, 255, 0.88)
-		if shotNumberInk(an.color) != ui.Hex("#FFFFFF") {
-			ring = ui.RGBA(17, 18, 20, 0.22)
+		ring := s.RGBA(255, 255, 255, 0.88)
+		if shotNumberInk(an.color) != s.Hex("#FFFFFF") {
+			ring = s.RGBA(17, 18, 20, 0.22)
 		}
-		p.Stroke(box, ring, r, 1.5*scale)
+		p.Border(box, ring, 1.5*scale, r)
 		size := shotNumberTypeFor(an.width) * scale
 		if an.number >= 10 {
 			// Two digits shrink to stay inside the same circle.
 			size *= 0.84
 		}
 		label := fmt.Sprintf("%d", an.number)
-		span := ui.Span{Text: label, Size: size, Weight: 600, Color: shotNumberInk(an.color)}
-		tw, th := p.MeasureText(0, span)
-		p.RichText(cx-tw/2, cy-th/2, 0, span)
+		layout := p.ShapeText(label, s.Of(s.FontSize(size), s.FontWeight(s.Weight(600))), 0)
+		tw, th := layout.Width, layout.Height
+		p.Text(layout, cx-tw/2, cy-th/2, shotNumberInk(an.color))
 	}
 }
 
 // shotDragAnnotation builds the live annotation from the tool, the press
 // point, the pointer and whether Shift is held: a square for rectangles, a
 // 45° arrow, and a straight pen stroke.
-func shotDragAnnotation(tool shotTool, color ui.Color, width int, start, cur mygo.Point, shift bool) shotAnnotation {
+func shotDragAnnotation(tool shotTool, color s.Color, width int, start, cur mygo.Point, shift bool) shotAnnotation {
 	an := shotAnnotation{tool: tool, color: color, width: width, a: start, b: cur}
 	switch tool {
 	case shotToolRect:
@@ -318,7 +319,7 @@ func shotDragAnnotation(tool shotTool, color ui.Color, width int, start, cur myg
 // shotFillTriangle paints a solid triangle row by row: the painter has no
 // path fill, and an arrow head drawn as strokes would stay hollow. Half-point
 // rows keep the edges from stepping a whole point.
-func shotFillTriangle(p *ui.Painter, a, b, c [2]float32, col ui.Color) {
+func shotFillTriangle(p *ui.Painter, a, b, c [2]float32, col s.Color) {
 	edges := [][2][2]float32{{a, b}, {b, c}, {c, a}}
 	minY := min(a[1], b[1], c[1])
 	maxY := max(a[1], b[1], c[1])

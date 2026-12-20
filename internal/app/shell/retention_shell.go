@@ -25,9 +25,12 @@ func (a *rakko) removeExpired(now time.Time) {
 	if n > 0 {
 		a.fileopsFeature().DropStaleThumbnails()
 		a.selection.KeepExisting(a.visibleItems())
+		a.notifySelection()
+		a.syncClipSelection()
 		if err == nil {
 			a.toastQuiet(l.RetentionCleaned(n, days), now.Add(5*time.Second), statusInfo)
 		}
+		a.invalidatePanelView()
 		if a.win != nil {
 			a.win.Invalidate()
 		}

@@ -57,7 +57,9 @@ func (a *rakko) pasteClipIndex(n int) {
 		return
 	}
 	a.selection.Only(items[n-1].ID)
+	a.notifySelection()
 	a.trayFeature().ClearReveal()
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}

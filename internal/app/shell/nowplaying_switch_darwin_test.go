@@ -15,8 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	appprefs "rakko/internal/app/prefs"
 	apptools "rakko/internal/app/tools"
 	"rakko/internal/layout"
@@ -140,7 +138,7 @@ func TestNowPlayingSwitchHidesAndRestoresEverySurface(t *testing.T) {
 	a.settings.Shortcuts.Next = "Ctrl+Alt+Right"
 	a.prefsFeature().RegisterShortcuts()
 
-	settingsView := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	settingsView := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	openSettingsPage(t, settingsView, "外形与提示")
 
 	assertAllOn := func(step string) {
@@ -163,7 +161,7 @@ func TestNowPlayingSwitchHidesAndRestoresEverySurface(t *testing.T) {
 		if w := hp.width(); w != homeLyricsW {
 			t.Fatalf("%s: home width = %.0f, want %d (lyrics)", step, w, homeLyricsW)
 		}
-		hv := ui.NewTester(a.view, int(homeLyricsW)+2*earR, panelTestH)
+		hv := newRealTester(a.view, float32(int(homeLyricsW)+2*earR), float32(panelTestH))
 		hv.Frame()
 		hv.Frame()
 		if !hv.HasText("夜曲") {
@@ -204,7 +202,7 @@ func TestNowPlayingSwitchHidesAndRestoresEverySurface(t *testing.T) {
 		if w := hp.width(); w != sheetW {
 			t.Fatalf("%s: home width = %.0f, want %d (idle otter)", step, w, sheetW)
 		}
-		hv := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+		hv := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 		hv.Frame()
 		hv.Frame()
 		if hv.HasText("夜曲") || hv.HasText("播放进度") {

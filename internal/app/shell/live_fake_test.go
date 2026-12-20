@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appusage "rakko/internal/app/usage"
@@ -23,8 +24,8 @@ type fakeAskCard struct {
 
 func (c *fakeAskCard) Size() (float32, float32) { return 360, 120 }
 
-func (c *fakeAskCard) Draw(ctx *ui.Context, w, h, k float32) ui.Element {
-	return ui.Box(ctx.Key("fake-ask")).Size(w, h)
+func (c *fakeAskCard) Draw(w, h, k float32) ui.Element {
+	return ui.Box().Key("fake-ask").Style(s.Width(w), s.Height(h))
 }
 
 func (c *fakeAskCard) StatusLine(l locales.Messages) string { return "" }

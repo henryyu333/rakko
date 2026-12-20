@@ -288,7 +288,7 @@ func TestToolsLibraryDragCancelClearsPointerSessionAndOverlayMouse(t *testing.T)
 
 		w := int(math.Ceil(float64(a.pageShellW()))) + 2*earR
 		h := int(math.Ceil(float64(a.pageShellH()))) + navGap + navH + 2
-		view := ui.NewTester(a.view, w, h)
+		view := newRealTester(a.view, float32(w), float32(h))
 		view.Frame()
 		view.Frame()
 		a.fx.w, a.fx.h = a.shellSize(1, 0, 0, 0, 0)
@@ -298,8 +298,8 @@ func TestToolsLibraryDragCancelClearsPointerSessionAndOverlayMouse(t *testing.T)
 		if !ok {
 			t.Fatalf("library tile %q not found; texts=%v", shotName, view.Texts())
 		}
-		view.Press(tile.X+tile.W/2, tile.Y+tile.H/2)
-		view.Move(tile.X+tile.W/2, tile.Y+tile.H/2-30)
+		view.PressButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2}, 0, 1)
+		view.MoveTo(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2 - 30})
 		view.Frame()
 		if p.LP == nil || !p.LP.Started || p.Press == nil || !p.Press.Fresh {
 			t.Fatalf("library drag did not start: lp=%+v press=%+v", p.LP, p.Press)
@@ -342,7 +342,7 @@ func TestToolsLibraryDragCancelClearsPointerSessionAndOverlayMouse(t *testing.T)
 		assertCleared(t, a, p)
 		view.Frame()
 		assertCleared(t, a, p)
-		view.Release(tile.X+tile.W/2, tile.Y+tile.H/2-30)
+		view.ReleaseButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2 - 30}, 0)
 		view.Frame()
 		a.hide(hideExplicit)
 		a.fx.openK = 0
@@ -356,7 +356,7 @@ func TestToolsLibraryDragCancelClearsPointerSessionAndOverlayMouse(t *testing.T)
 		a.setTab(pageHome)
 		view.Frame()
 		assertCleared(t, a, p)
-		view.Release(tile.X+tile.W/2, tile.Y+tile.H/2-30)
+		view.ReleaseButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2 - 30}, 0)
 		a.hide(hideExplicit)
 		a.fx.openK = 0
 		a.progress = 0
@@ -369,7 +369,7 @@ func TestToolsLibraryDragCancelClearsPointerSessionAndOverlayMouse(t *testing.T)
 		a.switchTab(pageClipboard)
 		view.Frame()
 		assertCleared(t, a, p)
-		view.Release(tile.X+tile.W/2, tile.Y+tile.H/2-30)
+		view.ReleaseButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2 - 30}, 0)
 		assertCleared(t, a, p)
 	})
 
@@ -379,7 +379,7 @@ func TestToolsLibraryDragCancelClearsPointerSessionAndOverlayMouse(t *testing.T)
 		a.fx.openK = 0
 		a.progress = 0
 		assertCleared(t, a, p)
-		view.Release(tile.X+tile.W/2, tile.Y+tile.H/2-30)
+		view.ReleaseButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2 - 30}, 0)
 		a.finishClose()
 		assertCleared(t, a, p)
 	})
@@ -390,15 +390,15 @@ func TestToolsLibraryDragCancelClearsPointerSessionAndOverlayMouse(t *testing.T)
 		if !ok {
 			t.Fatalf("done button %q not found", a.appLoc().Done())
 		}
-		view.Release(tile.X+tile.W/2, tile.Y+tile.H/2-30)
+		view.ReleaseButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2 - 30}, 0)
 		// Re-start library drag and click Done without releasing first.
-		view.Press(tile.X+tile.W/2, tile.Y+tile.H/2)
-		view.Move(tile.X+tile.W/2, tile.Y+tile.H/2-30)
+		view.PressButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2}, 0, 1)
+		view.MoveTo(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2 - 30})
 		view.Frame()
 		if p.LP == nil || !p.LP.Started {
 			t.Fatalf("re-started library drag failed: lp=%+v", p.LP)
 		}
-		view.ClickAt(done.X+done.W/2, done.Y+done.H/2)
+		view.ClickAt(ui.Point{X: done.X + done.W/2, Y: done.Y + done.H/2})
 		view.Frame()
 		assertCleared(t, a, p)
 	})
@@ -458,7 +458,7 @@ func setupToolsDragTester(t *testing.T, cards []layout.Card) (*rakko, *apptools.
 	w := int(math.Ceil(float64(a.pageShellW()))) + 2*earR
 	h := int(math.Ceil(float64(a.pageShellH()))) + navGap + navH + 2
 	a.frame = mygo.Rectangle{X: a.stripCenter() - w/2, Y: 0, Width: w, Height: h}
-	view := ui.NewTester(a.view, w, h)
+	view := newRealTester(a.view, float32(w), float32(h))
 	view.Frame()
 	view.Frame()
 	return a, p, view
@@ -480,8 +480,8 @@ func TestToolsDragInsidePanelShapeKeepsNoPreviewWindow(t *testing.T) {
 		t.Fatal("ocr card missing")
 	}
 	cx, cy := ocr.X+ocr.W/2, ocr.Y+ocr.H/2
-	view.Press(cx, cy)
-	view.Move(cx, 12)
+	view.PressButton(ui.Point{X: cx, Y: cy}, 0, 1)
+	view.MoveTo(ui.Point{X: cx, Y: 12})
 	view.Frame()
 	if p.Preview.Window() != nil {
 		t.Fatal("preview window opened while dragging first-row card up inside panel")
@@ -492,7 +492,7 @@ func TestToolsDragInsidePanelShapeKeepsNoPreviewWindow(t *testing.T) {
 	if p.Press == nil || !p.Press.VisReady || p.Press.DragMorphAt(time.Now()) != 0 {
 		t.Fatalf("unexpected lifted card state inside panel: %+v", p.Press)
 	}
-	view.Release(cx, cy)
+	view.ReleaseButton(ui.Point{X: cx, Y: cy}, 0)
 	view.Advance(400 * time.Millisecond)
 	view.Frame()
 
@@ -503,8 +503,8 @@ func TestToolsDragInsidePanelShapeKeepsNoPreviewWindow(t *testing.T) {
 	}
 	sx, sy := sw.X+sw.W/2, sw.Y+sw.H/2
 	shellRight := float32(a.stripCenter()-a.frame.X) + a.fx.w/2
-	view.Press(sx, sy)
-	view.Move(shellRight-2, sy)
+	view.PressButton(ui.Point{X: sx, Y: sy}, 0, 1)
+	view.MoveTo(ui.Point{X: shellRight - 2, Y: sy})
 	view.Frame()
 	if p.Preview.Window() != nil {
 		t.Fatal("preview window opened while pointer was still inside panel right edge")
@@ -512,7 +512,7 @@ func TestToolsDragInsidePanelShapeKeepsNoPreviewWindow(t *testing.T) {
 	if !p.SlotShows() {
 		t.Fatal("landing slot hid near panel right edge")
 	}
-	view.Release(sx, sy)
+	view.ReleaseButton(ui.Point{X: sx, Y: sy}, 0)
 }
 
 func TestToolsDragHandoffAndReverseMorph(t *testing.T) {
@@ -529,15 +529,15 @@ func TestToolsDragHandoffAndReverseMorph(t *testing.T) {
 	sx, sy := ocr.X+ocr.W/2, ocr.Y+ocr.H/2
 	shellRight := float32(a.stripCenter()-a.frame.X) + a.fx.w/2
 
-	view.Press(sx, sy)
+	view.PressButton(ui.Point{X: sx, Y: sy}, 0, 1)
 	// Inside the shell but near its edge: the window is armed invisibly.
-	view.Move(shellRight-10, sy)
+	view.MoveTo(ui.Point{X: shellRight - 10, Y: sy})
 	view.Frame()
 	if p.Preview.Window() != nil || p.Preview.Armed == nil {
 		t.Fatal("preview was not armed invisibly near the panel edge")
 	}
 	// Within the 6pt hysteresis band outside the panel: still no visible preview.
-	view.Move(shellRight+3, sy)
+	view.MoveTo(ui.Point{X: shellRight + 3, Y: sy})
 	view.Frame()
 	if p.Preview.Window() != nil {
 		t.Fatal("preview window opened inside 6pt hysteresis band")
@@ -547,7 +547,7 @@ func TestToolsDragHandoffAndReverseMorph(t *testing.T) {
 	}
 
 	// Cross past hysteresis: preview window opens at morph=0, matching panel lift size/color.
-	view.Move(shellRight+14, sy)
+	view.MoveTo(ui.Point{X: shellRight + 14, Y: sy})
 	view.Frame()
 	pv := p.Preview.Window()
 	if pv == nil {
@@ -579,7 +579,7 @@ func TestToolsDragHandoffAndReverseMorph(t *testing.T) {
 	}
 
 	// Drag back inside the panel shape: preview closes immediately and reverse morph starts (1 -> 0).
-	view.Move(shellRight-20, sy)
+	view.MoveTo(ui.Point{X: shellRight - 20, Y: sy})
 	view.Frame()
 	if p.Preview.Window() != nil {
 		t.Fatal("preview window stayed open after returning inside panel")
@@ -593,7 +593,7 @@ func TestToolsDragHandoffAndReverseMorph(t *testing.T) {
 	if p.Preview.Armed == nil {
 		t.Fatal("the preview window was not demoted to an invisible armed window on return")
 	}
-	view.Release(sx, sy)
+	view.ReleaseButton(ui.Point{X: sx, Y: sy}, 0)
 }
 
 func TestToolsDropDoesNotWriteSynchronouslyAndFlushesOnQuit(t *testing.T) {
@@ -614,13 +614,13 @@ func TestToolsDropDoesNotWriteSynchronouslyAndFlushesOnQuit(t *testing.T) {
 
 	ocr, _ := view.Find("框选文字")
 	shot, _ := view.Find("截图")
-	view.Press(ocr.X+ocr.W/2, ocr.Y+ocr.H/2)
-	view.Move(shot.X+shot.W/2, shot.Y+shot.H/2)
+	view.PressButton(ui.Point{X: ocr.X + ocr.W/2, Y: ocr.Y + ocr.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: shot.X + shot.W/2, Y: shot.Y + shot.H/2})
 	view.Frame()
 
 	done := make(chan struct{})
 	go func() {
-		view.Release(shot.X+shot.W/2, shot.Y+shot.H/2)
+		view.ReleaseButton(ui.Point{X: shot.X + shot.W/2, Y: shot.Y + shot.H/2}, 0)
 		close(done)
 	}()
 
@@ -724,8 +724,8 @@ func TestToolsDropTargetMatchesShownSlot(t *testing.T) {
 	// Drag "ocr" to the top-right slot (row 0, col 4 in 5 cols).
 	targetX := p.Viewport.X + 4*(apptools.CellW+apptools.CellGap) + apptools.ColW(1)/2
 	targetY := p.Viewport.Y + apptools.RowH(1)/2
-	view.Press(ocr.X+ocr.W/2, ocr.Y+ocr.H/2)
-	view.Move(targetX+18, targetY)
+	view.PressButton(ui.Point{X: ocr.X + ocr.W/2, Y: ocr.Y + ocr.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: targetX + 18, Y: targetY})
 	view.Advance(130 * time.Millisecond)
 	view.Frame()
 	var shown apptools.Cell
@@ -734,7 +734,7 @@ func TestToolsDropTargetMatchesShownSlot(t *testing.T) {
 			shown = cell
 		}
 	}
-	view.Release(targetX+18, targetY)
+	view.ReleaseButton(ui.Point{X: targetX + 18, Y: targetY}, 0)
 	if p.Press == nil || !p.Press.Settling {
 		t.Fatalf("expected active settle after drop, got %+v", p.Press)
 	}
@@ -765,13 +765,13 @@ func TestToolsLibraryDragFollowsOutsideAndFliesBackOnCancel(t *testing.T) {
 		t.Fatal("library tile missing")
 	}
 	shellRight := float32(a.stripCenter()-a.frame.X) + a.fx.w/2
-	view.Press(tile.X+tile.W/2, tile.Y+tile.H/2)
-	view.Move(shellRight+24, tile.Y+tile.H/2-40)
+	view.PressButton(ui.Point{X: tile.X + tile.W/2, Y: tile.Y + tile.H/2}, 0, 1)
+	view.MoveTo(ui.Point{X: shellRight + 24, Y: tile.Y + tile.H/2 - 40})
 	view.Frame()
 	if p.Preview.Window() == nil {
 		t.Fatal("library drag outside panel did not open preview window")
 	}
-	view.Release(shellRight+24, tile.Y+tile.H/2-40)
+	view.ReleaseButton(ui.Point{X: shellRight + 24, Y: tile.Y + tile.H/2 - 40}, 0)
 	if p.Preview.Window() != nil {
 		t.Fatal("preview window stayed open after cancelled library drop")
 	}
@@ -799,8 +799,8 @@ func TestToolsLiftTransitionAndVelocitySettle(t *testing.T) {
 	ocr, _ := view.Find("框选文字")
 	sx, sy := ocr.X+ocr.W/2, ocr.Y+ocr.H/2
 
-	view.Press(sx, sy)
-	view.Move(sx+20, sy)
+	view.PressButton(ui.Point{X: sx, Y: sy}, 0, 1)
+	view.MoveTo(ui.Point{X: sx + 20, Y: sy})
 	view.Frame()
 	if p.Press == nil || !p.Press.Dragging {
 		t.Fatal("drag did not start")
@@ -817,10 +817,10 @@ func TestToolsLiftTransitionAndVelocitySettle(t *testing.T) {
 	}
 
 	view.Advance(16 * time.Millisecond)
-	view.Move(sx+60, sy+12)
+	view.MoveTo(ui.Point{X: sx + 60, Y: sy + 12})
 	view.Frame()
-	visX, visY := p.Press.VisWinX-p.Viewport.X, p.Press.VisWinY-p.Viewport.Y+p.Scroll.Y
-	view.Release(sx+60, sy+12)
+	visX, visY := p.Press.VisWinX-p.Viewport.X, p.Press.VisWinY-p.Viewport.Y+p.Scroll.Y()
+	view.ReleaseButton(ui.Point{X: sx + 60, Y: sy + 12}, 0)
 	if p.Press == nil || !p.Press.Settling {
 		t.Fatal("expected settle after release")
 	}
@@ -861,8 +861,8 @@ func TestPartialReverseMorphSettlesSmoothly(t *testing.T) {
 	ocr, _ := view.Find("框选文字")
 	sx, sy := ocr.X+ocr.W/2, ocr.Y+ocr.H/2
 
-	view.Press(sx, sy)
-	view.Move(sx+12, sy+12)
+	view.PressButton(ui.Point{X: sx, Y: sy}, 0, 1)
+	view.MoveTo(ui.Point{X: sx + 12, Y: sy + 12})
 	view.Frame()
 	if p.Press == nil {
 		t.Fatal("press not started")
@@ -871,7 +871,7 @@ func TestPartialReverseMorphSettlesSmoothly(t *testing.T) {
 	p.Press.VisReady = true
 	p.Press.VisW = 240
 	p.Press.VisH = 160
-	view.Release(sx+12, sy+12)
+	view.ReleaseButton(ui.Point{X: sx + 12, Y: sy + 12}, 0)
 	if p.Press == nil || !p.Press.Settling {
 		t.Fatal("expected settle after release")
 	}
@@ -888,14 +888,14 @@ func TestFreshDragZeroVelocityWhenPausedBeforeRelease(t *testing.T) {
 		t.Fatal("missing 截图 in library")
 	}
 	sx, sy := lib.X+lib.W/2, lib.Y+lib.H/2
-	view.Press(sx, sy)
-	view.Move(sx+40, sy-80)
+	view.PressButton(ui.Point{X: sx, Y: sy}, 0, 1)
+	view.MoveTo(ui.Point{X: sx + 40, Y: sy - 80})
 	view.Advance(16 * time.Millisecond)
-	view.Move(sx+80, sy-140)
+	view.MoveTo(ui.Point{X: sx + 80, Y: sy - 140})
 	view.Frame()
 	// Pause for >60ms before releasing at the same point.
 	view.Advance(80 * time.Millisecond)
-	view.Release(sx+80, sy-140)
+	view.ReleaseButton(ui.Point{X: sx + 80, Y: sy - 140}, 0)
 	if p.Press != nil && (p.Press.SettleVX != 0 || p.Press.SettleVY != 0) {
 		t.Fatalf("paused fresh drag retained velocity on release: (%v,%v)", p.Press.SettleVX, p.Press.SettleVY)
 	}
@@ -915,14 +915,14 @@ func TestFreshDragReleaseOverLibraryCancels(t *testing.T) {
 	sx, sy := lib.X+lib.W/2, lib.Y+lib.H/2
 	gx, gy := ocr.X+ocr.W/2, ocr.Y+ocr.H/2
 
-	view.Press(sx, sy)
-	view.Move(gx, gy)
+	view.PressButton(ui.Point{X: sx, Y: sy}, 0, 1)
+	view.MoveTo(ui.Point{X: gx, Y: gy})
 	view.Frame()
 	if p.Press == nil || !p.Press.Fresh || p.Press.Index < 0 {
 		t.Fatalf("expected fresh drag hovering grid, got press=%+v", p.Press)
 	}
 	// Release directly over the library without an intermediate Move.
-	view.Release(sx, sy)
+	view.ReleaseButton(ui.Point{X: sx, Y: sy}, 0)
 	if got := len(a.toolsLayoutNow().Cards); got != 1 {
 		t.Fatalf("cards count = %d, want 1 (release over library must cancel)", got)
 	}

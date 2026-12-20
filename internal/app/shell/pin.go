@@ -119,6 +119,10 @@ type pinItem struct {
 	cursor       mygo.Point
 	hasCursor    bool
 	win          *mygo.Window
+
+	viewRev  *ui.Signal[int]
+	viewMode *ui.Signal[int]
+	viewOver *ui.Signal[bool]
 }
 
 // pinArea returns the work area of a display, or of the primary when the
@@ -428,7 +432,7 @@ func (it *pinItem) openWindow(preview bool) { it.openWindowState(preview, true, 
 
 func (it *pinItem) openWindowState(preview, show bool, opacity float64) {
 	f := it.frame
-	w := newOverlayWindow(it.owner.appLoc().WindowPins(), f, opacity, func(c *ui.Context) { it.view(c) })
+	w := newOverlayWindow(it.owner.appLoc().WindowPins(), f, opacity, func() { it.view() })
 	it.win = w
 	if preview {
 		platform.ConfigureDragPreviewAbove(w.NativeHandle(), it.owner.windowLevel())
@@ -683,8 +687,36 @@ func (a *rakko) pinDisplays() []mygo.Display {
 }
 
 func (it *pinItem) invalidate() {
+	it.bumpView()
 	if it.owner != nil {
 		it.owner.seam().PinRedraw(it)
+	}
+}
+
+func (it *pinItem) modeKey() int {
+	if it.preview {
+		return 2
+	}
+	if it.expanded {
+		return 1
+	}
+	return 0
+}
+
+func (it *pinItem) bumpView() {
+	if it.viewRev != nil {
+		if k := it.modeKey(); it.viewMode != nil && it.viewMode.Peek() != k {
+			it.viewMode.Set(k)
+		}
+		it.viewRev.Set(it.viewRev.Peek() + 1)
+	}
+}
+
+func (it *pinItem) ensureViewSignals() {
+	if it.viewRev == nil {
+		it.viewRev = ui.NewSignal(0)
+		it.viewMode = ui.NewSignal(it.modeKey())
+		it.viewOver = ui.NewSignal(false)
 	}
 }
 

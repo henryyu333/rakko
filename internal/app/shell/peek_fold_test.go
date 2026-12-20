@@ -66,7 +66,7 @@ func foldFrames(t *testing.T, a *rakko, view *ui.Tester, keepText string) {
 // not appear.
 func TestPeekFoldKeepsShownShape(t *testing.T) {
 	a := dragPeekRakko()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if _, ok := view.Find("松开放入"); !ok {
 		t.Fatal("the drop pill is not up before the fold")
@@ -74,6 +74,7 @@ func TestPeekFoldKeepsShownShape(t *testing.T) {
 	// Drag ends, pointer not over the notch: the fold begins.
 	a.dragging = false
 	a.peeking = false
+	a.invalidatePanelView()
 	foldFrames(t, a, view, "松开放入")
 }
 
@@ -83,9 +84,10 @@ func TestPeekFoldKeepsShownShape(t *testing.T) {
 // velocity and grew the shell one more step).
 func TestPeekFoldMidMorphOnlyShrinks(t *testing.T) {
 	a := dragPeekRakko()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	// Drag ends over the notch: the shell starts morphing toward the wings.
 	a.dragging = false
+	a.invalidatePanelView()
 	for range 2 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -95,6 +97,7 @@ func TestPeekFoldMidMorphOnlyShrinks(t *testing.T) {
 	}
 	// The pointer leaves the notch mid-morph: fold from the drawn size.
 	a.peeking = false
+	a.invalidatePanelView()
 	pw, ph := a.fx.w, a.fx.h
 	for i := range 30 {
 		view.Frame()
@@ -111,10 +114,11 @@ func TestPeekFoldMidMorphOnlyShrinks(t *testing.T) {
 func TestPeekFoldWithoutTrackAlsoPlain(t *testing.T) {
 	a := dragPeekRakko()
 	mountPlayer(a, nil)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.dragging = false
 	a.peeking = false
+	a.invalidatePanelView()
 	foldFrames(t, a, view, "松开放入")
 }
 
@@ -123,10 +127,11 @@ func TestPeekFoldWithoutTrackAlsoPlain(t *testing.T) {
 // freeze only applies while the peek is going away.
 func TestPeekFoldHoverStillGetsTheWings(t *testing.T) {
 	a := dragPeekRakko()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	// Drag ends while hovering the notch: peeking stays true.
 	a.dragging = false
+	a.invalidatePanelView()
 	var grew bool
 	for range 40 {
 		view.Frame()
@@ -148,10 +153,11 @@ func TestPeekFoldHoverStillGetsTheWings(t *testing.T) {
 // wings flash.
 func TestPeekFoldInterruptedByNewDrag(t *testing.T) {
 	a := dragPeekRakko()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	a.dragging, a.dropHot = false, false
 	a.peeking = false
+	a.invalidatePanelView()
 	for range 8 { // mid-fold
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -159,6 +165,7 @@ func TestPeekFoldInterruptedByNewDrag(t *testing.T) {
 	mid := a.fx.w
 	a.dragging, a.dropHot = true, true // a new drag re-enters the band
 	a.peeking = true
+	a.invalidatePanelView()
 	var back bool
 	for i := range 30 {
 		view.Frame()

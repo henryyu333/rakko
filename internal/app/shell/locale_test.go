@@ -21,6 +21,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -81,7 +82,7 @@ func englishRakko(t *testing.T) (*rakko, *ui.Tester) {
 		store: s, dataDir: t.TempDir(), level: 1, settings: settings.Default(), locale: "en",
 		appNames: map[string]string{},
 	}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.SetLocale("en")
 	return a, view
 }
@@ -227,8 +228,9 @@ func assertSettingsLayout(t *testing.T, view *ui.Tester, where string) {
 	}
 	var boxes []box
 	seen := map[ui.Rect]bool{}
+	access := view.AccessAll()
 	for _, text := range view.Texts() {
-		r, ok := view.Find(text)
+		r, ok := shownTextRect(view, access, text)
 		if !ok || r.W <= 0 || r.H <= 0 || seen[r] {
 			continue
 		}
@@ -278,9 +280,9 @@ func TestSettingsLabelReportsCutText(t *testing.T) {
 	settingsui.Fit = func(s string) { cut = append(cut, s) }
 	t.Cleanup(func() { settingsui.Fit = orig })
 
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Width(80).Children(func() {
-			settingsui.Label(c, "A label far wider than eighty points", 13, 0)
+	view := newRealTester(func() {
+		ui.Row().Style(style.Width(80)).Children(func() {
+			settingsui.Label("A label far wider than eighty points", 13, 0)
 		})
 	}, 200, 40)
 	view.Frame()
@@ -556,9 +558,12 @@ func TestFollowSystemAppliesTheRule(t *testing.T) {
 func TestTimesFollowTheSystemClock(t *testing.T) {
 	fixed := time.Date(2026, 10, 19, 14, 5, 0, 0, time.Local)
 	render := func(locale string, r i18n.Region) []string {
-		view := ui.NewTester(func(c *ui.Context) {
-			ui.Text(c, l10n.TLoc(c).ClipTodayAt(fixed))
-			ui.Text(c, l10n.StampIn(c.Locale(), c.Region(), fixed))
+		view := newRealTester(func() {
+			c := ui.Current()
+			ui.Dynamic(func() {
+				ui.Text(l10n.TLoc().ClipTodayAt(fixed))
+				ui.Text(l10n.StampIn(c.Locale(), c.Region().Get(), fixed))
+			})
 		}, 300, 100)
 		view.SetLocale(locale)
 		view.SetRegion(r)
@@ -593,7 +598,7 @@ func TestEnglishBasketHasNoChinese(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	a := &rakko{store: s, locale: "en"}
 	f := a.trayFeature()
-	view := ui.NewTester(f.BasketView, apptray.BasketWidth, apptray.BasketHeight)
+	view := newRealTester(f.BasketView, float32(apptray.BasketWidth), float32(apptray.BasketHeight))
 	view.SetLocale("en")
 	view.Frame()
 	assertNoHan(t, "basket", view.Texts())
@@ -643,7 +648,7 @@ func TestLanguageSwitchAppliesWithoutRestart(t *testing.T) {
 		store: s, dataDir: t.TempDir(), visible: true, level: 1, settings: settings.Default(),
 		appNames: map[string]string{},
 	}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	view.Frame()
 	if !view.HasText(locales.In("zh-Hans").HomeSearch()) {
@@ -936,7 +941,7 @@ func TestUpdateWindowFacesFitAndSpeakTheirLanguage(t *testing.T) {
 					Total:     11_400_000,
 				})
 				w, h := a.updateFeature().SizeForTest()
-				v := ui.NewTester(a.updateFeature().ViewForTest, w, h)
+				v := newRealTester(a.updateFeature().ViewForTest, float32(w), float32(h))
 				v.SetLocale(lang)
 				v.SetDark(dark)
 				v.Frame()

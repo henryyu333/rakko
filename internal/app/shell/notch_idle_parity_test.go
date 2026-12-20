@@ -5,8 +5,6 @@ package shell
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // TestIdleNotchIsBlankOnAllPlatforms verifies that an idle notch shell leaves
@@ -19,7 +17,7 @@ func TestIdleNotchIsBlankOnAllPlatforms(t *testing.T) {
 	blank := false
 	launchSeams.BlankFrameTrace = func(b bool) { seen, blank = true, b }
 	defer func() { launchSeams.BlankFrameTrace = nil }()
-	view := ui.NewTester(a.view, 400, 120)
+	view := newRealTester(a.view, 400, 120)
 	view.Frame()
 	if !seen {
 		t.Fatal("the idle frame was not traced")

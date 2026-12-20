@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"rakko/internal/store"
 )
 
@@ -45,7 +43,7 @@ func TestRecognizeCopyMenuItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setTab(pageClipboard)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if err := view.RightClick(shownItemTitle(it)); err != nil {
 		t.Fatal(err)
@@ -80,7 +78,7 @@ func TestRecognizeCopyMenuOnlyForImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setTab(pageClipboard)
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if err := view.RightClick("只是文字"); err != nil {
 		t.Fatal(err)
 	}

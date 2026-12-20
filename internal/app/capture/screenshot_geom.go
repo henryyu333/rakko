@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"rakko/internal/geometry"
 	"rakko/internal/platform"
@@ -192,26 +192,26 @@ func shotResize(sel mygo.Rectangle, h shotHandle, p mygo.Point, area mygo.Rectan
 
 // shotCursorFor picks the pointer shape over the selection: resize arrows
 // on a handle, a move cursor inside it, a crosshair everywhere else.
-func shotCursorFor(sel mygo.Rectangle, p mygo.Point, hasSel bool, tool shotTool) ui.Cursor {
+func shotCursorFor(sel mygo.Rectangle, p mygo.Point, hasSel bool, tool shotTool) style.CursorShape {
 	if hasSel {
 		switch shotHandleAt(sel, p, 6) {
 		case shotHandleN, shotHandleS:
-			return ui.CursorResizeNS
+			return style.CursorResizeNS
 		case shotHandleE, shotHandleW:
-			return ui.CursorResizeEW
+			return style.CursorResizeEW
 		case shotHandleNW, shotHandleSE:
-			return ui.CursorResizeNWSE
+			return style.CursorResizeNWSE
 		case shotHandleNE, shotHandleSW:
-			return ui.CursorResizeNESW
+			return style.CursorResizeNESW
 		}
 		if geometry.Contains(p, sel) {
 			if tool == shotToolText {
-				return ui.CursorText
+				return style.CursorText
 			}
-			return ui.CursorMove
+			return style.CursorMove
 		}
 	}
-	return ui.CursorCrosshair
+	return style.CursorCrosshair
 }
 
 // shotCropRect is the selection in the frozen image's pixels. The image
@@ -440,10 +440,10 @@ func shotPointRectDistance(p mygo.Point, r mygo.Rectangle) float64 {
 
 // shotAverageColor averages the pixels of a region: the colour a mosaic cell
 // shows.
-func shotAverageColor(src *image.RGBA, region image.Rectangle) ui.Color {
+func shotAverageColor(src *image.RGBA, region image.Rectangle) style.Color {
 	region = region.Intersect(src.Bounds())
 	if region.Empty() {
-		return ui.RGBA(0, 0, 0, 0)
+		return style.RGBA(0, 0, 0, 0)
 	}
 	var r, g, b, a, n uint64
 	for y := region.Min.Y; y < region.Max.Y; y++ {
@@ -457,7 +457,7 @@ func shotAverageColor(src *image.RGBA, region image.Rectangle) ui.Color {
 			n++
 		}
 	}
-	return ui.RGBA(uint8(r/n), uint8(g/n), uint8(b/n), float32(a)/float32(n)/255)
+	return style.RGBA(uint8(r/n), uint8(g/n), uint8(b/n), float32(a)/float32(n)/255)
 }
 
 // shotFilePrefix and shotFileAt pick the system screenshot's name in the

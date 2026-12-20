@@ -15,8 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	appcapture "rakko/internal/app/capture"
 	appprefs "rakko/internal/app/prefs"
 	"rakko/internal/settings"
@@ -56,7 +54,7 @@ func TestScreenOCRWithoutPermissionShowsSheet(t *testing.T) {
 	if called {
 		t.Fatal("capture ran without permission")
 	}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	for _, want := range []string{"屏幕录制", "打开系统设置", "取消"} {
 		if !view.HasText(want) {
 			t.Fatalf("sheet missing %q", want)
@@ -87,7 +85,7 @@ func TestScreenOCRSheetCancel(t *testing.T) {
 		s.OCRPreflight = func() bool { return false }
 	})
 	f.StartScreenOCR()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if err := view.Click("取消"); err != nil {
 		t.Fatalf("cancel click: %v", err)
 	}
@@ -105,7 +103,7 @@ func TestScreenOCRSheetGrantButton(t *testing.T) {
 		s.OCRGrant = func() bool { asked = true; return false }
 	})
 	f.StartScreenOCR()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if err := view.Click("打开系统设置"); err != nil {
 		t.Fatalf("grant click: %v", err)
 	}
@@ -430,7 +428,7 @@ func TestScreenOCRSheetRelaunchStep(t *testing.T) {
 		s.OCRGrant = func() bool { return false }
 	})
 	f.StartScreenOCR()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	l := locales.In("")
 	before, okBefore := view.Find(l.Cancel())
 	if err := view.Click(l.OcrOpenSettings()); err != nil {
@@ -464,18 +462,18 @@ func TestScreenOCRSheetFollowsNewAttempts(t *testing.T) {
 		s.OCRGrant = func() bool { return false }
 	})
 	f.StartScreenOCR()
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	l := locales.In("")
 	if !view.HasText(l.OcrPermissionTitle()) {
 		t.Fatalf("first card is not the capture-text one; texts=%v", view.Texts())
 	}
 	f.StartScreenshotNow()
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if !f.SheetUp() || !view.HasText(l.ShotPermissionTitle()) {
 		t.Fatalf("the screenshot key did not switch the card; texts=%v", view.Texts())
 	}
 	a.startScreenOCR()
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if !f.SheetUp() || !view.HasText(l.OcrPermissionTitle()) {
 		t.Fatalf("the capture-text key did not switch the card back; texts=%v", view.Texts())
 	}
@@ -490,7 +488,7 @@ func TestScreenOCRSheetFollowsNewAttempts(t *testing.T) {
 		t.Fatalf("the card did not reach its relaunch step; texts=%v", view.Texts())
 	}
 	a.startScreenOCR()
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if !f.SheetUp() || !view.HasText(l.OcrPermissionTitle()) || view.HasText(l.PermRelaunchStep()) {
 		t.Fatalf("the capture-text key kept the relaunch step; texts=%v", view.Texts())
 	}

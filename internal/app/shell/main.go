@@ -382,7 +382,7 @@ func (a *rakko) displaysChanged() {
 // newOverlayWindow creates one transparent, frameless, non-activating
 // always-on-top panel shared by the rakko's floating overlays. Callers apply
 // their own platform.Configure*Window policy and window-specific hooks.
-func newOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func(*ui.Context)) *mygo.Window {
+func newOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func()) *mygo.Window {
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Width: frame.Width, Height: frame.Height,
 		X: frame.X, Y: frame.Y, Opacity: opacity,

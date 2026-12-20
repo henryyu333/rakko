@@ -131,7 +131,7 @@ func newUsageShellWith(t *testing.T, on bool, tweak func(*appusage.Deps)) *usage
 	fx.f = appusage.NewWithSeams(a, deps, usageSeamsWith(func(fn func()) { fx.dispatchFn(fn) }))
 	a.usage = fx.f
 	a.registerPage(newUsagePage(fx.f))
-	fx.view = ui.NewTester(a.view, sheetW, panelTestH)
+	fx.view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	return fx
 }
 

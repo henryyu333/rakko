@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/settings"
 )
@@ -24,7 +23,7 @@ func TestPageCapsuleRowTakesThePress(t *testing.T) {
 	a.settings = settings.Default()
 	a.visible, a.level, a.progress = true, 1, 1
 	f := a.desiredFrame()
-	view := ui.NewTester(a.view, f.Width, f.Height)
+	view := newRealTester(a.view, float32(f.Width), float32(f.Height))
 	for range 40 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)

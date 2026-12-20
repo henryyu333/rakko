@@ -319,7 +319,7 @@ func TestPetDragThresholdIsFourPoints(t *testing.T) {
 	a.visible, a.showLevel = false, 2
 	view := ui.NewTester(a.pet.view, 74, 96)
 	view.Frame()
-	view.ClickAt(30, 40)
+	view.ClickAt(ui.Point{X: 30, Y: 40})
 	if !a.visible {
 		t.Fatal("a tap on the otter did not open the notch")
 	}
@@ -606,11 +606,11 @@ func TestPetMissedUpEndsSessionAndCanceledRestoresFrame(t *testing.T) {
 		a := petRakko(t)
 		pet := windowlessPet(a, 400, 300, 74, 96)
 		origFrame := pet.frame
-		view := ui.NewTester(pet.view, pet.frame.Width, pet.frame.Height)
+		view := ui.NewTester(pet.view, float32(pet.frame.Width), float32(pet.frame.Height))
 		view.Frame()
 
-		view.Press(20, 20)
-		view.Move(36, 36)
+		view.Press(ui.Point{X: 20, Y: 20}, 0)
+		view.MoveTo(ui.Point{X: 36, Y: 36})
 		if !pet.pressed || !pet.moving {
 			t.Fatalf("expected active drag before cancel, got pressed=%v moving=%v", pet.pressed, pet.moving)
 		}

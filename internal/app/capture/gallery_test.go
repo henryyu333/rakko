@@ -154,7 +154,7 @@ func TestGalleryPinnedShot(t *testing.T) {
 	}
 	img := galleryShotImage(360, 240)
 	p := &shotPin{bitmap: ui.NewBitmap(img), pixW: 360, pixH: 240}
-	v := ui.NewTester(p.view, 360, 240)
+	v := ui.NewTester(p.view, 360, 240) // dimensions are untyped constants
 	v.SetLocale("zh-Hans")
 	v.SetScale(2)
 	v.Frame()
@@ -164,7 +164,7 @@ func TestGalleryPinnedShot(t *testing.T) {
 
 // galleryRender frames the overlay through the shared gallery sizing.
 func galleryRender(s *shotSession, lang string, w, h int) image.Image {
-	v := ui.NewTester(func(c *ui.Context) { s.overlayView(c, 0) }, w, h)
+	v := ui.NewTester(func() { s.overlayView(0) }, float32(w), float32(h))
 	v.SetLocale(lang)
 	v.SetScale(2)
 	v.Frame()

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	appprefs "rakko/internal/app/prefs"
 	"rakko/internal/settings"
@@ -210,7 +209,7 @@ func TestDisplaySettingsPageInteraction(t *testing.T) {
 	settingsui.Fit = func(msg string) { overflows = append(overflows, msg) }
 	t.Cleanup(func() { settingsui.Fit = origFit })
 
-	v := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	v := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -281,7 +280,7 @@ func TestDisplaySettingsCachesEnumeration(t *testing.T) {
 		appNames: map[string]string{},
 	}
 	a.prefsFeature().SetPage(appprefs.PageGeneral)
-	v := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	v := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	if dispCalls != 0 || friendlyCalls != 0 {
@@ -370,7 +369,7 @@ func TestDisplaySettingsRenderScreenshots(t *testing.T) {
 			appNames: map[string]string{},
 		}
 		// Tall enough to capture both 外形 and 显示在 without scrolling clip.
-		v := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, 760)
+		v := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), 760)
 		v.SetLocale(lang)
 		v.SetScale(2)
 		v.Frame()

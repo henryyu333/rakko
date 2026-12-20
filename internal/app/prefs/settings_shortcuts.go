@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -135,9 +136,10 @@ func (f *Feature) heldShortcut(k ShortcutKind, acc string) {
 	}
 	if acc == "" {
 		delete(f.reg, k)
-		return
+	} else {
+		f.reg[k] = acc
 	}
-	f.reg[k] = acc
+	f.bumpShortcuts()
 }
 
 // registerShortcuts registers every saved shortcut at launch, and keeps a
@@ -298,7 +300,10 @@ func (f *Feature) StartShortcutRecording(k ShortcutKind) {
 		return
 	}
 	f.SuspendShortcuts()
+	f.ensureSignals()
 	f.recording = k
+	f.clearBtn = ui.Element{}
+	f.recordingSig.Set(k)
 	f.repaint()
 }
 
@@ -306,8 +311,11 @@ func (f *Feature) StartShortcutRecording(k ShortcutKind) {
 // claims the suspended shortcuts back.
 func (f *Feature) CancelShortcutRecording() {
 	active := f.recording != ShortcutNone
+	f.ensureSignals()
 	f.recording = ShortcutNone
+	f.recordingSig.Set(ShortcutNone)
 	f.confirm = nil
+	f.syncConfirm()
 	f.RestoreShortcuts()
 	if active {
 		f.repaint()
@@ -317,11 +325,15 @@ func (f *Feature) CancelShortcutRecording() {
 // endShortcutRecording ends a listening row without repainting: the window
 // is closing or leaving the page, which repaint themselves.
 func (f *Feature) EndShortcutRecording() {
+	f.ensureSignals()
 	f.confirm = nil
+	f.syncConfirm()
 	if f.recording == ShortcutNone {
 		return
 	}
 	f.recording = ShortcutNone
+	f.recordingSig.Set(ShortcutNone)
+	f.bumpShortcuts()
 	if f.host.Quitting() {
 		// The app is going away: nothing may claim keys on the way out.
 		f.suspended = false
@@ -390,7 +402,9 @@ func (f *Feature) ApplyShortcut(k ShortcutKind, acc string) error {
 // keeps a failure visible on the row.
 func (f *Feature) FinishShortcut(acc string) {
 	k := f.recording
+	f.ensureSignals()
 	f.recording = ShortcutNone
+	f.recordingSig.Set(ShortcutNone)
 	if k == ShortcutNone {
 		return
 	}
@@ -412,9 +426,55 @@ func (f *Feature) FinishShortcut(acc string) {
 // settingsCaptureLayer is the transparent layer that holds the keyboard
 // while a shortcut records: every key reaches the recorder, and none of it
 // reaches the window's own Esc/⌘W or the controls underneath.
-func (f *Feature) settingsCaptureLayer(c *ui.Context) {
-	ui.Box(c.Key("rec-capture")).Absolute().Top(0).Left(0).FillWidth().FillHeight().
-		ZIndex(10).Focusable().AutoFocus().HandleInput(f.ShortcutCaptureInput)
+func (f *Feature) settingsCaptureLayer() {
+	ui.Box().Key("rec-capture").Style(
+		style.Position(style.Absolute), style.Top(0), style.Left(0),
+		style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10),
+	).Focusable().AutoFocus().
+		OnKey(func(k ui.KeyEvent) bool { return f.captureKey(k) }).
+		OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind != ui.PointerPress || ev.Button != 0 || f.recording == ShortcutNone {
+				return
+			}
+			b := f.clearBtn.Bounds()
+			if b.W > 0 && ev.Window.X >= b.X && ev.Window.X <= b.X+b.W &&
+				ev.Window.Y >= b.Y && ev.Window.Y <= b.Y+b.H {
+				f.FinishShortcut("")
+				return
+			}
+			f.CancelShortcutRecording()
+		})
+}
+
+// captureKey is the recorder's key handling for the focused capture layer.
+func (f *Feature) captureKey(k ui.KeyEvent) bool {
+	if f.recording == ShortcutNone {
+		return false
+	}
+	if k.Repeat {
+		return true
+	}
+	switch k.Key {
+	case ui.KeyEscape:
+		f.CancelShortcutRecording()
+		return true
+	case ui.KeyBackspace, ui.KeyDelete:
+		f.FinishShortcut("")
+		return true
+	}
+	acc, ok := ShortcutAccelerator(k.Mods, k.Key)
+	if !ok {
+		return true
+	}
+	if ShortcutNeedsConfirm(k.Mods, k.Key) {
+		f.ensureSignals()
+		f.confirm = &shortcutConfirmation{kind: f.recording, acc: acc}
+		f.syncConfirm()
+		f.repaint()
+		return true
+	}
+	f.FinishShortcut(acc)
+	return true
 }
 
 // ShortcutCaptureInput is the recorder: Esc cancels, Delete clears, and a
@@ -432,7 +492,8 @@ func (f *Feature) ShortcutCaptureInput(ev ui.InputEvent) bool {
 	case ui.InputPointerDown:
 		// The recording row's × clears the shortcut; a click anywhere else
 		// cancels, as Esc does.
-		if f.clearRect.Contains(ev.X, ev.Y) {
+		b := f.clearBtn.Bounds()
+		if b.W > 0 && ev.X >= b.X && ev.X <= b.X+b.W && ev.Y >= b.Y && ev.Y <= b.Y+b.H {
 			f.FinishShortcut("")
 			return true
 		}
@@ -454,7 +515,9 @@ func (f *Feature) ShortcutCaptureInput(ev ui.InputEvent) bool {
 		return true
 	}
 	if ShortcutNeedsConfirm(ev.Mods, ev.Key) {
+		f.ensureSignals()
 		f.confirm = &shortcutConfirmation{kind: f.recording, acc: acc}
+		f.syncConfirm()
 		f.repaint()
 		return true
 	}
@@ -469,6 +532,7 @@ func (f *Feature) ConfirmShortcut() {
 		return
 	}
 	f.confirm = nil
+	f.syncConfirm()
 	f.FinishShortcut(c.acc)
 }
 
@@ -478,7 +542,9 @@ func (f *Feature) CancelShortcutConfirm() {
 	if f.confirm == nil {
 		return
 	}
+	f.ensureSignals()
 	f.confirm = nil
+	f.syncConfirm()
 	f.CancelShortcutRecording()
 	f.repaint()
 }

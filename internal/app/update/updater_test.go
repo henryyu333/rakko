@@ -10,6 +10,8 @@ package update
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -452,7 +454,7 @@ func TestUpdateFailedFaceKeepsItsButtonsForALongReason(t *testing.T) {
 	f.updateWinStage = updateStageFailed
 	f.updateFailDetail = strings.Repeat("the update server closed the connection in the middle of the body ", 8)
 	w, h := f.updateWinSize(updateStageFailed)
-	v := ui.NewTester(f.updateView, w, h)
+	v := ui.NewTester(f.updateView, float32(w), float32(h))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	for _, label := range []string{"好", "重试"} {
@@ -762,7 +764,7 @@ func TestFoundFaceWithoutNotes(t *testing.T) {
 	if h >= updateFoundH {
 		t.Fatalf("empty notes left the window tall: %dx%d", w, h)
 	}
-	v := ui.NewTester(f.updateView, w, h)
+	v := ui.NewTester(f.updateView, float32(w), float32(h))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -962,6 +964,80 @@ func TestUpdateWhenClassifiesCalendarDays(t *testing.T) {
 // default seams must not call a nil icon probe.
 func TestNewDrawsWithTheDefaultIconSeam(t *testing.T) {
 	f := New(&updateHost{settings: settings.Default()})
-	view := ui.NewTester(func(c *ui.Context) { f.updateIcon(c, 56) }, 100, 100)
+	view := ui.NewTester(func() { f.updateIcon(56) }, 100, 100)
 	view.Frame()
+}
+
+// 更新窗口的“以后自动下载并安装更新”勾选同样先保存再改变状态：
+// 临时设置目录不可写时，已挂载的勾选框和运行设置都保持原值；恢复可写后
+// 再点击才保存并改变更新设置。
+func TestUpdateAutoRowRollsBackWhenSaveFails(t *testing.T) {
+	f := updateRakko()
+	goodDir := t.TempDir()
+	f.th().dir = goodDir
+	f.update = &mygo.Update{Version: "1.2.3"}
+	f.updateWinStage = updateStageFound
+	l := locales.In("zh-Hans")
+	v := ui.NewTester(f.updateView, updateFoundW, updateFoundMin)
+	v.SetLocale("zh-Hans")
+	v.Frame()
+	if v.Checked(l.UpdateAutoInstallRow()) {
+		t.Fatal("auto-install checkbox started checked")
+	}
+
+	// 确定性写入失败：目录暂时指向普通文件（ENOTDIR，root 也失败）。
+	notDir := filepath.Join(t.TempDir(), "settings-not-a-dir")
+	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.th().dir = notDir
+	if err := v.Click(l.UpdateAutoInstallRow()); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if f.th().settings.UpdateAutoInstall {
+		t.Fatal("failed save changed the running auto-install setting")
+	}
+	if v.Checked(l.UpdateAutoInstallRow()) {
+		t.Fatal("mounted checkbox stayed checked despite the failed save")
+	}
+
+	f.th().dir = goodDir
+	if err := v.Click(l.UpdateAutoInstallRow()); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if !f.th().settings.UpdateAutoInstall {
+		t.Fatal("auto-install did not turn on after the directory became writable")
+	}
+	if !v.Checked(l.UpdateAutoInstallRow()) {
+		t.Fatal("mounted checkbox stayed unchecked after the successful save")
+	}
+	loaded, err := settings.Load(f.th().dir)
+	if err != nil || !loaded.UpdateAutoInstall {
+		t.Fatalf("settings.json did not persist auto-install: %+v, %v", loaded, err)
+	}
+
+	// Turning it off while the save fails must keep both the setting and the
+	// mounted checkbox on.
+	f.th().dir = notDir
+	if err := v.Click(l.UpdateAutoInstallRow()); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if !f.th().settings.UpdateAutoInstall || !v.Checked(l.UpdateAutoInstallRow()) {
+		t.Fatal("failed off save turned auto-install off")
+	}
+	f.th().dir = goodDir
+	if err := v.Click(l.UpdateAutoInstallRow()); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if f.th().settings.UpdateAutoInstall || v.Checked(l.UpdateAutoInstallRow()) {
+		t.Fatal("auto-install did not turn off after the directory became writable")
+	}
+	loaded, err = settings.Load(f.th().dir)
+	if err != nil || loaded.UpdateAutoInstall {
+		t.Fatalf("settings.json did not persist auto-install off: %+v, %v", loaded, err)
+	}
 }

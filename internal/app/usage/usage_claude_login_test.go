@@ -18,6 +18,7 @@ func signedOutClaude(fx *usageFixture) {
 	fx.f.quotaState(aiusage.ToolClaude).latest = aiusage.Quota{
 		Tool: aiusage.ToolClaude, Status: aiusage.QuotaNotLoggedIn, FetchedAt: *fx.now,
 	}
+	fx.f.bumpView()
 }
 
 // The signed-out Claude card offers Rakko's own sign-in and never tells the
@@ -86,6 +87,7 @@ func TestUsageClaudeSignInWaiting(t *testing.T) {
 	fx := newUsageFixture(t, true)
 	signedOutClaude(fx)
 	fx.f.claudeLogin = usageClaudeLogin{busy: true, cancel: func() {}}
+	fx.f.bumpView()
 	fx.view.Frame()
 	if !fx.view.HasText("在浏览器中完成登录…") || !fx.view.HasText("取消") {
 		t.Fatalf("missing the waiting state; texts=%v", fx.view.Texts())
@@ -117,6 +119,7 @@ func TestUsageClaudeSignInCancelledVisible(t *testing.T) {
 	fx := newUsageFixture(t, true)
 	signedOutClaude(fx)
 	fx.f.claudeLogin = usageClaudeLogin{cancelled: true}
+	fx.f.bumpView()
 	fx.view.Frame()
 	if !fx.view.HasText("已取消登录") || !fx.view.HasText("登录") {
 		t.Fatalf("missing the cancellation result or retry; texts=%v", fx.view.Texts())

@@ -36,119 +36,130 @@ import (
 
 // UI、历史与本机 API 由 mygo 主线程串行拥有。
 type rakko struct {
-	nativeNotchGlass, glassAttached                             bool
-	prepareNotchGlass                                           bool
-	win                                                         *mygo.Window
-	seams                                                       *shellSeams
-	winH                                                        uintptr // cached on creation; zero for a headless surface
-	store                                                       *store.Store
-	stop                                                        chan struct{}
-	quitting, visible, edgeOpened                               bool
-	status                                                      string
-	statusUntil                                                 time.Time
-	statusSeenAt                                                time.Time     // 提示当前被看见的窗口起点（pill 或胶囊画出其一）
-	statusSeen                                                  time.Duration // 累计被看见时长：胶囊/暂停时段不计入
-	statusKind                                                  statusKind    // 提示级别：成功 / 普通信息 / 错误（pill 红点、胶囊配色）
-	statusCapsule                                               bool          // 面板收起时是否转交刘海胶囊（后台信息不转交）
-	statusCapsuleLimit                                          time.Duration // progress notes must not occupy the notch for the whole operation
-	x, y                                                        int
-	dispBounds                                                  mygo.Rectangle
-	displays                                                    []mygo.Display
-	displayOpts                                                 displayOptionsCache
-	barrier                                                     rakkoBarrier
-	frame                                                       mygo.Rectangle // 常驻窗口当前实际映射的屏幕矩形（desiredFrame 最近一次应用值）
-	frameHold                                                   mygo.Rectangle // envelope held while something is drawn; zero = none
-	settingFrame                                                bool
-	buildingView, frameQueued                                   bool      // defer native resize until the current UI frame has painted
-	blankFrame, blankQueued, blankReady                         bool      // draw one blank frame before a native resize
-	blankQueuedAt                                               time.Time // when blankQueued last became true
-	stopWakeObs                                                 func()
-	idleIslandDrawn                                             bool // the canvas on screen is the island style's resting capsule
-	animationStart                                              time.Time
-	animationFrom, progress                                     float32
-	level                                                       int       // drawn level: 1 search bar (76), 2 page (250)
-	jumpLevel                                                   bool      // the next frame snaps the level spring (fresh open)
-	closeAt                                                     time.Time // when hide started the content fade; zero = none
-	closeFrom, contentFrom                                      float32   // content opacity a fade-out starts from, and an opening fades in from
-	settings                                                    settings.Settings
-	locale                                                      string // language the native surfaces say (tray, menus, dialogs); "" = source
-	modules                                                     []module
-	tools                                                       *apptools.Feature     // the tool widgets; nil until ready
-	trayF                                                       *apptray.Feature      // the tray rows, menu and state; nil until first used
-	toolsPageF                                                  *apptools.Page        // the tool page; nil until first shown
-	live                                                        liveQueue             // transient charging / headphone / download-done events
-	fileops                                                     *appfileops.Feature   // conversion, archives and rename; nil until first used
-	usage                                                       *appusage.Feature     // nil until the AI usage page registers itself
-	weekly                                                      *apptools.Weekly      // nil until the 每周简报 page registers itself
-	prefs                                                       *appprefs.Feature     // Settings, permissions and the guide; nil until first used
-	lyrCache                                                    *lyrics.Cache         // synced lyrics for the home page; nil until first used
-	companion                                                   *companion.Store      // the first day and the support click; nil before startup loads it
-	clip                                                        *appclipboard.Feature // nil until monitoring starts
-	clipTicking                                                 bool                  // the recorder is in modules
-	pages                                                       []panelPage           // registered pages in ear order (built-ins first)
-	pagesReady                                                  bool                  // built-in pages have been registered
-	tab                                                         pageID                // current page of the expanded panel (registry in pages.go)
-	tabAt                                                       time.Time             // when the tab last switched; drives the pages' crossfade
-	tabFrom                                                     pageID                // the page being left by the last switch, drawn fading out
-	tabOutK                                                     float32               // opacity the outgoing picture starts at (1, or where an interrupted switch left it)
-	tabOutShift                                                 float32               // offset the outgoing picture starts at when a switch interrupted another
-	warmed                                                      map[pageID]bool       // pages already drawn once while the panel rested
-	warming                                                     pageID                // page queued for that warm draw
-	search                                                      string                // clipboard page's search text
-	homeQuery                                                   string                // the home search bar's text
-	homeScope                                                   platform.SearchScope  // what the bar searches: 全部 / 应用 / 文件, never saved
-	homeSel                                                     int                   // the selected result row
-	homeLocale                                                  string                // the sheet frame's language, for matching what the rows show
-	homeRegion                                                  i18n.Region           // the sheet frame's regional formats, same
-	spot                                                        *appsearch.Feature    // the bar's query and notes index
-	homeRows                                                    []homeHit             // the current build pass's grouped rows
-	homeRowsOK                                                  bool
-	spotIcons                                                   map[string]*ui.Bitmap // result path → Finder icon, cached for the sheet
-	spotPending                                                 map[string]bool       // result icons being rendered in the background
-	focusMode                                                   bool                  // the window took the keyboard for clipboard search
-	prevAppPID                                                  int                   // app to hand the keyboard back to when focusMode ends
-	appNames                                                    map[string]string     // bundle id → display name, cached for menu labels
-	write                                                       clipWriter            // where copies go; nil = the system clipboard
-	dragSerial                                                  int64
-	dragOpenTools                                               bool // 本次外部拖拽开始时面板开在工具页（design §1: 只有这时才用卡片接文件）
-	dragging, suppressed, pointerDrag, ownDrag, dropHot, inBand bool
-	dataDir                                                     string             // where state.json and settings.json live
-	settingsBroken                                              bool               // settings.json unreadable: never overwrite it
-	updateF                                                     *appupdate.Feature // the update state machine; nil until first used
-	guard                                                       dragGuard
-	snap                                                        snapState // 拖窗口到刘海分屏 session / panel
-	escHeld, spaceHeld, cmdCHeld                                bool
-	selection                                                   selection.Set
-	stopMouseObservation, stopDragObservation                   func()
-	stopAppearanceObs                                           func()
-	leftSince                                                   time.Time
-	hidePending                                                 bool // a press outside waited for the drop catch to finish
-	topInset                                                    int
-	notchX, notchY, notchW, notchH                              int
-	hasNotch                                                    bool
-	island                                                      bool           // this display draws the floating island shell
-	islandTop                                                   int            // island shell's top inset inside the window
-	dispWork                                                    mygo.Rectangle // the display's visible frame, measured by placeAt
-	islandDX, islandDY                                          int            // dragged island: offsets from the default axis and row
-	islandPress                                                 islandPress
-	islandDrag                                                  bool             // the press on the closed island became a move
-	bandBox                                                     mygo.Rectangle   // the band's drawn box (see bandBegin); bandBlank reads its size
-	bandHits                                                    []mygo.Rectangle // the band's controls, relative to its top-left
-	flip                                                        panelFlip        // a panel side change in flight after a band drag
-	ownPress                                                    bool             // a left press is held in our own window
-	dispID                                                      int64
-	idleIslands                                                 []*idleIslandWindow
-	mainIdle                                                    *mainIdleCapsule // the resident display's resting capsule picture
-	mainIdleHideQueued                                          bool             // its hide waits for the frame that drew the shell
-	peeking                                                     bool
-	peekProgress, peekFrom                                      float32
-	peekAnimStart                                               time.Time
-	fb                                                          feedback           // the notch's completion capsule (feedback.go)
-	appsF                                                       *appswitch.Feature // the app switcher; nil until first used
-	fx                                                          shellMotion        // the shell drawn last, for the window frame
-	ignoringMouse                                               bool
-	layerKnown                                                  bool           // layerNow has been applied once
-	layerNow                                                    platform.Layer // the window band last applied
+	nativeNotchGlass, glassAttached                                             bool
+	prepareNotchGlass                                                           bool
+	win                                                                         *mygo.Window
+	seams                                                                       *shellSeams
+	winH                                                                        uintptr // cached on creation; zero for a headless surface
+	store                                                                       *store.Store
+	stop                                                                        chan struct{}
+	quitting, visible, edgeOpened                                               bool
+	status                                                                      string
+	statusUntil                                                                 time.Time
+	statusSeenAt                                                                time.Time     // 提示当前被看见的窗口起点（pill 或胶囊画出其一）
+	statusSeen                                                                  time.Duration // 累计被看见时长：胶囊/暂停时段不计入
+	statusKind                                                                  statusKind    // 提示级别：成功 / 普通信息 / 错误（pill 红点、胶囊配色）
+	statusCapsule                                                               bool          // 面板收起时是否转交刘海胶囊（后台信息不转交）
+	statusCapsuleLimit                                                          time.Duration // progress notes must not occupy the notch for the whole operation
+	x, y                                                                        int
+	dispBounds                                                                  mygo.Rectangle
+	displays                                                                    []mygo.Display
+	displayOpts                                                                 displayOptionsCache
+	barrier                                                                     rakkoBarrier
+	frame                                                                       mygo.Rectangle // 常驻窗口当前实际映射的屏幕矩形（desiredFrame 最近一次应用值）
+	frameHold                                                                   mygo.Rectangle // envelope held while something is drawn; zero = none
+	settingFrame                                                                bool
+	buildingView, frameQueued                                                   bool // defer native resize until the current UI frame has painted
+	panelLoop                                                                   *ui.FrameLoop
+	panelRev, panelEpoch                                                        *ui.Signal[int]
+	panelCh                                                                     *panelChannels
+	panelD                                                                      panelDerived
+	panelFbWake, panelLiveWake, panelStatusWake, panelMinuteWake, panelHomeWake time.Time
+	homeQuerySig, clipSearchSig                                                 *ui.Signal[string]
+	panelDragOffer                                                              transfer.Offer
+	panelOver                                                                   bool
+	blankFrame, blankQueued, blankReady                                         bool      // draw one blank frame before a native resize
+	blankQueuedAt                                                               time.Time // when blankQueued last became true
+	stopWakeObs                                                                 func()
+	idleIslandDrawn                                                             bool // the canvas on screen is the island style's resting capsule
+	animationStart                                                              time.Time
+	animationFrom, progress                                                     float32
+	level                                                                       int       // drawn level: 1 search bar (76), 2 page (250)
+	jumpLevel                                                                   bool      // the next frame snaps the level spring (fresh open)
+	closeAt                                                                     time.Time // when hide started the content fade; zero = none
+	closeFrom, contentFrom                                                      float32   // content opacity a fade-out starts from, and an opening fades in from
+	settings                                                                    settings.Settings
+	locale                                                                      string // language the native surfaces say (tray, menus, dialogs); "" = source
+	modules                                                                     []module
+	tools                                                                       *apptools.Feature   // the tool widgets; nil until ready
+	trayF                                                                       *apptray.Feature    // the tray rows, menu and state; nil until first used
+	toolsPageF                                                                  *apptools.Page      // the tool page; nil until first shown
+	live                                                                        liveQueue           // transient charging / headphone / download-done events
+	fileops                                                                     *appfileops.Feature // conversion, archives and rename; nil until first used
+	usage                                                                       *appusage.Feature   // nil until the AI usage page registers itself
+	weekly                                                                      *apptools.Weekly    // nil until the 每周简报 page registers itself
+	prefs                                                                       *appprefs.Feature   // Settings, permissions and the guide; nil until first used
+	prefsShellRev                                                               *ui.Signal[int]
+	lyrCache                                                                    *lyrics.Cache         // synced lyrics for the home page; nil until first used
+	companion                                                                   *companion.Store      // the first day and the support click; nil before startup loads it
+	clip                                                                        *appclipboard.Feature // nil until monitoring starts
+	clipTicking                                                                 bool                  // the recorder is in modules
+	pages                                                                       []panelPage           // registered pages in ear order (built-ins first)
+	pagesReady                                                                  bool                  // built-in pages have been registered
+	tab                                                                         pageID                // current page of the expanded panel (registry in pages.go)
+	tabAt                                                                       time.Time             // when the tab last switched; drives the pages' crossfade
+	tabFrom                                                                     pageID                // the page being left by the last switch, drawn fading out
+	tabOutK                                                                     float32               // opacity the outgoing picture starts at (1, or where an interrupted switch left it)
+	tabOutShift                                                                 float32               // offset the outgoing picture starts at when a switch interrupted another
+	warmed                                                                      map[pageID]bool       // pages already drawn once while the panel rested
+	warming                                                                     pageID                // page queued for that warm draw
+	warmShown                                                                   pageID                // page drawn as the warm layer this frame
+	search                                                                      string                // clipboard page's search text
+	homeQuery                                                                   string                // the home search bar's text
+	homeScope                                                                   platform.SearchScope  // what the bar searches: 全部 / 应用 / 文件, never saved
+	homeSel                                                                     int                   // the selected result row
+	homeLocale                                                                  string                // the sheet frame's language, for matching what the rows show
+	homeRegion                                                                  i18n.Region           // the sheet frame's regional formats, same
+	spot                                                                        *appsearch.Feature    // the bar's query and notes index
+	homeRows                                                                    []homeHit             // the current build pass's grouped rows
+	homeRowsOK                                                                  bool
+	spotIcons                                                                   map[string]*ui.Bitmap // result path → Finder icon, cached for the sheet
+	spotPending                                                                 map[string]bool       // result icons being rendered in the background
+	focusMode                                                                   bool
+	clipSearchRefocus                                                           bool              // the window took the keyboard for clipboard search
+	prevAppPID                                                                  int               // app to hand the keyboard back to when focusMode ends
+	appNames                                                                    map[string]string // bundle id → display name, cached for menu labels
+	write                                                                       clipWriter        // where copies go; nil = the system clipboard
+	dragSerial                                                                  int64
+	dragOpenTools                                                               bool // 本次外部拖拽开始时面板开在工具页（design §1: 只有这时才用卡片接文件）
+	dragging, suppressed, pointerDrag, ownDrag, dropHot, inBand                 bool
+	dataDir                                                                     string             // where state.json and settings.json live
+	settingsBroken                                                              bool               // settings.json unreadable: never overwrite it
+	updateF                                                                     *appupdate.Feature // the update state machine; nil until first used
+	guard                                                                       dragGuard
+	snap                                                                        snapState // 拖窗口到刘海分屏 session / panel
+	escHeld, spaceHeld, cmdCHeld                                                bool
+	selection                                                                   selection.Set
+	stopMouseObservation, stopDragObservation                                   func()
+	stopAppearanceObs                                                           func()
+	leftSince                                                                   time.Time
+	hidePending                                                                 bool // a press outside waited for the drop catch to finish
+	topInset                                                                    int
+	notchX, notchY, notchW, notchH                                              int
+	hasNotch                                                                    bool
+	island                                                                      bool           // this display draws the floating island shell
+	islandTop                                                                   int            // island shell's top inset inside the window
+	dispWork                                                                    mygo.Rectangle // the display's visible frame, measured by placeAt
+	islandDX, islandDY                                                          int            // dragged island: offsets from the default axis and row
+	islandPress                                                                 islandPress
+	islandDrag                                                                  bool             // the press on the closed island became a move
+	bandBox                                                                     mygo.Rectangle   // the band's drawn box (see bandBegin); bandBlank reads its size
+	bandHits                                                                    []mygo.Rectangle // the band's controls, relative to its top-left
+	flip                                                                        panelFlip        // a panel side change in flight after a band drag
+	ownPress                                                                    bool             // a left press is held in our own window
+	dispID                                                                      int64
+	idleIslands                                                                 []*idleIslandWindow
+	mainIdle                                                                    *mainIdleCapsule // the resident display's resting capsule picture
+	mainIdleHideQueued                                                          bool             // its hide waits for the frame that drew the shell
+	peeking                                                                     bool
+	peekProgress, peekFrom                                                      float32
+	peekAnimStart                                                               time.Time
+	fb                                                                          feedback           // the notch's completion capsule (feedback.go)
+	appsF                                                                       *appswitch.Feature // the app switcher; nil until first used
+	fx                                                                          shellMotion        // the shell drawn last, for the window frame
+	ignoringMouse                                                               bool
+	layerKnown                                                                  bool           // layerNow has been applied once
+	layerNow                                                                    platform.Layer // the window band last applied
 	// pointerTick caches the pointer for one monitoring pass: the
 	// monitor, the gate and the drag logic must see one sample per tick,
 	// not one WindowServer round trip each.
@@ -266,6 +277,7 @@ func (a *rakko) toast(msg string, until time.Time, kind statusKind, capsule bool
 		// beginClosedPeekBlank).
 		a.beginClosedPeekBlank()
 	}
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -360,6 +372,8 @@ func (a *rakko) changed(err error) {
 	if a.store != nil && len(a.store.Items) > 0 {
 		a.fileopsFeature().InvalidateThumbnail(a.store.Items[0].ID)
 	}
+	a.syncClipSelection()
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -430,6 +444,10 @@ func (a *rakko) applySettings(next settings.Settings) bool {
 	if a.appsF != nil {
 		a.appsF.SettingsChanged()
 	}
+	if a.usage != nil {
+		a.usage.SettingsChanged()
+	}
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -566,6 +584,7 @@ func (a *rakko) openClipboardSearch() {
 	a.focusMode = true
 	a.level = 2
 	a.jumpLevel = true
+	a.invalidatePanelView()
 	if a.win == nil {
 		return // headless surface: state only
 	}
@@ -595,6 +614,7 @@ func (a *rakko) switchTab(id pageID) {
 	a.tab, a.tabFrom = id, id
 	a.tabAt = time.Time{}
 	a.tabOutK, a.tabOutShift = 1, 0
+	a.invalidatePanelView()
 }
 
 // Keyboard handback seams: tests stub these (mac's own calls need the app

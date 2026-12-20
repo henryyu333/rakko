@@ -3,11 +3,11 @@ package shell
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	apptray "rakko/internal/app/tray"
 	"rakko/internal/l10n"
-	"rakko/internal/selection"
 	"rakko/internal/store"
 	"rakko/locales"
 )
@@ -37,13 +37,13 @@ const (
 type panelPage interface {
 	id() pageID
 	label() string // tooltip and accessible name of the page icon
-	icon(c *ui.Context, active bool) ui.Element
-	enabled() bool                                       // false keeps the icon off the panel and falls the current page back to the tray
-	body(c *ui.Context, over bool, live bool) ui.Element // the fixed 416 × 174 content
+	icon(active bool) ui.Element
+	enabled() bool                        // false keeps the icon off the panel and falls the current page back to the tray
+	body(over bool, live bool) ui.Element // the fixed 416 × 174 content
 	// title is the back row's plain page name. Its slot is as wide as the
 	// widest enabled page name, so the icons behind it never move.
 	title() string
-	actions(c *ui.Context) []ui.Element // the back row's right side, appended in order
+	actions() []ui.Element // the back row's right side, appended in order
 }
 
 // pageWidth is a page whose shell is not the sheet's 440 points: the home
@@ -78,7 +78,7 @@ type pageEnvelope interface {
 // whole shell after the band and the page: the content box clips, but a
 // context menu may cover the band and the action row.
 type pageOverlay interface {
-	overlay(c *ui.Context, live bool)
+	overlay(live bool)
 }
 
 // pageBleed is a page that owns its whole 200pt page area: no action row
@@ -205,20 +205,22 @@ func (a *rakko) normalizeTab() {
 	}
 	a.tab, a.tabFrom = pageTray, pageTray
 	a.selection.KeepExisting(a.visibleItems())
+	a.notifySelection()
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // trayPage is the 托盘 page: the 5-column thumbnail grid of every stored
 // item except ones hidden from the tray.
 type trayPage struct {
 	host   *rakko
-	scroll ui.ScrollState // where the grid is scrolled to
+	scroll *ui.ScrollState // where the grid is scrolled to
 }
 
 func (p *trayPage) id() pageID                        { return pageTray }
 func (p *trayPage) label() string                     { return locales.PageTray() }
 func (p *trayPage) labelIn(l locales.Messages) string { return l.PageTray() }
-func (p *trayPage) icon(c *ui.Context, _ bool) ui.Element {
-	return ui.Icon(c, trayNavSymbol)
+func (p *trayPage) icon(_ bool) ui.Element {
+	return ui.Icon(trayNavSymbol)
 }
 func (p *trayPage) enabled() bool { return true }
 
@@ -226,77 +228,93 @@ func (p *trayPage) enabled() bool { return true }
 // (OffTray, or a drag-out removal still in its grace); pinned first.
 func (p *trayPage) items() []store.Item { return p.host.trayFeature().Items() }
 
-func (p *trayPage) body(c *ui.Context, _ bool, _ bool) ui.Element {
-	a := p.host
-	list := p.items()
-	if len(list) == 0 {
-		l := l10n.Loc(c)
-		return a.emptyState(c, rakkoSymbol, l.PageTrayEmptyTitle(), "")
+func (p *trayPage) body(_ bool, _ bool) ui.Element {
+	if p.scroll == nil {
+		p.scroll = ui.NewScrollState()
 	}
-	// 托盘网格不做滚动边缘模糊：格子是 85pt 高、5 列一块，比模糊边带
-	// 宽得多，任何模糊都会落到整块缩略图和文件名上，而不是把半行融进
-	// 壳里（用户实测：托盘看起来整页糊掉）。模糊只留给 30pt 一行的
-	// 剪贴板列表（见 fadedRow）。
-	return ui.Column(c.Key("tray-stage")).FillWidth().FillHeight().Children(func() {
-		ui.Scroll(c.Key("items")).Grow(1).MinHeight(0).TrackScroll(&p.scroll).Children(func() {
-			ui.Grid(c.Key("grid")).ColumnTracks(ui.Fr(1), ui.Fr(1), ui.Fr(1), ui.Fr(1), ui.Fr(1)).
-				Gap(gapGrid).FillWidth().Children(func() {
-				// 快照：右键菜单或拖入回调可改变原切片。
-				for _, item := range list {
-					a.trayFeature().Tile(c, item)
-				}
+	a := p.host
+	stage := ui.Column().Key("tray-stage").Style(s.Width(s.Fill), s.Height(s.Fill))
+	stage.Children(func() {
+		ui.Show(func() bool {
+			_ = a.panelEpoch.Get()
+			return len(p.items()) == 0
+		}, func() {
+			l := l10n.Loc()
+			a.emptyState(rakkoSymbol, l.PageTrayEmptyTitle(), "")
+		}, func() {
+			// 托盘网格不做滚动边缘模糊：格子是 85pt 高、5 列一块，比模糊边带
+			// 宽得多，任何模糊都会落到整块缩略图和文件名上，而不是把半行融进
+			// 壳里（用户实测：托盘看起来整页糊掉）。模糊只留给 30pt 一行的
+			// 剪贴板列表（见 fadedRow）。
+			ui.ScrollView().Key("items").Style(s.Grow(1), s.MinHeight(0)).TrackScroll(p.scroll).Children(func() {
+				ui.Box().Key("grid").Style(s.Columns(s.Tracks(s.Fr(1), s.Fr(1), s.Fr(1), s.Fr(1), s.Fr(1))), s.Gap(gapGrid), s.Width(s.Fill)).Children(func() {
+					ui.For(func() []store.Item {
+						_ = a.panelEpoch.Get()
+						return p.items()
+					}, func(it store.Item) string { return it.ID }, func(item store.Item) {
+						a.trayFeature().Tile(item)
+					})
+				})
 			})
 		})
 	})
+	return stage
 }
 
 func (p *trayPage) title() string                     { return locales.PageTray() }
 func (p *trayPage) titleIn(l locales.Messages) string { return l.PageTray() }
 
-func (p *trayPage) actions(c *ui.Context) []ui.Element {
+func (p *trayPage) actions() []ui.Element {
 	a := p.host
-	l := l10n.Loc(c)
+	l := l10n.Loc()
 	live := a.tab == pageTray
-	list := p.items()
-	var out []ui.Element
-	if len(list) > 0 {
-		hint := l10n.OSText(l.PageMultiHint(), l.PageMultiHintWin())
-		if n := a.selection.Count(); n > 1 {
-			hint = l.PageSelectedCount(n)
+	ui.Show(func() bool {
+		_ = a.panelEpoch.Get()
+		return len(p.items()) > 0
+	}, func() {
+		ui.Text(func() string {
+			_ = a.panelEpoch.Get()
+			hint := l10n.OSText(l.PageMultiHint(), l.PageMultiHintWin())
+			if n := a.selection.Count(); n > 1 {
+				hint = l.PageSelectedCount(n)
+			}
+			return hint
+		}).Key("multi-hint").Style(s.SingleLine(true), s.FontSize(10.5), s.FontWeight(600), s.TextColor(ink3))
+	})
+	ui.Show(func() bool {
+		_ = a.panelEpoch.Get()
+		return len(a.clearable(p.items(), p.id())) > 0
+	}, func() {
+		b := a.iconButton("clear", trashSymbol, l.PageClear())
+		if live {
+			b.OnClick(func() { a.removeFrom(a.clearable(p.items(), p.id()), p.id()) })
 		}
-		out = append(out, ui.Text(c.Key("multi-hint"), hint).SingleLine().FontSize(10.5).FontWeight(600).TextColor(ink3))
-	}
-	if gone := a.clearable(list, p.id()); len(gone) > 0 {
-		b := a.iconButton(c, "clear", trashSymbol, l.PageClear())
-		if b.Clicked() && live {
-			a.removeFrom(gone, p.id())
-		}
-		out = append(out, b)
-	}
-	return out
+	})
+	return nil
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // clipboardPage is the capture history: 30pt rows (16pt source-app icon,
 // text, 「应用 · 时间」 on the right). Only clipboard
 // captures matching the search text are listed.
 type clipboardPage struct {
 	host   *rakko
-	scroll ui.ScrollState // where the list is scrolled to
+	scroll *ui.ScrollState // where the list is scrolled to
 }
 
 func (p *clipboardPage) id() pageID                        { return pageClipboard }
 func (p *clipboardPage) label() string                     { return locales.PageClipboard() }
 func (p *clipboardPage) labelIn(l locales.Messages) string { return l.PageClipboard() }
-func (p *clipboardPage) icon(c *ui.Context, _ bool) ui.Element {
-	return ui.Icon(c, clipNavSymbol)
+func (p *clipboardPage) icon(_ bool) ui.Element {
+	return ui.Icon(clipNavSymbol)
 }
 func (p *clipboardPage) enabled() bool { return p.host.settings.ClipboardOn() }
 
-// items is the page's list: clipboard captures matching the (already
-// trimmed) search text; pinned first. Captures removed from this page
-// (OffClip) are gone from it while they stay on the tray.
-func (p *clipboardPage) items() []store.Item {
-	a := p.host
+// clipboardItems is the clipboard page's visible list: clipboard captures
+// matching the (already trimmed) search text; pinned first. Captures
+// removed from this page (OffClip) are gone from it while they stay on
+// the tray.
+func (a *rakko) clipboardItems() []store.Item {
 	if a.store == nil {
 		return nil
 	}
@@ -310,6 +328,10 @@ func (p *clipboardPage) items() []store.Item {
 	}
 	return clipboardOrder(visible)
 }
+
+// items is the page's list: clipboard captures matching the (already
+// trimmed) search text; pinned first.
+func (p *clipboardPage) items() []store.Item { return p.host.clipboardItems() }
 
 // clipboardOrder is the capture list's order: pinned first, newest first
 // within each group. The page and the 剪贴板最新 card share it, so the
@@ -329,40 +351,78 @@ func clipboardOrder(items []store.Item) []store.Item {
 	return out
 }
 
-func (p *clipboardPage) body(c *ui.Context, _ bool, _ bool) ui.Element {
+func (p *clipboardPage) body(_ bool, _ bool) ui.Element {
+	if p.scroll == nil {
+		p.scroll = ui.NewScrollState()
+	}
 	a := p.host
-	list := p.items()
-	if a.tab == pageClipboard && a.search != "" && len(list) > 0 && selection.Index(list, a.selection.Anchor()) < 0 {
-		a.selection.Only(list[0].ID)
-	}
-	if len(list) == 0 {
-		l := l10n.Loc(c)
-		icon, title, hint := textSymbol, l.PageClipEmptyTitle(), ""
-		if a.search != "" {
-			icon, title = searchSymbol, l.PageClipNoMatchTitle()
-		}
-		return a.emptyState(c, icon, title, hint)
-	}
-	listH := float32(len(list)*(apptray.ClipRowH+clipRowGap) - clipRowGap)
-	top, bottom, viewH := scrollEdges(&p.scroll, listH)
-	band := edgeBandFor(apptray.ClipRowH)
-	return ui.Column(c.Key("clip-stage")).FillWidth().FillHeight().Children(func() {
-		ui.Scroll(c.Key("items")).Grow(1).MinHeight(0).TrackScroll(&p.scroll).Children(func() {
-			ui.Column(c.Key("clip-list")).Gap(clipRowGap).FillWidth().Children(func() {
-				for i, item := range list {
-					rowTop := float32(i*(apptray.ClipRowH+clipRowGap)) - p.scroll.Y
-					// 前 9 行带 ⌘N 编号（只有活着的那一页才提示，退场画面不抢戏）。
-					number := 0
-					if i < len(clipShortcutKeys) && a.tab == pageClipboard {
-						number = i + 1
+	stage := ui.Column().Key("clip-stage").Style(s.Width(s.Fill), s.Height(s.Fill))
+	stage.Children(func() {
+		ui.Show(func() bool {
+			_ = a.panelEpoch.Get()
+			return len(p.items()) == 0
+		}, func() {
+			l := l10n.Loc()
+			icon, title, hint := textSymbol, l.PageClipEmptyTitle(), ""
+			if a.search != "" {
+				icon, title = searchSymbol, l.PageClipNoMatchTitle()
+			}
+			a.emptyState(icon, title, hint)
+		}, func() {
+			ui.ScrollView().Key("items").Style(s.Grow(1), s.MinHeight(0)).TrackScroll(p.scroll).Children(func() {
+				ui.Column().Key("clip-list").Style(s.Gap(clipRowGap), s.Width(s.Fill)).Children(func() {
+					type clipRow struct {
+						item  store.Item
+						index int
 					}
-					a.fadedRow(c, item.ID, rowTop, apptray.ClipRowH, viewH, top, bottom, band, func() {
-						a.trayFeature().ClipRow(c, item, number)
+					ui.For(func() []clipRow {
+						_ = a.panelEpoch.Get()
+						list := p.items()
+						rows := make([]clipRow, len(list))
+						for i, it := range list {
+							rows[i] = clipRow{item: it, index: i}
+						}
+						return rows
+					}, func(r clipRow) string { return r.item.ID }, func(r clipRow) {
+						item, i := r.item, r.index
+						// 前 9 行带 ⌘N 编号（只有活着的那一页才提示，退场画面不抢戏）。
+						number := 0
+						if i < len(clipShortcutKeys) && a.tab == pageClipboard {
+							number = i + 1
+						}
+						row := ui.Column().Key(item.ID + "-fade").Style(s.Height(apptray.ClipRowH))
+						row.Blur(func() float64 {
+							_ = a.panelEpoch.Get()
+							list := p.items()
+							listH := float32(len(list)*(apptray.ClipRowH+clipRowGap) - clipRowGap)
+							y := p.scroll.Y()
+							maxY := p.scroll.MaxY()
+							viewH := listH - maxY
+							if viewH <= 0 {
+								viewH = listH
+							}
+							band := edgeBandFor(apptray.ClipRowH)
+							top := y > 0.5
+							bottom := maxY > 0.5 && y < maxY-0.5
+							rowTop := float32(i*(apptray.ClipRowH+clipRowGap)) - y
+							sigma := float32(0)
+							if t := rowFade(rowTop, apptray.ClipRowH, viewH, top, bottom, band); t > 0 {
+								sigma = band * edgeBlurPerPT * t
+							}
+							if sigma > 0 && a.seam().OnRowBlur != nil {
+								a.seam().OnRowBlur(a, item.ID, sigma)
+							}
+							return float64(sigma)
+						})
+						row.Children(func() {
+							a.trayFeature().ClipRow(item, number)
+						})
 					})
-				}
+				})
 			})
 		})
 	})
+	return stage
 }
 
 func (p *clipboardPage) title() string                     { return locales.PageClipboard() }
@@ -371,17 +431,20 @@ func (p *clipboardPage) titleIn(l locales.Messages) string { return l.PageClipbo
 // actions is the back row's right side: the compact search box and, when
 // there is something to clear, the trash button. While the page is the
 // outgoing picture the box is drawn without an input.
-func (p *clipboardPage) actions(c *ui.Context) []ui.Element {
+func (p *clipboardPage) actions() []ui.Element {
 	a := p.host
-	out := []ui.Element{p.host.searchField(c, p.host.tab == pageClipboard)}
-	if gone := a.clearable(p.items(), p.id()); len(gone) > 0 {
-		b := a.iconButton(c, "clear", trashSymbol, l10n.Loc(c).PageClear())
-		if b.Clicked() && a.tab == pageClipboard {
-			a.removeFrom(gone, p.id())
+	live := a.tab == pageClipboard
+	a.searchField(live)
+	ui.Show(func() bool {
+		_ = a.panelEpoch.Get()
+		return len(a.clearable(p.items(), p.id())) > 0
+	}, func() {
+		b := a.iconButton("clear", trashSymbol, l10n.Loc().PageClear())
+		if live {
+			b.OnClick(func() { a.removeFrom(a.clearable(p.items(), p.id()), p.id()) })
 		}
-		out = append(out, b)
-	}
-	return out
+	})
+	return nil
 }
 
 // Progressive edge blur: the clipboard list does not cut its rows off at a
@@ -399,17 +462,21 @@ const (
 // deeper than half a row, so a band cannot swallow a whole row at once.
 func edgeBandFor(rowH float32) float32 { return rowH / 2 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // scrollEdges reports which melts a scroll container shows now — the top
 // while its content has scrolled down, the bottom while more is below —
 // and the viewport height both are measured in. MaxY is what the last
 // layout made scrollable, so a list that fits shows neither. contentH is
 // the list's full height, not the viewport's.
 func scrollEdges(st *ui.ScrollState, contentH float32) (top, bottom bool, viewH float32) {
-	viewH = contentH - st.MaxY
+	if st == nil {
+		return false, false, contentH
+	}
+	viewH = contentH - st.MaxY()
 	if viewH <= 0 {
 		viewH = contentH
 	}
-	return st.Y > 0.5, st.MaxY > 0.5 && st.Y < st.MaxY-0.5, viewH
+	return st.Y() > 0.5, st.MaxY() > 0.5 && st.Y() < st.MaxY()-0.5, viewH
 }
 
 // edgeFade is how strong the blur is d points into the band: 1 at the
@@ -446,8 +513,9 @@ func rowFade(rowTop, rowH, viewH float32, top, bottom bool, band float32) float3
 // it scrolls; the row itself keeps its key and behaviour. A page switch
 // pauses the blur: both pages are moving and re-rasterising blurred rows
 // for 240ms would cost more than the fade shows.
-func (a *rakko) fadedRow(c *ui.Context, id string, rowTop, rowH, viewH float32, top, bottom bool, band float32, children func()) {
-	row := ui.Column(c.Key(id + "-fade")).Height(rowH)
+func (a *rakko) fadedRow(id string, rowTop, rowH, viewH float32, top, bottom bool, band float32, children func()) {
+	c := ui.Current()
+	row := ui.Column().Key(id + "-fade").Style(s.Height(rowH))
 	if a.win == nil || a.tabPhase(c.Now()) >= 1 {
 		if t := rowFade(rowTop, rowH, viewH, top, bottom, band); t > 0 {
 			sigma := band * edgeBlurPerPT * t

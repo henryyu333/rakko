@@ -303,7 +303,7 @@ func TestShortcutConfirmClickOutsideCancels(t *testing.T) {
 	if !hasConfirm(a) {
 		t.Fatal("the letter did not ask")
 	}
-	view.ClickAt(40, appprefs.DefaultHeight-40) // an empty part of the window
+	view.ClickAt(ui.Point{X: 40, Y: appprefs.DefaultHeight - 40}) // an empty part of the window
 	view.Frame()
 	if hasConfirm(a) || a.prefsFeature().Recording() != appprefs.ShortcutNone {
 		t.Fatalf("the click kept the question: %+v %v", confirmValue(a), a.prefsFeature().Recording())
@@ -382,7 +382,7 @@ func TestShortcutRecordingClickCancels(t *testing.T) {
 		t.Fatal(err)
 	}
 	view.Frame()
-	view.ClickAt(appprefs.DefaultWidth-80, appprefs.DefaultHeight-60)
+	view.ClickAt(ui.Point{X: appprefs.DefaultWidth - 80, Y: appprefs.DefaultHeight - 60})
 	view.Frame()
 	if a.prefsFeature().Recording() != appprefs.ShortcutNone {
 		t.Fatal("a click outside the keycaps did not cancel")
@@ -747,6 +747,7 @@ func TestSettingsAboutUpdateButton(t *testing.T) {
 
 	// So does a copy that cannot update, before any check can run.
 	launchSeams.UpdateSeams = seamsFor(false)
+	a.repaintPrefs()
 	view.Frame()
 	_ = view.Click("检查更新")
 	view.Frame()
@@ -1067,7 +1068,7 @@ func TestShortcutClearButtonUnbinds(t *testing.T) {
 	openSettingsPage(t, view, "快捷键")
 
 	// No pointer on the row: the × is not built, so nothing to click.
-	view.Move(4, appprefs.DefaultHeight/2)
+	view.MoveTo(ui.Point{X: 4, Y: appprefs.DefaultHeight / 2})
 	view.Frame()
 	if _, ok := view.Find(l.SettingsShortcutClear()); ok {
 		t.Fatal("the × showed without hovering the row")
@@ -1077,7 +1078,7 @@ func TestShortcutClearButtonUnbinds(t *testing.T) {
 	if !ok {
 		t.Fatalf("the toggle row did not draw: %v", view.Texts())
 	}
-	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	view.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	view.Frame()
 	if _, ok := view.Find(l.SettingsShortcutClear()); !ok {
 		t.Fatalf("hovering the set row did not show ×: %v", view.Texts())
@@ -1125,7 +1126,7 @@ func TestShortcutClearWhileRecording(t *testing.T) {
 	if !ok {
 		t.Fatalf("the recording row did not show ×: %v", view.Texts())
 	}
-	view.ClickAt(clear.X+clear.W/2, clear.Y+clear.H/2)
+	view.ClickAt(ui.Point{X: clear.X + clear.W/2, Y: clear.Y + clear.H/2})
 	view.Frame()
 	if a.prefsFeature().Recording() != appprefs.ShortcutNone {
 		t.Fatal("the × left the row recording")

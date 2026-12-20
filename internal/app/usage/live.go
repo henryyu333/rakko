@@ -18,7 +18,7 @@ type LiveCard interface {
 	// Size is the shell box the card needs at the current notch geometry.
 	Size() (w, h float32)
 	// Draw paints the card inside that box; k is the peek's progress.
-	Draw(c *ui.Context, w, h, k float32) ui.Element
+	Draw(w, h, k float32) ui.Element
 	// StatusLine is the card's one spoken sentence.
 	StatusLine(l locales.Messages) string
 }

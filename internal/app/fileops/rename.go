@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -81,8 +82,9 @@ func resolvePath(p string) string {
 }
 
 // renameUI is the window's session state, kept on the rakko as a.rn so
-// the module can watch it while the window is up. Inputs live here, not
-// in closures, so the view rebuild reads the latest text each frame.
+// the module can watch it while the window is up. The plain fields are the
+// logic's copy; the signals below publish the same values to the retained
+// window, created once and preserved across language changes.
 type renameUI struct {
 	f            *Feature
 	host         Host
@@ -91,19 +93,88 @@ type renameUI struct {
 	prevPID      int
 	items        []store.Item
 	mode         int // segmented index into renameMode
+	modeSig      *ui.Signal[int]
 	find         string
 	replace      string
 	addText      string
-	addSeg       int // 0 = 加在名称前, 1 = 名称后
 	fmtName      string
 	fmtStartText string
+	findSig      *ui.Signal[string]
+	replaceSig   *ui.Signal[string]
+	addTextSig   *ui.Signal[string]
+	fmtNameSig   *ui.Signal[string]
+	fmtStartSig  *ui.Signal[string]
+	addSeg       int // 0 = 加在名称前, 1 = 名称后
 	digitsSeg    int // 0–3 → 1–4 位
 	posSeg       int // 0 = 序号在名称前, 1 = 名称后
-	scroll       ui.ScrollState
+	addSegSig    *ui.Signal[int]
+	digitsSegSig *ui.Signal[int]
+	posSegSig    *ui.Signal[int]
+	scroll       *ui.ScrollState
 	booted       bool        // first frame focused the mode's first field
 	done         *renameDone // last applied batch, while undo remains open
-	undoUntil    time.Time   // the panel's 撤销 pill shows until then
-	err          string      // apply/undo failure shown inline
+	doneSig      *ui.Signal[*renameDone]
+	undoUntil    time.Time // the panel's 撤销 pill shows until then
+	err          string    // apply/undo failure shown inline
+	errSig       *ui.Signal[string]
+	previewRev   *ui.Signal[int]
+}
+
+// ensureSignals creates the session's signals from its fields the first
+// time a view or operation needs them.
+func (r *renameUI) ensureSignals() {
+	if r.modeSig != nil {
+		return
+	}
+	r.modeSig = ui.NewSignal(r.mode)
+	r.findSig = ui.NewSignal(r.find)
+	r.replaceSig = ui.NewSignal(r.replace)
+	r.addTextSig = ui.NewSignal(r.addText)
+	r.fmtNameSig = ui.NewSignal(r.fmtName)
+	r.fmtStartSig = ui.NewSignal(r.fmtStartText)
+	r.addSegSig = ui.NewSignal(r.addSeg)
+	r.digitsSegSig = ui.NewSignal(r.digitsSeg)
+	r.posSegSig = ui.NewSignal(r.posSeg)
+	r.scroll = ui.NewScrollState()
+	r.doneSig = ui.NewSignal(r.done)
+	r.errSig = ui.NewSignal(r.err)
+	r.previewRev = ui.NewSignal(0)
+}
+
+func setSignal[T comparable](sig *ui.Signal[T], v T) {
+	if sig.Peek() != v {
+		sig.Set(v)
+	}
+}
+
+// syncFromFields copies the session's plain inputs into its signals. It is
+// used after resets and by tests that place the session directly; live
+// field edits already update the signals they came from.
+func (r *renameUI) syncFromFields() {
+	r.ensureSignals()
+	setSignal(r.modeSig, r.mode)
+	setSignal(r.findSig, r.find)
+	setSignal(r.replaceSig, r.replace)
+	setSignal(r.addTextSig, r.addText)
+	setSignal(r.fmtNameSig, r.fmtName)
+	setSignal(r.fmtStartSig, r.fmtStartText)
+	setSignal(r.addSegSig, r.addSeg)
+	setSignal(r.digitsSegSig, r.digitsSeg)
+	setSignal(r.posSegSig, r.posSeg)
+	setSignal(r.doneSig, r.done)
+	setSignal(r.errSig, r.err)
+}
+
+func (r *renameUI) bumpPreview() {
+	r.ensureSignals()
+	r.previewRev.Set(r.previewRev.Peek() + 1)
+}
+
+// refresh republishes direct field edits made by tests and updates the
+// live preview, matching one old immediate-mode frame.
+func (r *renameUI) refresh() {
+	r.syncFromFields()
+	r.bumpPreview()
 }
 
 // renameUndoLife is how long the panel's completion pill keeps its 撤销
@@ -172,10 +243,12 @@ func (r *renameUI) setErr(msg string) {
 // own case, where an inline message would be invisible.
 func (r *renameUI) fail(msg string) {
 	r.err = msg
+	r.syncFromFields()
 	if r.win != nil {
 		r.repaint()
 		return
 	}
+	r.f.bumpPill()
 	r.host.ToastError(msg, time.Now().Add(8*time.Second))
 }
 
@@ -201,9 +274,11 @@ func undoErr(l locales.Messages, ops []renameOp, err error) string {
 	return l.RenameUndoFailed(err.Error())
 }
 
-// repaint redraws the rename window and the panel (the 撤销 pill lives
-// there), skipping whichever is not up.
+// repaint publishes the session's state to the retained views and asks
+// the window and panel to draw again.
 func (r *renameUI) repaint() {
+	r.syncFromFields()
+	r.f.bumpPill()
 	if r.win != nil {
 		r.win.Invalidate()
 	}
@@ -354,8 +429,11 @@ func (f *Feature) OpenRename(items []store.Item) {
 	r.addText, r.addSeg = "", 1
 	r.fmtName, r.fmtStartText, r.digitsSeg, r.posSeg = "", "1", 0, 1
 	r.done, r.undoUntil, r.err, r.booted = nil, time.Time{}, "", false
+	r.syncFromFields()
+	r.bumpPreview()
 	f.host.ReleaseKeys()
 	if r.win != nil {
+		r.repaint()
 		r.seams.Activate()
 		r.seams.Show(r.win)
 		r.seams.Focus(r.win)
@@ -434,6 +512,7 @@ func (r *renameUI) onClose() {
 	r.win = nil
 	if r.done != nil {
 		r.undoUntil = time.Now().Add(renameUndoLife)
+		r.f.bumpPill()
 	}
 	if r.host.Quitting() {
 		return
@@ -446,122 +525,179 @@ func (r *renameUI) onClose() {
 // renameUndoPill is the completion prompt: 「已重新命名 N 项」 with 撤销 in
 // the panel's toast stack, so the undo outlives the window. It stays for
 // renameUndoLife and disappears on its own after that.
-func (f *Feature) RenameUndoPill(c *ui.Context) {
+func (f *Feature) RenameUndoPill() {
 	if f == nil {
 		return
 	}
-	r := f.rn
-	if r == nil || r.done == nil || r.undoUntil.IsZero() || c.Now().After(r.undoUntil) {
-		return
-	}
-	l := l10n.Loc(c)
-	p := ui.Row(c.Key("pill-rename-undo")).Height(30).Padding(0, 8, 0, 14).Radius(15).
-		AlignItems(ui.Center).Gap(8).Background(fill2)
-	p.Children(func() {
-		ui.Text(c, l.RenameDoneCount(len(r.done.ops))).SingleLine().FontSize(11).TextColor(ink)
-		if ui.Button(c, l.RenameUndo()).Label(l.RenameUndoLabel()).Clicked() {
-			r.undo()
+	f.ensureSignals()
+	ui.Dynamic(func() {
+		_ = f.pillRev.Get()
+		c := ui.Current()
+		r := f.rn
+		if r == nil || r.done == nil || r.undoUntil.IsZero() || c.Now().After(r.undoUntil) {
+			return
 		}
+		l := l10n.Loc()
+		p := ui.Row().Key("pill-rename-undo").Style(s.Height(30), s.Padding(0, 8, 0, 14), s.Radius(15), s.Align(s.Center), s.Gap(8), s.Background(fill2))
+		p.Children(func() {
+			ui.Text(l.RenameDoneCount(len(r.done.ops))).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(ink))
+			ui.Button(l.RenameUndo()).Label(l.RenameUndoLabel()).OnClick(func() {
+				r.undo()
+			})
+		})
 	})
 }
 
-// renameView draws the window each frame: the drawn title bar (centered
-// like the Settings mock), the three-way segment, that mode's inputs, the
-// live preview, and 取消/改名. The done state replaces the form with the
-// result and 撤销/完成.
-func (r *renameUI) view(c *ui.Context) {
+// renameView draws the window: the drawn title bar (centered like the
+// Settings mock), the three-way segment, that mode's inputs, the live
+// preview, and 取消/改名. The done state replaces the form with the result
+// and 撤销/完成.
+func (r *renameUI) view() {
+	r.ensureSignals()
+	c := ui.Current()
 	c.SetTheme(theme.SettingsThemeFor(l10n.ForWindows))
-	c.Root().Background(theme.SettingsBackground)
+	c.Root().Style(s.Background(theme.SettingsBackground))
 	if r.win == nil {
 		return
 	}
-	c.OnShortcut(0, ui.KeyEscape, r.win.Close)
-	c.OnShortcut(ui.Cmd, ui.KeyW, r.win.Close)
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if r.win != nil {
+			r.win.Close()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() {
+		if r.win != nil {
+			r.win.Close()
+		}
+	})
 	applyOrClose := func() {
 		if r.done != nil {
-			r.win.Close()
+			if r.win != nil {
+				r.win.Close()
+			}
 		} else {
 			r.apply()
 		}
 	}
-	c.OnShortcut(0, ui.KeyEnter, applyOrClose)
-	l := l10n.Loc(c)
-	ui.Column(c.Key("win")).Fill().Children(func() {
+	ui.Shortcut(0, ui.KeyEnter, applyOrClose)
+	l := l10n.Loc()
+	ui.Column().Key("win").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		bar := c.TitleBar()
-		ui.Row(c.Key("titlebar")).Height(float32(max(bar.Height, 38))).FillWidth().
-			AlignItems(ui.Center).Justify(ui.Center).Padding(0, bar.Right, 0, bar.Left).
-			DragWindow().Children(func() {
-			settingsui.Text(c, renameTitleIn(l, len(r.items)), 13).SingleLine().FontWeight(700).TextColor(ink2)
+		ui.Row().Key("titlebar").Style(
+			s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				b := bar.Get()
+				return s.Of(
+					s.Height(max(float32(b.Height), 38)),
+					s.Padding(0, float32(b.Right), 0, float32(b.Left)),
+				)
+			}),
+		).DragWindow().Children(func() {
+			settingsui.Text(renameTitleIn(l, len(r.items)), 13).Style(
+				s.SingleLine(true), s.FontWeight(s.Weight(700)), s.TextColor(ink2),
+			)
 		})
-		if r.done != nil {
-			r.doneView(c)
-			return
-		}
-		ui.Column(c.Key("body")).Padding(0, 16, 12, 16).Gap(10).Fill().Children(func() {
-			if sg := settingsui.SegmentedWidth(c, "mode", l.RenameModeLabel(), &r.mode, true,
-				l.RenameModeReplace(), l.RenameModeAdd(), l.RenameModeFormat()); sg.Changed() {
-				r.booted = false
+		ui.Dynamic(func() {
+			_ = r.doneSig.Get()
+			if d := r.done; d != nil {
+				r.doneView(d)
+				return
 			}
-			r.inputSection(c)
-			r.previewSection(c)
-			if r.err != "" {
-				ui.Text(c, r.err).FontSize(11).TextColor(danger).Padding(0, 2, 0, 2)
-			}
-			r.buttons(c, applyOrClose)
+			r.formView(applyOrClose)
 		})
 	})
 	r.booted = true
 }
 
+// formView is the editable part of the window, kept mounted while the
+// fields change so typing keeps the editor's focus.
+func (r *renameUI) formView(applyOrClose func()) {
+	l := l10n.Loc()
+	ui.Column().Key("body").Style(s.Padding(0, 16, 12, 16), s.Gap(10), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		sg := settingsui.SegmentedWidth("mode", l.RenameModeLabel(), r.modeSig, true,
+			l.RenameModeReplace(), l.RenameModeAdd(), l.RenameModeFormat())
+		sg.OnChange(func() {
+			r.mode = r.modeSig.Peek()
+			r.booted = false
+			r.bumpPreview()
+		})
+		ui.DynamicOn(r.modeSig.Get, func(mode int) {
+			r.inputSection(mode)
+		})
+		ui.Dynamic(func() {
+			_ = r.previewRev.Get()
+			r.previewSection()
+		})
+		ui.Show(func() bool { return r.errSig.Get() != "" }, func() {
+			ui.Text(func() string { return r.errSig.Get() }).Style(s.FontSize(11), s.TextColor(danger), s.Padding(0, 2, 0, 2))
+		})
+		ui.Dynamic(func() {
+			_ = r.previewRev.Get()
+			r.buttons(applyOrClose)
+		})
+	})
+}
+
 // renameFieldRow is one form row in the new Settings row frame: 44pt minimum
 // height, 7/14 padding, 13pt regular title, 14pt gap to the control.
-func renameFieldRow(c *ui.Context, key, label string, fn func()) {
-	settingsui.RowLine(c, key).Children(func() {
-		settingsui.RowText(c, label, "")
+func renameFieldRow(key, label string, fn func()) {
+	settingsui.RowLine(key).Children(func() {
+		settingsui.RowText(label, "")
 		fn()
 	})
 }
 
 // inputSection renders the active mode's card with the new Settings group
 // card (12pt corners, #17181B) and 1pt hairlines between its rows.
-func (r *renameUI) inputSection(c *ui.Context) {
-	l := l10n.Loc(c)
-	ui.Column(c.Key("rename-input-card")).Radius(12).Background(theme.SettingsCardBackground).
-		FillWidth().Clip().Children(func() {
-		switch renameMode(r.mode) {
+func (r *renameUI) inputSection(mode int) {
+	l := l10n.Loc()
+	ui.Column().Key("rename-input-card").Style(s.Radius(12), s.Background(theme.SettingsCardBackground), s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
+		switch renameMode(mode) {
 		case ModeReplace:
-			renameFieldRow(c, "rn-find", l.RenameFindRow(), func() {
-				r.field(c, "rn-find-in", &r.find, l.RenameFindPlaceholder())
+			renameFieldRow("rn-find", l.RenameFindRow(), func() {
+				r.field("rn-find-in", &r.find, r.findSig, l.RenameFindPlaceholder(), true)
 			})
-			settingsui.Sep(c, "rn-find")
-			renameFieldRow(c, "rn-with", l.RenameWithRow(), func() {
-				r.field(c, "rn-with-in", &r.replace, l.RenameWithPlaceholder())
+			settingsui.Sep("rn-find")
+			renameFieldRow("rn-with", l.RenameWithRow(), func() {
+				r.field("rn-with-in", &r.replace, r.replaceSig, l.RenameWithPlaceholder(), false)
 			})
 		case ModeAdd:
-			renameFieldRow(c, "rn-add", l.RenameAddRow(), func() {
-				r.field(c, "rn-add-in", &r.addText, l.RenameAddPlaceholder())
+			renameFieldRow("rn-add", l.RenameAddRow(), func() {
+				r.field("rn-add-in", &r.addText, r.addTextSig, l.RenameAddPlaceholder(), true)
 			})
-			settingsui.Sep(c, "rn-add")
-			renameFieldRow(c, "rn-addpos", l.RenamePositionRow(), func() {
-				settingsui.Segmented(c, "rn-addpos", l.RenameAddPosLabel(), &r.addSeg,
+			settingsui.Sep("rn-add")
+			renameFieldRow("rn-addpos", l.RenamePositionRow(), func() {
+				sg := settingsui.Segmented("rn-addpos", l.RenameAddPosLabel(), r.addSegSig,
 					l.RenameBefore(), l.RenameAfter())
+				sg.OnChange(func() {
+					r.addSeg = r.addSegSig.Peek()
+					r.bumpPreview()
+				})
 			})
 		default: // ModeFormat
-			renameFieldRow(c, "rn-name", l.RenameNameRow(), func() {
-				r.field(c, "rn-name-in", &r.fmtName, l.RenameNamePlaceholder())
+			renameFieldRow("rn-name", l.RenameNameRow(), func() {
+				r.field("rn-name-in", &r.fmtName, r.fmtNameSig, l.RenameNamePlaceholder(), true)
 			})
-			settingsui.Sep(c, "rn-name")
-			renameFieldRow(c, "rn-start", l.RenameStartRow(), func() {
-				r.field(c, "rn-start-in", &r.fmtStartText, "1")
+			settingsui.Sep("rn-name")
+			renameFieldRow("rn-start", l.RenameStartRow(), func() {
+				r.field("rn-start-in", &r.fmtStartText, r.fmtStartSig, "1", false)
 			})
-			settingsui.Sep(c, "rn-start")
-			renameFieldRow(c, "rn-digits", l.RenameDigitsRow(), func() {
-				settingsui.Segmented(c, "rn-digits", l.RenameDigitsLabel(), &r.digitsSeg, "1", "2", "3", "4")
+			settingsui.Sep("rn-start")
+			renameFieldRow("rn-digits", l.RenameDigitsRow(), func() {
+				sg := settingsui.Segmented("rn-digits", l.RenameDigitsLabel(), r.digitsSegSig, "1", "2", "3", "4")
+				sg.OnChange(func() {
+					r.digitsSeg = r.digitsSegSig.Peek()
+					r.bumpPreview()
+				})
 			})
-			settingsui.Sep(c, "rn-digits")
-			renameFieldRow(c, "rn-pos", l.RenamePosRow(), func() {
-				settingsui.Segmented(c, "rn-pos", l.RenamePosLabel(), &r.posSeg,
+			settingsui.Sep("rn-digits")
+			renameFieldRow("rn-pos", l.RenamePosRow(), func() {
+				sg := settingsui.Segmented("rn-pos", l.RenamePosLabel(), r.posSegSig,
 					l.RenameBefore(), l.RenameAfter())
+				sg.OnChange(func() {
+					r.posSeg = r.posSegSig.Peek()
+					r.bumpPreview()
+				})
 			})
 		}
 	})
@@ -570,14 +706,14 @@ func (r *renameUI) inputSection(c *ui.Context) {
 // field is one right-aligned single-line input inside a settingsRow:
 // Enter applies the rename and Escape closes the window, the same keys
 // the buttons answer — an input keeps them to itself otherwise.
-func (r *renameUI) field(c *ui.Context, key string, value *string, placeholder string) {
-	in := ui.TextInputBase(c.Key(key), value).Width(180).FontSize(13).TextColor(ink).
-		Placeholder(placeholder).Label(placeholder)
-	if !r.booted && (renameMode(r.mode) == ModeReplace && key == "rn-find-in" ||
-		renameMode(r.mode) == ModeAdd && key == "rn-add-in" ||
-		renameMode(r.mode) == ModeFormat && key == "rn-name-in") {
-		in.Focus()
-	}
+func (r *renameUI) field(key string, value *string, sig *ui.Signal[string], placeholder string, first bool) {
+	c := ui.Current()
+	in := ui.TextInputBase(sig)
+	in.Placeholder(placeholder)
+	in.OnChange(func() {
+		*value = sig.Peek()
+		r.bumpPreview()
+	})
 	in.OnTextKey(func(k ui.TextKey) bool {
 		switch k.Key {
 		case ui.KeyEnter:
@@ -591,42 +727,48 @@ func (r *renameUI) field(c *ui.Context, key string, value *string, placeholder s
 		}
 		return false
 	})
+	if first && !r.booted {
+		in.AutoFocus()
+		r.booted = true
+	}
+	in.Key(key).Style(s.Width(180), s.FontSize(13), s.TextColor(ink), s.CaretColor(func() s.Color { return c.Theme().Accent })).Label(placeholder)
 }
 
 // previewSection is the live old → new list: conflicts render in danger
 // red with their reason, unchanged rows dim. The list scrolls inside its
 // card when the batch is long.
-func (r *renameUI) previewSection(c *ui.Context) {
-	l := l10n.Loc(c)
+func (r *renameUI) previewSection() {
+	l := l10n.Loc()
 	pl := r.plan()
 	// The preview takes whatever height the mode's card leaves, so the
 	// format mode's four rows never push 改名 below the window: the list
 	// scrolls inside its card instead.
-	ui.Column(c.Key("sec-preview")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		settingsui.Text(c, l.RenamePreview(), 12).SingleLine().FontWeight(700).TextColor(theme.SettingsInkMuted).Padding(0, 4, 7, 4)
-		ui.Column(c.Key("card-preview")).Radius(12).Background(theme.SettingsCardBackground).
-			FillWidth().Grow(1).MinHeight(0).Clip().Children(func() {
-			ui.Scroll(c.Key("rn-preview")).FillWidth().Height(90).TrackScroll(&r.scroll).Children(func() {
-				ui.Column(c.Key("rn-rows")).FillWidth().Children(func() {
+	ui.Column().Key("sec-preview").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+		settingsui.Text(l.RenamePreview(), 12).Style(
+			s.SingleLine(true), s.FontWeight(s.Weight(700)),
+			s.TextColor(theme.SettingsInkMuted), s.Padding(0, 4, 7, 4),
+		)
+		ui.Column().Key("card-preview").Style(s.Radius(12), s.Background(theme.SettingsCardBackground), s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+			ui.ScrollView().Key("rn-preview").Style(s.Width(s.Fill), s.Height(90)).TrackScroll(r.scroll).Children(func() {
+				ui.Column().Key("rn-rows").Style(s.Width(s.Fill)).Children(func() {
 					for i, row := range pl.rows {
 						if i > 0 {
-							settingsui.Sep(c, "rn-"+row.item.ID)
+							settingsui.Sep("rn-" + row.item.ID)
 						}
-						rowEl := ui.Row(c.Key("rn-row-"+row.item.ID)).AlignItems(ui.Center).Gap(8).
-							MinHeight(30).Padding(0, 14).FillWidth()
+						rowEl := ui.Row().Key("rn-row-"+row.item.ID).Style(s.Align(s.Center), s.Gap(8), s.MinHeight(30), s.Padding(0, 14), s.Width(s.Fill))
 						rowEl.Children(func() {
-							settingsui.Text(c, row.oldName, 12).SingleLine().TextColor(ink2)
-							settingsui.Text(c, "→", 12).SingleLine().TextColor(theme.SettingsInkMuted)
+							settingsui.Text(row.oldName, 12).Style(s.SingleLine(true), s.TextColor(ink2))
+							settingsui.Text("→", 12).Style(s.SingleLine(true), s.TextColor(theme.SettingsInkMuted))
 							newColor := ink
 							if row.warn != "" {
 								newColor = danger
 							} else if row.newName == row.oldName {
 								newColor = theme.SettingsInkMuted
 							}
-							settingsui.Text(c, row.newName, 12).SingleLine().TextColor(newColor)
-							ui.Box(c).Grow(1)
+							settingsui.Text(row.newName, 12).Style(s.SingleLine(true), s.TextColor(newColor))
+							ui.Box().Style(s.Grow(1))
 							if row.warn != "" {
-								settingsui.Text(c, row.warn, 11).SingleLine().TextColor(danger)
+								settingsui.Text(row.warn, 11).Style(s.SingleLine(true), s.TextColor(danger))
 							}
 						})
 					}
@@ -649,7 +791,7 @@ func (r *renameUI) previewSection(c *ui.Context) {
 			if pl.conflicts > 0 {
 				color = danger
 			}
-			settingsui.Text(c, foot, 11.5).TextColor(color).Padding(4, 14, 0, 14)
+			settingsui.Text(foot, 11.5).Style(s.TextColor(color), s.Padding(4, 14, 0, 14))
 		}
 	})
 }
@@ -657,13 +799,13 @@ func (r *renameUI) previewSection(c *ui.Context) {
 // buttons is the footer row: 取消 on the left's right side pair as macOS
 // dialogs do — 取消 secondary, 改名 the accented default (Enter), greyed
 // while anything blocks the batch.
-func (r *renameUI) buttons(c *ui.Context, apply func()) {
-	l := l10n.Loc(c)
+func (r *renameUI) buttons(apply func()) {
+	l := l10n.Loc()
 	blocked := r.blocked(r.plan())
-	ui.Row(c.Key("rn-buttons")).FillWidth().Justify(ui.End).Gap(8).Padding(4, 0, 0, 0).Children(func() {
-		settingsui.Button(c, "cancel", l.RenameCancel(), false, func() { r.win.Close() }).
+	ui.Row().Key("rn-buttons").Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8), s.Padding(4, 0, 0, 0)).Children(func() {
+		settingsui.Button("cancel", l.RenameCancel(), false, func() { r.win.Close() }).
 			Label(l.RenameCancelLabel())
-		settingsui.Button(c, "apply", l.RenameApply(), true, apply).
+		settingsui.Button("apply", l.RenameApply(), true, apply).
 			Disabled(blocked).Label(l.RenameApplyLabel())
 	})
 }
@@ -671,18 +813,21 @@ func (r *renameUI) buttons(c *ui.Context, apply func()) {
 // doneView replaces the form after a batch applied: the completion line
 // with 撤销 (which restores the original names and stays available until
 // used or a new batch applies) and 完成 to close. Enter/Esc close here.
-func (r *renameUI) doneView(c *ui.Context) {
-	l := l10n.Loc(c)
-	ui.Column(c.Key("done")).Fill().Center().Gap(14).Children(func() {
-		settingsui.Text(c, l.RenameDoneCount(len(r.done.ops)), 15).FontWeight(700).TextColor(ink)
-		settingsui.Text(c, l.RenameDoneSynced(), 11.5).TextColor(theme.SettingsInkMuted)
-		if r.err != "" {
-			settingsui.Text(c, r.err, 11.5).TextColor(danger).Padding(0, 24, 0, 24)
-		}
-		ui.Row(c.Key("done-buttons")).Gap(8).Children(func() {
-			settingsui.Button(c, "undo", l.RenameUndo(), false, r.undo).
+func (r *renameUI) doneView(d *renameDone) {
+	l := l10n.Loc()
+	ui.Column().Key("done").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(14)).Children(func() {
+		settingsui.Text(l.RenameDoneCount(len(d.ops)), 15).Style(s.FontWeight(s.Weight(700)), s.TextColor(ink))
+		settingsui.Text(l.RenameDoneSynced(), 11.5).Style(s.TextColor(theme.SettingsInkMuted))
+		ui.Show(func() bool { return r.errSig.Get() != "" }, func() {
+			ui.Text(func() string { return r.errSig.Get() }).Style(
+				s.FontSize(11.5), s.FixedLineHeight(settingsui.Line(11.5)),
+				s.TextColor(danger), s.Padding(0, 24, 0, 24),
+			)
+		})
+		ui.Row().Key("done-buttons").Style(s.Gap(8)).Children(func() {
+			settingsui.Button("undo", l.RenameUndo(), false, r.undo).
 				Label(l.RenameUndoThisLabel())
-			settingsui.Button(c, "done", l.RenameDoneClose(), true, func() { r.win.Close() }).
+			settingsui.Button("done", l.RenameDoneClose(), true, func() { r.win.Close() }).
 				Label(l.RenameDoneCloseLabel())
 		})
 	})

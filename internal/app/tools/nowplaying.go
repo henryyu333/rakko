@@ -10,6 +10,7 @@ import (
 
 	_ "golang.org/x/image/webp"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
@@ -55,11 +56,11 @@ type NowPlaying struct {
 	// snap is the last state the UI was invalidated for; comparing new
 	// states against it keeps the redraw rate tied to visible changes.
 	snap      npSnap
-	art       *ui.Bitmap // artwork or app icon of the current track
-	artIsIcon bool       // art is the app icon fallback, not the cover
-	artColor  ui.Color   // the artwork's average colour: EQ bars
-	artDone   string     // artID decoded once (success or undecodable blob)
-	iconFor   string     // artID whose app-icon fallback was looked up
+	art       *ui.Bitmap  // artwork or app icon of the current track
+	artIsIcon bool        // art is the app icon fallback, not the cover
+	artColor  style.Color // the artwork's average colour: EQ bars
+	artDone   string      // artID decoded once (success or undecodable blob)
+	iconFor   string      // artID whose app-icon fallback was looked up
 
 	// iconPNGs caches app icons by bundle id: the fallback is looked up
 	// once per app, not once per track.
@@ -429,8 +430,9 @@ func (m *NowPlaying) Stop() {
 	m.artDone, m.iconFor = "", ""
 	m.optUntil = time.Time{}
 	m.posNext = time.Time{}
-	if m.music != nil {
+	if m.music != nil && m.music.seek.drag {
 		m.music.seek.drag = false
+		m.music.seek.changed()
 	}
 	m.invalidate(npSnap{})
 }

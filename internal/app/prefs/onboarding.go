@@ -18,6 +18,7 @@ package prefs
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/icons"
@@ -134,6 +135,7 @@ func (o *Onboarding) GoTo(step int) {
 	steps := o.Steps()
 	o.Step = min(max(step, 0), len(steps)-1)
 	o.f.saveOnboarding(steps[o.Step])
+	o.f.bumpRev()
 	o.f.host.InvalidatePanel()
 }
 
@@ -190,6 +192,7 @@ func (f *Feature) OnboardingDone() {
 		s.Onboarding.Step = ""
 	})
 	f.SyncOnboardingKeys()
+	f.bumpRev()
 	f.host.InvalidatePanel()
 }
 
@@ -222,32 +225,37 @@ func (o *Onboarding) Title() string   { return o.f.host.Loc().OnboardingPageTitl
 func (o *Onboarding) Enabled() bool   { return o.f.OnboardingPending() }
 func (o *Onboarding) Navless() bool   { return true }
 func (o *Onboarding) FullBleed() bool { return true }
-func (o *Onboarding) Icon(c *ui.Context, _ bool) ui.Element {
-	return ui.Icon(c, icons.TrayNav)
+func (o *Onboarding) Icon(_ bool) ui.Element {
+	return ui.Icon(icons.TrayNav)
 }
-func (o *Onboarding) Actions(c *ui.Context) []ui.Element { return nil }
+func (o *Onboarding) Actions() []ui.Element { return nil }
 
 // body draws the whole page area the sheet gives a full-bleed page: the
 // 22pt action row (progress dots and 跳过), then the 144pt step over a 30pt
 // button row, all inside the 416-pt content box.
-func (o *Onboarding) Body(c *ui.Context, _ bool, _ bool) ui.Element {
-	l := l10n.Loc(c)
-	ui.Column(c.Key("onb")).FillWidth().Grow(1).Children(func() {
-		o.actionRow(c, l)
-		ui.Box(c.Key("onb-gap")).Height(theme.PageActionGap)
-		ui.Column(c.Key("onb-step")).FillWidth().Height(onbStepH).Clip().Children(func() {
-			switch o.Current() {
-			case OnbStepIntro:
-				o.stepIntro(c, l)
-			case OnbStepMove:
-				o.stepMove(c, l)
-			case OnbStepPerms:
-				o.stepPerms(c, l)
-			}
+func (o *Onboarding) Body(_ bool, _ bool) ui.Element {
+	f := o.f
+	root := ui.Column().Key("onb").Style(style.Width(style.Fill), style.Grow(1))
+	root.Children(func() {
+		ui.Dynamic(func() {
+			_ = f.rev.Get()
+			l := l10n.Loc()
+			o.actionRow(l)
+			ui.Box().Key("onb-gap").Style(style.Height(theme.PageActionGap))
+			ui.Column().Key("onb-step").Style(style.Width(style.Fill), style.Height(onbStepH), style.Overflow(style.Clip)).Children(func() {
+				switch o.Current() {
+				case OnbStepIntro:
+					o.stepIntro(l)
+				case OnbStepMove:
+					o.stepMove(l)
+				case OnbStepPerms:
+					o.stepPerms(l)
+				}
+			})
+			o.buttonRow(l)
 		})
-		o.buttonRow(c, l)
 	})
-	return ui.Box(c).Size(0, 0)
+	return root
 }
 
 // onbStepH is the step area: the 174pt content box keeps 30pt for the
@@ -256,61 +264,61 @@ const onbStepH = 144
 
 // actionRow is the page's own 22pt row: the step dots on the left, 跳过 on
 // the right.
-func (o *Onboarding) actionRow(c *ui.Context, l locales.Messages) {
+func (o *Onboarding) actionRow(l locales.Messages) {
 	f := o.f
-	row := ui.Row(c.Key("onb-acts")).Height(theme.PageActionH).FillWidth().AlignItems(ui.Center)
+	row := ui.Row().Key("onb-acts").Style(style.Height(theme.PageActionH), style.Width(style.Fill), style.Align(style.Center))
 	row.Children(func() {
-		ui.Row(c.Key("onb-dots")).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("onb-dots").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 			for i := range o.Steps() {
-				dot := ui.Box(c.Key(i)).Height(5).Radius(3)
+				attrs := []style.Attr{style.Height(5), style.Radius(3)}
 				switch {
 				case i < o.Step:
-					dot.Width(5).Background(theme.Progress.Alpha(0.45))
+					attrs = append(attrs, style.Width(5), style.Background(theme.Progress.Alpha(0.45)))
 				case i == o.Step:
-					dot.Width(15).Background(theme.Progress.Alpha(0.82))
+					attrs = append(attrs, style.Width(15), style.Background(theme.Progress.Alpha(0.82)))
 				default:
-					dot.Width(5).Background(theme.Progress.Alpha(0.22))
+					attrs = append(attrs, style.Width(5), style.Background(theme.Progress.Alpha(0.22)))
 				}
+				ui.Box().Key(i).Style(attrs...)
 			}
 		})
-		ui.Box(c.Key("onb-acts-mid")).Grow(1)
-		skip := ui.ButtonBase(c.Key("onb-skip")).Height(20).Padding(0, 6, 0, 6).Radius(10).
-			Label(l.OnboardingSkip()).Tooltip(l.OnboardingSkip()).Center()
-		if skip.Hovered() {
-			skip.Background(theme.Fill1)
-		}
+		ui.Box().Key("onb-acts-mid").Style(style.Grow(1))
+		skip := ui.ButtonBase().Key("onb-skip").Style(
+			style.Height(20), style.Padding(0, 6, 0, 6), style.Radius(10),
+			style.Align(style.Center), style.Justify(style.Center),
+			style.Hover(style.Background(theme.Fill1)),
+		).Label(l.OnboardingSkip()).Tooltip(l.OnboardingSkip())
 		skip.Children(func() {
-			ui.Text(c, l.OnboardingSkip()).FontSize(10.5).FontWeight(600).TextColor(theme.Ink2)
+			ui.Text(l.OnboardingSkip()).Style(style.FontSize(10.5), style.FontWeight(style.Weight(600)), style.TextColor(theme.Ink2))
 		})
-		if skip.Clicked() {
+		skip.OnClick(func() {
 			f.OnboardingSkip()
-		}
+		})
 	})
 }
 
 // stepIntro is 住在刘海里: the neutral otter, the title, the keycaps of
 // the toggle shortcut and the one-line note.
-func (o *Onboarding) stepIntro(c *ui.Context, l locales.Messages) {
+func (o *Onboarding) stepIntro(l locales.Messages) {
 	f := o.f
-	ui.Row(c.Key("onb-intro")).FillWidth().Grow(1).AlignItems(ui.Center).Gap(16).Children(func() {
+	ui.Row().Key("onb-intro").Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Gap(16)).Children(func() {
 		if otter := f.host.OtterImage("neutral"); otter != nil {
-			ui.Column(c.Key("onb-otter")).Width(84).Height(112).Children(func() {
-				ui.Box(c).Grow(1)
-				ui.Image(c.Key("img"), otter).Width(84).Height(84).Fit(ui.Contain)
+			ui.Column().Key("onb-otter").Style(style.Width(84), style.Height(112)).Children(func() {
+				ui.Box().Style(style.Grow(1))
+				ui.Image(otter).Fit(ui.Contain).Key("img").Style(style.Width(84), style.Height(84))
 			})
 		}
-		ui.Column(c.Key("onb-tx")).Gap(6).Children(func() {
-			f.host.PanelLabel(c, "onb-intro-title", l10n.OSText(l.OnboardingIntroTitle(), l.OnboardingIntroTitleWin()), 15, 650).TextColor(theme.Ink)
-			f.host.PanelLabel(c, nil, l10n.OSText(l.OnboardingIntroLead(), l.OnboardingIntroLeadWin()), 13, 0).TextColor(theme.Ink2)
-			ui.Row(c.Key("onb-keys")).Gap(4).Children(func() {
+		ui.Column().Key("onb-tx").Style(style.Gap(6)).Children(func() {
+			f.host.PanelLabel("onb-intro-title", l10n.OSText(l.OnboardingIntroTitle(), l.OnboardingIntroTitleWin()), 15, 650).Style(style.TextColor(theme.Ink))
+			f.host.PanelLabel(nil, l10n.OSText(l.OnboardingIntroLead(), l.OnboardingIntroLeadWin()), 13, 0).Style(style.TextColor(theme.Ink2))
+			ui.Row().Key("onb-keys").Style(style.Gap(4)).Children(func() {
 				for i, k := range o.shortcutCaps() {
-					ui.Box(c.Key(i)).Height(24).MinWidth(24).Padding(0, 6, 0, 6).Radius(6).
-						Background(theme.Fill2).Border(0.5, ui.RGBA(255, 255, 255, 0.14)).Center().Children(func() {
-						ui.Text(c, k).FontSize(12.5).TextColor(theme.Ink)
+					ui.Box().Key(i).Style(style.Height(24), style.MinWidth(24), style.Padding(0, 6, 0, 6), style.Radius(6), style.Background(theme.Fill2), style.BorderWidth(0.5), style.BorderColor(style.RGBA(255, 255, 255, 0.14)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Text(k).Style(style.FontSize(12.5), style.TextColor(theme.Ink))
 					})
 				}
 			})
-			f.host.PanelLabel(c, nil, l10n.OSText(l.OnboardingIntroNote(), l.OnboardingIntroNoteWin()), 11, 0).TextColor(theme.Ink3)
+			f.host.PanelLabel(nil, l10n.OSText(l.OnboardingIntroNote(), l.OnboardingIntroNoteWin()), 11, 0).Style(style.TextColor(theme.Ink3))
 		})
 	})
 }
@@ -332,58 +340,65 @@ func (o *Onboarding) shortcutCaps() []string {
 
 // stepMove is the conditional step: the path row from where the bundle
 // runs to /Applications, the reason line under it, and the move itself.
-func (o *Onboarding) stepMove(c *ui.Context, l locales.Messages) {
+func (o *Onboarding) stepMove(l locales.Messages) {
 	f := o.f
-	ui.Column(c.Key("onb-move")).FillWidth().Grow(1).Children(func() {
-		f.host.PanelLabel(c, "onb-move-title", l.OnboardingMoveTitle(), 15, 650).TextColor(theme.Ink)
-		row := ui.Row(c.Key("onb-path")).FillWidth().Height(52).Radius(11).Margin(8, 0, 0, 0).
-			Padding(0, 9, 0, 9).Gap(9).AlignItems(ui.Center)
-		if o.Moved {
-			row.Background(theme.Success.Alpha(0.12))
-		} else {
-			row.Background(theme.Fill1)
-		}
-		if !o.Moved && row.Hovered() {
-			row.Background(theme.Fill2)
-		}
+	ui.Column().Key("onb-move").Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
+		f.host.PanelLabel("onb-move-title", l.OnboardingMoveTitle(), 15, 650).Style(style.TextColor(theme.Ink))
+		hovered := ui.NewSignal(false)
+		row := ui.Row().Key("onb-path").Style(
+			style.Width(style.Fill), style.Height(52), style.Radius(11), style.Margin(8, 0, 0, 0),
+			style.Padding(0, 9, 0, 9), style.Gap(9), style.Align(style.Center),
+			style.Dynamic(func() style.Attr {
+				if o.Moved {
+					return style.Background(theme.Success.Alpha(0.12))
+				}
+				if hovered.Get() {
+					return style.Background(theme.Fill2)
+				}
+				return style.Background(theme.Fill1)
+			}),
+		)
+		row.OnHover(func(in bool) { hovered.Set(in) })
+		row.OnClick(func() {
+			if !o.Moved && !o.Moving {
+				f.onboardingMove()
+			}
+		})
 		row.Children(func() {
 			if icon := f.host.BundleIcon(); icon != nil {
-				ui.Image(c.Key("appic"), icon).Size(32, 32).Radius(8).Fit(ui.Contain)
+				ui.Image(icon).Fit(ui.Contain).Key("appic").Style(style.Width(32), style.Height(32), style.Radius(8))
 			}
-			ui.Column(c.Key("onb-from")).Gap(1).Children(func() {
-				f.host.PanelLabel(c, nil, o.fromLabel(l), 10, 0).TextColor(theme.Ink3)
-				f.host.PanelLabel(c, nil, NewBundleName, 12, 600).TextColor(theme.Ink)
+			ui.Column().Key("onb-from").Style(style.Gap(1)).Children(func() {
+				f.host.PanelLabel(nil, o.fromLabel(l), 10, 0).Style(style.TextColor(theme.Ink3))
+				f.host.PanelLabel(nil, NewBundleName, 12, 600).Style(style.TextColor(theme.Ink))
 			})
-			ui.Box(c.Key("onb-arrow-gap")).Grow(1)
+			ui.Box().Key("onb-arrow-gap").Style(style.Grow(1))
 			if !o.Moved {
 				// The design puts the folder on its own 30pt tile, the
 				// same size as the app icon on the left.
-				ui.Icon(c, arrowRightSymbol).Size(13, 13).TextColor(theme.Ink3)
-				ui.Row(c.Key("onb-dest")).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Row(c.Key("onb-dest-tile")).Size(30, 30).Radius(9).Background(theme.Fill2).Center().Children(func() {
-						ui.Icon(c, folderSymbol).Size(15, 15).TextColor(theme.Ink2)
+				ui.Icon(arrowRightSymbol).Style(style.Width(13), style.Height(13), style.TextColor(theme.Ink3))
+				ui.Row().Key("onb-dest").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Row().Key("onb-dest-tile").Style(style.Width(30), style.Height(30), style.Radius(9), style.Background(theme.Fill2), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Icon(folderSymbol).Style(style.Width(15), style.Height(15), style.TextColor(theme.Ink2))
 					})
-					f.host.PanelLabel(c, nil, l.OnboardingMoveDest(), 12, 600).TextColor(theme.Ink)
+					f.host.PanelLabel(nil, l.OnboardingMoveDest(), 12, 600).Style(style.TextColor(theme.Ink))
 				})
 			} else {
-				ui.Row(c.Key("onb-ok")).Size(17, 17).Radius(9).Background(theme.Success).Center().Children(func() {
-					ui.Icon(c, checkSymbol).Size(10, 10).TextColor(ui.Hex("#000000"))
+				ui.Row().Key("onb-ok").Style(style.Width(17), style.Height(17), style.Radius(9), style.Background(theme.Success), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Icon(checkSymbol).Style(style.Width(10), style.Height(10), style.TextColor(style.Hex("#000000")))
 				})
 			}
 		})
-		if row.Clicked() && !o.Moved && !o.Moving {
-			f.onboardingMove()
-		}
-		ui.Box(c.Key("onb-move-sub")).Margin(8, 0, 0, 0).Children(func() {
+		ui.Box().Key("onb-move-sub").Style(style.Margin(8, 0, 0, 0)).Children(func() {
 			switch {
 			case o.MoveErr != nil:
-				f.host.PanelLabel(c, "onb-move-err", l.OnboardingMoveFailed(o.MoveErr.Error()), 11, 0).TextColor(theme.Danger)
+				f.host.PanelLabel("onb-move-err", l.OnboardingMoveFailed(o.MoveErr.Error()), 11, 0).Style(style.TextColor(theme.Danger))
 			case o.Moving:
-				f.host.PanelLabel(c, nil, l.OnboardingMoving(), 11, 0).TextColor(theme.Ink3)
+				f.host.PanelLabel(nil, l.OnboardingMoving(), 11, 0).Style(style.TextColor(theme.Ink3))
 			case o.Moved:
-				f.host.PanelLabel(c, nil, l.OnboardingReopening(), 11, 0).TextColor(theme.Ink3)
+				f.host.PanelLabel(nil, l.OnboardingReopening(), 11, 0).Style(style.TextColor(theme.Ink3))
 			default:
-				f.host.PanelLabel(c, "onb-move-why", o.whyLabel(l), 11, 0).TextColor(theme.Ink3)
+				f.host.PanelLabel("onb-move-why", o.whyLabel(l), 11, 0).Style(style.TextColor(theme.Ink3))
 			}
 		})
 	})
@@ -415,46 +430,47 @@ func (o *Onboarding) whyLabel(l locales.Messages) string {
 // state: a row click asks for that one permission through the same flow
 // the Settings window's switch drives — the request is the system's, the
 // state is the probe's, never a local toggle.
-func (o *Onboarding) stepPerms(c *ui.Context, l locales.Messages) {
+func (o *Onboarding) stepPerms(l locales.Messages) {
 	f := o.f
-	ui.Column(c.Key("onb-perms")).FillWidth().Grow(1).Children(func() {
-		f.host.PanelLabel(c, "onb-perms-title", l.OnboardingPermsTitle(), 15, 650).TextColor(theme.Ink)
-		f.host.PanelLabel(c, nil, l.OnboardingPermsNote(), 11, 0).TextColor(theme.Ink3).Margin(2, 0, 6, 0)
+	ui.Column().Key("onb-perms").Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
+		f.host.PanelLabel("onb-perms-title", l.OnboardingPermsTitle(), 15, 650).Style(style.TextColor(theme.Ink))
+		f.host.PanelLabel(nil, l.OnboardingPermsNote(), 11, 0).Style(style.TextColor(theme.Ink3), style.Margin(2, 0, 6, 0))
 		perms := o.f.SystemPermissionSet(l)
 		for i, p := range perms {
 			p := p
 			on := p.Enabled()
-			ui.Column(c.Key("onb-perm-" + p.ID)).FillWidth().Children(func() {
-				row := ui.Row(c.Key("row")).FillWidth().Height(29).Gap(8).AlignItems(ui.Center).
-					Label(p.Short + " · " + p.Gloss).Tooltip(p.Detail)
-				if row.Hovered() {
-					row.Background(theme.Fill1)
-				}
+			ui.Column().Key("onb-perm-" + p.ID).Style(style.Width(style.Fill)).Children(func() {
+				row := ui.Row().Key("row").Style(
+					style.Width(style.Fill), style.Height(29), style.Gap(8), style.Align(style.Center),
+					style.Hover(style.Background(theme.Fill1)),
+				).Label(p.Short + " · " + p.Gloss).Tooltip(p.Detail)
+				row.OnClick(func() {
+					if !p.Enabled() && f.perm.stage == PermissionIdle {
+						f.StartPermissionWalk([]string{p.ID})
+					}
+				})
 				row.Children(func() {
-					dot := ui.Box(c.Key("dot")).Size(6, 6).Radius(3)
+					dotColor := theme.Warning
 					if on {
-						dot.Background(theme.Success)
-					} else {
-						dot.Background(theme.Warning)
+						dotColor = theme.Success
 					}
-					f.host.PanelLabel(c, nil, p.Short, 13, 500).TextColor(theme.Ink)
-					f.host.PanelLabel(c, nil, p.Gloss, 11, 0).TextColor(theme.Ink3)
-					ui.Box(c.Key("grow")).Grow(1)
-					sw := ui.Row(c.Key("sw")).Width(28).Height(17).Radius(9).AlignItems(ui.Center)
+					ui.Box().Key("dot").Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dotColor))
+					f.host.PanelLabel(nil, p.Short, 13, 500).Style(style.TextColor(theme.Ink))
+					f.host.PanelLabel(nil, p.Gloss, 11, 0).Style(style.TextColor(theme.Ink3))
+					ui.Box().Key("grow").Style(style.Grow(1))
+					swAttrs := []style.Attr{style.Width(28), style.Height(17), style.Radius(9), style.Align(style.Center)}
 					if on {
-						sw.Background(theme.Accent).Justify(ui.End).Padding(0, 2, 0, 0)
+						swAttrs = append(swAttrs, style.Background(theme.Accent), style.Justify(style.End), style.Padding(0, 2, 0, 0))
 					} else {
-						sw.Background(ui.RGBA(255, 255, 255, 0.18)).Justify(ui.Start).Padding(0, 0, 0, 2)
+						swAttrs = append(swAttrs, style.Background(style.RGBA(255, 255, 255, 0.18)), style.Justify(style.Start), style.Padding(0, 0, 0, 2))
 					}
+					sw := ui.Row().Key("sw").Style(swAttrs...)
 					sw.Children(func() {
-						ui.Box(c.Key("knob")).Size(13, 13).Radius(7).Background(theme.Ink)
+						ui.Box().Key("knob").Style(style.Width(13), style.Height(13), style.Radius(7), style.Background(theme.Ink))
 					})
 				})
-				if row.Clicked() && !on && f.perm.stage == PermissionIdle {
-					f.StartPermissionWalk([]string{p.ID})
-				}
 				if i < len(perms)-1 {
-					ui.Box(c.Key("sep")).Height(0.5).FillWidth().Background(ui.RGBA(255, 255, 255, 0.06))
+					ui.Box().Key("sep").Style(style.Height(0.5), style.Width(style.Fill), style.Background(style.RGBA(255, 255, 255, 0.06)))
 				}
 			})
 		}
@@ -464,22 +480,22 @@ func (o *Onboarding) stepPerms(c *ui.Context, l locales.Messages) {
 // buttonRow is the 30pt row under the step area: 上一步 on the left past
 // the first step, the primary action on the right — 继续 / 移到「应用程序」
 // / 开始使用.
-func (o *Onboarding) buttonRow(c *ui.Context, l locales.Messages) {
+func (o *Onboarding) buttonRow(l locales.Messages) {
 	f := o.f
-	ui.Row(c.Key("onb-btns")).FillWidth().Height(30).AlignItems(ui.Center).Justify(ui.End).Gap(4).Children(func() {
-		ui.Box(c.Key("onb-btns-grow")).Grow(1)
+	ui.Row().Key("onb-btns").Style(style.Width(style.Fill), style.Height(30), style.Align(style.Center), style.Justify(style.End), style.Gap(4)).Children(func() {
+		ui.Box().Key("onb-btns-grow").Style(style.Grow(1))
 		if o.Step > 0 {
-			back := ui.ButtonBase(c.Key("onb-back")).Height(28).Padding(0, 10, 0, 10).Radius(14).
-				Label(l.OnboardingBack()).Tooltip(l.OnboardingBack()).Center()
-			if back.Hovered() {
-				back.Background(theme.Fill1)
-			}
+			back := ui.ButtonBase().Key("onb-back").Style(
+				style.Height(28), style.Padding(0, 10, 0, 10), style.Radius(14),
+				style.Align(style.Center), style.Justify(style.Center),
+				style.Hover(style.Background(theme.Fill1)),
+			).Label(l.OnboardingBack()).Tooltip(l.OnboardingBack())
 			back.Children(func() {
-				ui.Text(c, l.OnboardingBack()).FontSize(12.5).TextColor(theme.Ink2)
+				ui.Text(l.OnboardingBack()).Style(style.FontSize(12.5), style.TextColor(theme.Ink2))
 			})
-			if back.Clicked() {
+			back.OnClick(func() {
 				o.Back()
-			}
+			})
 		}
 		var label string
 		switch {
@@ -498,22 +514,20 @@ func (o *Onboarding) buttonRow(c *ui.Context, l locales.Messages) {
 		default:
 			label = l.OnboardingContinue()
 		}
-		primary := ui.ButtonBase(c.Key("onb-next")).Height(28).Padding(0, 14, 0, 14).Radius(14).
-			Label(label).Tooltip(label).Center()
+		primary := ui.ButtonBase().Key("onb-next").Style(
+			style.Height(28), style.Padding(0, 14, 0, 14), style.Radius(14),
+			style.Align(style.Center), style.Justify(style.Center),
+			style.Background(theme.Accent), style.Hover(style.Background(style.Hex("#2B95FF"))),
+		).Label(label).Tooltip(label)
 		if o.Moving {
 			primary.Disabled(true)
 		}
-		if primary.Hovered() {
-			primary.Background(ui.Hex("#2B95FF"))
-		} else {
-			primary.Background(theme.Accent)
-		}
 		primary.Children(func() {
-			ui.Text(c, label).FontSize(12.5).FontWeight(600).TextColor(theme.Ink)
+			ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(style.Weight(600)), style.TextColor(theme.Ink))
 		})
-		if primary.Clicked() {
+		primary.OnClick(func() {
 			o.Primary()
-		}
+		})
 	})
 }
 

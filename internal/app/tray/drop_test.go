@@ -592,7 +592,7 @@ func otterRowFeature(t *testing.T, art *ui.Bitmap) *Feature {
 
 func drawTrayRow(t *testing.T, f *Feature, paths []string) *image.RGBA {
 	t.Helper()
-	view := ui.NewTester(func(c *ui.Context) { f.dropTrayCell(c, paths) }, 416, dropTrayH)
+	view := ui.NewTester(func() { f.dropTrayCell(paths) }, 416, dropTrayH)
 	return view.Image()
 }
 
@@ -733,7 +733,7 @@ func TestDropOtterSlotKeepsTheRowTextWhole(t *testing.T) {
 			textfit.Issue = func(s string) { notes = append(notes, s) }
 			t.Cleanup(func() { textfit.Issue = old })
 			drain := func() []string { out := notes; notes = nil; return out }
-			view := ui.NewTester(func(c *ui.Context) { f.dropTrayCell(c, nil) }, 416, dropTrayH)
+			view := ui.NewTester(func() { f.dropTrayCell(nil) }, 416, dropTrayH)
 			view.SetLocale(tag)
 			// The row is the tester's root here: its first frame lays it out
 			// before the window's width reaches it, and measures text in

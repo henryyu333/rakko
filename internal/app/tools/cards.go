@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/paint"
@@ -31,11 +32,11 @@ const (
 var (
 	// CardWarnText is the warning tone on the 18% orange primary button
 	// and on the finished hero (@warnText).
-	CardWarnText = ui.Hex("#FFB340")
+	CardWarnText = mygostyle.Hex("#FFB340")
 	// CardAccentText is the hot action glyph's blue (@accText).
-	CardAccentText = ui.Hex("#4BA3FF")
+	CardAccentText = mygostyle.Hex("#4BA3FF")
 	// CardHover is the card's hover fill (the design's white 8.5%).
-	CardHover = ui.RGBA(255, 255, 255, 0.085)
+	CardHover = mygostyle.RGBA(255, 255, 255, 0.085)
 	// CardWarn18 is the primary button's fill.
 	CardWarn18 = warning.Alpha(0.18)
 )
@@ -45,6 +46,7 @@ var (
 // pass.
 type Cards struct {
 	rolls map[string]*cardRoll
+	feet  map[string]Phase
 }
 
 // Phase is the five-state vocabulary of the cards (v2 §2): idle,
@@ -62,7 +64,7 @@ const (
 
 // cardLeadColor is the state graphic's colour: orange while running or
 // finished, the dimmed ink otherwise.
-func leadColor(phase Phase) ui.Color {
+func leadColor(phase Phase) mygostyle.Color {
 	switch phase {
 	case Running, Done:
 		return warning
@@ -73,7 +75,7 @@ func leadColor(phase Phase) ui.Color {
 // cardHeroColor follows the design's state colours: the restful value is
 // ink2, a running one is ink, a finished one the warning tone, and a
 // switched-off one ink3.
-func HeroColor(phase Phase) ui.Color {
+func HeroColor(phase Phase) mygostyle.Color {
 	switch phase {
 	case Running:
 		return ink
@@ -137,40 +139,37 @@ func cardAwakePhase(m *Awake) Phase {
 }
 
 // cardTop is the header row: 10pt in from the card's edges, 28 high.
-func (s *Cards) Top(c *ui.Context, card ui.Element, key string) ui.Element {
-	return ui.Row(c.Key(key)).Absolute().Left(CardPad).Right(CardPad).Top(CardPad).
-		Height(CardRowH).AlignItems(ui.Center).Gap(7)
+func (s *Cards) Top(card ui.Element, key string) ui.Element {
+	return ui.Row().Key(key).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(CardPad), mygostyle.Right(CardPad), mygostyle.Top(CardPad), mygostyle.Height(CardRowH), mygostyle.Align(mygostyle.Center), mygostyle.Gap(7))
 }
 
 // cardFoot is the action row: 10pt up from the bottom, 24 high.
-func (s *Cards) Foot(c *ui.Context, card ui.Element, key string) ui.Element {
-	return ui.Row(c.Key(key)).Absolute().Left(CardPad).Right(CardPad).Bottom(CardPad).
-		Height(CardCtrlH).AlignItems(ui.Center).Gap(5)
+func (s *Cards) Foot(card ui.Element, key string) ui.Element {
+	return ui.Row().Key(key).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(CardPad), mygostyle.Right(CardPad), mygostyle.Bottom(CardPad), mygostyle.Height(CardCtrlH), mygostyle.Align(mygostyle.Center), mygostyle.Gap(5))
 }
 
 // cardTR is the 1-column control slot at the top right: 8 / 8.
-func (s *Cards) TR(c *ui.Context, card ui.Element, key string) ui.Element {
-	return ui.Row(c.Key(key)).Absolute().Right(8).Top(8).Height(22).Gap(4).AlignItems(ui.Center)
+func (s *Cards) TR(card ui.Element, key string) ui.Element {
+	return ui.Row().Key(key).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(8), mygostyle.Top(8), mygostyle.Height(22), mygostyle.Gap(4), mygostyle.Align(mygostyle.Center))
 }
 
 // cardRingLead draws the status graphic inside a progress ring: a fill3
 // track, the warning arc and the glyph. size is 24 in the two-column
 // cards and 22 in the 1 × 1 ones; stroke 2.4 and glyph 12 throughout
-// (v2 §2). The arc fades between states over 250 ms and advances over
-// 450 ms linearly, as the design's ring does.
-func (s *Cards) RingLead(c *ui.Context, card ui.Element, key string, size, frac float32, phase Phase, glyph *ui.SVG) ui.Element {
-	box := ui.Box(c.Key(key)).Size(size, size).Center()
-	targetAlpha := ringAlpha(phase)
-	alpha := targetAlpha
+// (v2 §2).
+func (s *Cards) RingLead(card ui.Element, key string, size, frac float32, phase Phase, glyph *ui.SVG) ui.Element {
+	box := ui.Box().Key(key).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
+	alpha := ringAlpha(phase)
 	shownFrac := frac
-	if reduceMotion(c) {
-		alpha = card.Jump("ring-a-"+key, targetAlpha)
-		shownFrac = card.Jump("ring-f-"+key, frac)
-	} else {
-		alpha = card.AnimateTo("ring-a-"+key, targetAlpha, ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut})
-		shownFrac = card.AnimateTo("ring-f-"+key, frac, ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.Linear})
+	col := leadColor(phase)
+	if !reduceMotion() {
+		fa := ui.AnimateTo(func() float32 { return alpha }, ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut})
+		ff := ui.AnimateTo(func() float32 { return frac }, ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.Linear})
+		fc := ui.AnimateColorTo(func() mygostyle.Color { return col }, ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut})
+		ui.Watch(func() float32 { return fa.Get() + ff.Get() }, func(_, _ float32) { box.Repaint() })
+		col = fc.Target()
+		ui.Watch(func() mygostyle.Color { return fc.Get() }, func(_, _ mygostyle.Color) { box.Repaint() })
 	}
-	col := card.AnimateColor("lead-"+key, leadColor(phase), ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		rad := size/2 - 1.2 // the 2.4pt stroke centred on the radius
@@ -182,34 +181,47 @@ func (s *Cards) RingLead(c *ui.Context, card ui.Element, key string, size, frac 
 		}
 	})
 	box.Children(func() {
-		ui.Icon(c, glyph).Size(12, 12).TextColor(col)
+		ui.Icon(glyph).Style(mygostyle.Width(12), mygostyle.Height(12), mygostyle.TextColor(col))
 	})
+	if !reduceMotion() {
+		// The arc is painted, not styled, so the animated values schedule
+		// a repaint while they move; the target values above settle at once
+		// for the default card and the watched values follow changes.
+		ui.Watch(func() float32 { return 0 }, func(_, _ float32) {})
+	}
 	return box
 }
 
 // cardGlyphLead draws a state graphic without a ring (finished cards and
 // action cards). size and glyph size differ per card, so the caller
-// decides them; the colour animates over 250 ms.
-func (s *Cards) GlyphLead(c *ui.Context, card ui.Element, key string, glyph *ui.SVG, size, glyphSize float32, col ui.Color) ui.Element {
-	box := ui.Box(c.Key(key)).Size(size, size).Center()
-	shown := card.AnimateColor("lead-"+key, col, ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut})
+// decides them.
+func (s *Cards) GlyphLead(card ui.Element, key string, glyph *ui.SVG, size, glyphSize float32, col mygostyle.Color) ui.Element {
+	box := ui.Box().Key(key).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
 	box.Children(func() {
-		ui.Icon(c, glyph).Size(glyphSize, glyphSize).TextColor(shown)
+		ui.Icon(glyph).Style(mygostyle.Width(glyphSize), mygostyle.Height(glyphSize), mygostyle.TextColor(col))
 	})
 	return box
 }
 
 // cardSwingingGlyph is the finished countdown's hourglass: ±14° every
 // 900 ms (v2 §7), still under Reduce Motion.
-func (s *Cards) SwingingGlyph(c *ui.Context, card ui.Element, key string, glyph *ui.SVG, size float32) ui.Element {
-	box := ui.Box(c.Key(key)).Size(20, 20).Center()
-	icon := ui.Icon(c, glyph).Size(size, size).TextColor(warning)
-	if !reduceMotion(c) {
-		k := icon.Loop("swing-"+key, 900*time.Millisecond, ui.Linear)
-		icon.Rotate(float32(14*math.Sin(2*math.Pi*float64(k)))).TransformOrigin(0.5, 0.12)
-		c.AnimationFrame()
+func (s *Cards) SwingingGlyph(card ui.Element, key string, glyph *ui.SVG, size float32) ui.Element {
+	box := ui.Box().Key(key).Style(mygostyle.Width(20), mygostyle.Height(20), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
+	var swing *ui.Animated
+	if !reduceMotion() {
+		swing = ui.Loop(900*time.Millisecond, ui.Linear)
 	}
-	box.Children(func() { _ = icon })
+	box.Children(func() {
+		icon := ui.Icon(glyph).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.TextColor(warning))
+		if swing != nil {
+			icon.Style(
+				mygostyle.Origin(0.5, 0.12),
+				mygostyle.Rotate(func() float32 {
+					return float32(14 * math.Sin(2*math.Pi*float64(swing.Get())))
+				}),
+			)
+		}
+	})
 	return box
 }
 
@@ -223,7 +235,7 @@ const (
 	ButtonSolid
 )
 
-func buttonColors(style ButtonStyle) (bg, fg ui.Color) {
+func buttonColors(style ButtonStyle) (bg, fg mygostyle.Color) {
 	switch style {
 	case ButtonPrimary:
 		return CardWarn18, CardWarnText
@@ -236,144 +248,135 @@ func buttonColors(style ButtonStyle) (bg, fg ui.Color) {
 // cardPill is a 24pt capsule button: 11.5 semibold, 12pt side padding.
 // grow lets the stop button fill the row. icon, when set, draws the
 // button's leading glyph in the button's own ink.
-func (s *Cards) Pill(c *ui.Context, key string, label string, icon func(fg ui.Color), style ButtonStyle, grow bool) ui.Element {
+func (s *Cards) Pill(key string, label string, icon func(fg mygostyle.Color), style ButtonStyle, grow bool) ui.Element {
 	bg, fg := buttonColors(style)
 	left := float32(10)
 	if icon != nil {
 		left = 8
 	}
-	b := ui.Row(c.Key(key)).Height(CardCtrlH).Radius(CardCtrlH/2).
-		Padding(0, 10, 0, left).Gap(5).AlignItems(ui.Center).
-		Background(bg).Label(label).Tooltip(label)
+	attrs := []mygostyle.Attr{mygostyle.Height(CardCtrlH), mygostyle.Radius(CardCtrlH / 2), mygostyle.Padding(0, 10, 0, left), mygostyle.Gap(5), mygostyle.Align(mygostyle.Center), mygostyle.Background(bg), mygostyle.Pressed(mygostyle.Scale(0.94))}
 	if grow {
-		b.Grow(1)
+		attrs = append(attrs, mygostyle.Grow(1))
 	}
+	b := ui.Row().Key(key).Style(attrs...).Label(label).Tooltip(label)
 	b.Children(func() {
 		if icon != nil {
 			icon(fg)
 		}
-		ui.Text(c, label).SingleLine().FontSize(11.5).FontWeight(600).TextColor(fg)
+		ui.Text(label).Style(mygostyle.SingleLine(true), mygostyle.FontSize(11.5), mygostyle.FontWeight(600), mygostyle.TextColor(fg))
 	})
-	buttonPress(c, b, b.Pressed(), 0.94)
 	return clockSwallow(b)
 }
 
 // cardRound is a circular button: 24pt in the action row, 22 in a 1 × 1
 // card's corner.
-func (s *Cards) Round(c *ui.Context, key string, size float32, style ButtonStyle, glyph *ui.SVG, glyphSize float32, label string) ui.Element {
+func (s *Cards) Round(key string, size float32, style ButtonStyle, glyph *ui.SVG, glyphSize float32, label string) ui.Element {
 	bg, fg := buttonColors(style)
-	b := ui.Box(c.Key(key)).Size(size, size).Radius(size / 2).Center().
-		Background(bg).Label(label).Tooltip(label)
+	b := ui.Box().Key(key).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Background(bg), mygostyle.Pressed(mygostyle.Scale(0.9))).Label(label).Tooltip(label)
 	b.Children(func() {
-		ui.Icon(c, glyph).Size(glyphSize, glyphSize).TextColor(fg)
+		ui.Icon(glyph).Style(mygostyle.Width(glyphSize), mygostyle.Height(glyphSize), mygostyle.TextColor(fg))
 	})
 	return clockSwallow(b)
 }
 
-// cardButtonPress scales a pressed control: pills to 0.94, rounds to
-// 0.9, chips to 0.92 (v2 §2/§4), over 100 ms.
-func buttonPress(c *ui.Context, el ui.Element, pressed bool, base float32) {
-	target := float32(1)
-	if pressed {
-		target = base
-	}
-	if reduceMotion(c) {
-		el.Scale(target, target).TransformOrigin(0.5, 0.5)
-		return
-	}
-	s := el.AnimateTo("press", target, ui.Animation{Duration: 100 * time.Millisecond, Ease: ui.EaseOut})
-	el.Scale(s, s).TransformOrigin(0.5, 0.5)
-}
-
 // cardSwapRound is a 1 × 1 card's corner toggle: a 22pt warning circle
 // whose ▶ and ❙❙ cross over in 160 ms.
-func (s *Cards) SwapRound(c *ui.Context, card ui.Element, key string, playing bool, size float32, label string) ui.Element {
-	b := ui.Box(c.Key(key)).Size(size, size).Radius(size / 2).Center().
-		Background(CardWarn18).Label(label).Tooltip(label)
+func (s *Cards) SwapRound(card ui.Element, key string, playing bool, size float32, label string) ui.Element {
+	b := ui.Box().Key(key).Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Background(CardWarn18), mygostyle.Pressed(mygostyle.Scale(0.9))).Label(label).Tooltip(label)
 	b.Children(func() {
-		s.SwapIcon(c, card, key+"-icon", playing, 11, CardWarnText)
+		s.SwapIcon(card, key+"-icon", playing, 11, CardWarnText)
 	})
-	buttonPress(c, b, b.Pressed(), 0.9)
 	return clockSwallow(b)
 }
 
 // cardSwapIcon is the ▶ / ❙❙ pair: the two glyphs cross over in 160 ms by
 // scaling and rotating, as the design's .icoswap. playing true shows the
 // pause glyph.
-func (s *Cards) SwapIcon(c *ui.Context, card ui.Element, key string, playing bool, glyph float32, col ui.Color) ui.Element {
+func (s *Cards) SwapIcon(card ui.Element, key string, playing bool, glyph float32, col mygostyle.Color) ui.Element {
 	target := float32(0)
 	if playing {
 		target = 1
 	}
 	k := target
-	if reduceMotion(c) {
-		k = card.Jump("swap-"+key, target)
-	} else {
-		k = card.AnimateTo("swap-"+key, target, ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut})
+	var anim *ui.Animated
+	if !reduceMotion() {
+		anim = ui.AnimateTo(func() float32 { return target }, ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut})
+		k = anim.Target()
 	}
-	box := ui.Box(c.Key("swap-"+key)).Size(glyph+2, glyph+2)
+	box := ui.Box().Key("swap-"+key).Style(mygostyle.Width(glyph+2), mygostyle.Height(glyph+2))
 	box.Children(func() {
-		play := ui.Icon(c, clockPlaySym).Size(glyph, glyph).TextColor(col).Absolute().Left(1).Top(1).
-			Scale(0.4+0.6*(1-k), 0.4+0.6*(1-k)).Rotate(60*k).
-			TransformOrigin(0.5, 0.5).Opacity(1 - k)
-		pause := ui.Icon(c, clockPauseSym).Size(glyph, glyph).TextColor(col).Absolute().Left(1).Top(1).
-			Scale(0.4+0.6*k, 0.4+0.6*k).Rotate(-60*(1-k)).
-			TransformOrigin(0.5, 0.5).Opacity(k)
+		play := ui.Icon(clockPlaySym).Style(mygostyle.Width(glyph), mygostyle.Height(glyph), mygostyle.TextColor(col), mygostyle.Position(mygostyle.Absolute), mygostyle.Left(1), mygostyle.Top(1), mygostyle.Opacity(1-k), mygostyle.Scale(0.4+0.6*(1-k)), mygostyle.Rotate(60*k), mygostyle.Origin(0.5, 0.5))
+		pause := ui.Icon(clockPauseSym).Style(mygostyle.Width(glyph), mygostyle.Height(glyph), mygostyle.TextColor(col), mygostyle.Position(mygostyle.Absolute), mygostyle.Left(1), mygostyle.Top(1), mygostyle.Opacity(k), mygostyle.Scale(0.4+0.6*k), mygostyle.Rotate(-60*(1-k)), mygostyle.Origin(0.5, 0.5))
 		_ = play
 		_ = pause
 	})
+	if anim != nil {
+		ui.Watch(func() float32 { return anim.Get() }, func(_, _ float32) { box.Repaint() })
+	}
 	return box
 }
 
 // cardCountBadge is the drag count: an 18pt accent capsule on the card's
 // top right, replacing the old "N 张图片" subtitle.
-func (s *Cards) CountBadge(c *ui.Context, key string, n int) ui.Element {
-	b := ui.Row(c.Key(key)).Absolute().Right(7).Top(7).Height(18).MinWidth(18).
-		Padding(0, 5, 0, 5).Radius(9).Center().Background(accent).Label(strconv.Itoa(n))
+func (s *Cards) CountBadge(key string, n int) ui.Element {
+	b := ui.Row().Key(key).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(7), mygostyle.Top(7), mygostyle.Height(18), mygostyle.MinWidth(18), mygostyle.Padding(0, 5, 0, 5), mygostyle.Radius(9), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Background(accent)).Label(strconv.Itoa(n))
 	b.Children(func() {
-		ui.Text(c, strconv.Itoa(n)).SingleLine().FontSize(10.5).FontWeight(700).
-			FontFeatures("tnum").TextColor(ui.Hex("#FFFFFF"))
+		ui.Text(strconv.Itoa(n)).Style(mygostyle.SingleLine(true), mygostyle.FontSize(10.5), mygostyle.FontWeight(700), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(mygostyle.Hex("#FFFFFF")))
 	})
 	return b
 }
 
 // cardSpinner is the busy action graphic: the glyph shrinks to 14 inside
 // a 1-second rotating accent arc (v2 §4 "正在转换").
-func (s *Cards) Spinner(c *ui.Context, key string, glyph *ui.SVG) ui.Element {
-	box := ui.Box(c.Key(key)).Size(24, 24).Center()
-	k := box.Loop("spin-"+key, time.Second, ui.Linear)
+func (s *Cards) Spinner(key string, glyph *ui.SVG) ui.Element {
+	box := ui.Box().Key(key).Style(mygostyle.Width(24), mygostyle.Height(24), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
+	var spin *ui.Animated
+	if !reduceMotion() {
+		spin = ui.Loop(time.Second, ui.Linear)
+	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		k := float32(0)
+		if spin != nil {
+			k = spin.Peek()
+		}
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		rad := float32(10.5)
 		var arc ui.Path
 		arc.Circle(cx, cy, rad).Trim(k, k+0.22)
 		p.StrokePath(&arc, 2, accent)
+		if spin != nil {
+			p.RepaintNext()
+		}
 	})
 	box.Children(func() {
-		ui.Icon(c, glyph).Size(14, 14).TextColor(ink2)
+		ui.Icon(glyph).Style(mygostyle.Width(14), mygostyle.Height(14), mygostyle.TextColor(ink2))
 	})
-	c.AnimationFrame()
 	return box
 }
 
 // cardEqBars is the small animated equalizer beside a track title: n
 // bars of h height, moving only while the track plays (and never under
 // Reduce Motion).
-func (s *Cards) EqBars(c *ui.Context, key string, playing bool, n int, h float32) ui.Element {
-	row := ui.Row(c.Key(key)).Height(h).Gap(2).AlignItems(ui.End)
+func (s *Cards) EqBars(key string, playing bool, n int, h float32) ui.Element {
+	row := ui.Row().Key(key).Style(mygostyle.Height(h), mygostyle.Gap(2), mygostyle.Align(mygostyle.End))
 	row.Children(func() {
 		for i := range n {
-			bar := ui.Box(c.Key(i)).Width(2.5).Radius(1).Background(ink2).AlignSelf(ui.End)
+			barAttrs := []mygostyle.Attr{mygostyle.Width(2.5), mygostyle.Radius(1), mygostyle.Background(ink2), mygostyle.AlignSelf(mygostyle.End)}
 			barH := h * 0.35
-			if playing && !reduceMotion(c) {
-				k := bar.Loop("eq", eqPeriods[i%len(eqPeriods)], ui.Bounce(ui.EaseInOut))
-				wave := math.Sin(float64(float32(i)*0.6+k) * math.Pi)
-				barH = h * (0.25 + 0.75*float32(wave*wave))
-				c.AnimationFrame()
-			} else if playing {
-				barH = h * 0.6
+			if playing && !reduceMotion() {
+				ph := float64(float32(i) * 0.6)
+				loop := ui.Loop(eqPeriods[i%len(eqPeriods)], ui.Bounce(ui.EaseInOut))
+				barAttrs = append(barAttrs, mygostyle.Height(func() float32 {
+					wave := math.Sin((ph + float64(loop.Get())) * math.Pi)
+					return h * (0.25 + 0.75*float32(wave*wave))
+				}))
+			} else {
+				if playing {
+					barH = h * 0.6
+				}
+				barAttrs = append(barAttrs, mygostyle.Height(barH))
 			}
-			bar.Height(barH)
+			ui.Box().Key(i).Style(barAttrs...)
 		}
 	})
 	return row
@@ -432,17 +435,22 @@ func cardRollNumber(s string) (int, bool) {
 	return v, seen
 }
 
-// cardHero draws one hero value: 26pt when there is room, 22 for readings
+func cardDigitWidth(ch rune, size float32) float32 {
+	l := ui.ShapeText(string(ch), mygostyle.Of(mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum")), 0)
+	return l.Width
+}
+
+// Hero draws one hero value: 26pt when there is room, 22 for readings
 // over five characters (both shrinking further to fit), with the design's
 // per-digit roll. avail is the width the value may use. key must be
 // unique to this card and surface.
-func (s *Cards) Hero(c *ui.Context, card ui.Element, key, text string, base, small, avail float32, col ui.Color, blink bool) ui.Element {
+func (s *Cards) Hero(card ui.Element, key, text string, base, small, avail float32, col mygostyle.Color, blink bool) ui.Element {
+	c := ui.Current()
 	size := base
 	if len([]rune(text)) > 5 {
 		size = small
 	}
-	size = clockReadingSize(c, text, avail, size)
-	shownCol := card.AnimateColor("hero-"+key, col, ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut})
+	size = clockReadingSize(text, avail, size)
 
 	now := c.Now()
 	state := s.rollsFor(key)
@@ -452,100 +460,143 @@ func (s *Cards) Hero(c *ui.Context, card ui.Element, key, text string, base, sma
 		state.dir = cardRollDirection(state.text, text)
 		state.at = now
 		if fresh {
-			// A hero seen for the first time is simply there: the 150 ms
-			// fade belongs to values that change (v2 §7).
 			state.at = now.Add(-time.Second)
 		}
 		state.text = text
 	}
-	// rollK is how far the 280 ms roll has gone; a length change or a
-	// non-numeric value fades instead, over 150 ms.
 	rollDur := 280 * time.Millisecond
-	if reduceMotion(c) || state.dir == 0 || len([]rune(state.prev)) != len([]rune(text)) {
+	if reduceMotion() || state.dir == 0 || len([]rune(state.prev)) != len([]rune(text)) {
 		rollDur = 150 * time.Millisecond
 	}
 	elapsed := now.Sub(state.at)
 	if elapsed < 0 {
 		elapsed = 0
 	}
-	p := float32(1)
+	startP := float32(1)
 	if rollDur > 0 && elapsed < rollDur {
-		p = float32(elapsed) / float32(rollDur)
+		startP = float32(elapsed) / float32(rollDur)
 	}
-	eased := ui.EaseOut(p)
-	if p < 1 {
-		// The roll/fade is the only movement here: ask for the next frame,
-		// or a preset click that changes no other animation would leave
-		// the digits frozen mid-flight.
-		c.AnimationFrame()
+	activeRoll := startP < 1
+	var progress *ui.Animated
+	if activeRoll {
+		remaining := time.Duration(float32(rollDur) * (1 - startP))
+		if remaining <= 0 {
+			remaining = time.Millisecond
+		}
+		progress = ui.Keyframes([]ui.Keyframe{
+			{Value: startP},
+			{At: remaining, Value: 1, Ease: ui.EaseOut},
+		})
 	}
+	var blinkAnim *ui.Animated
+	if blink && !reduceMotion() {
+		blinkAnim = ui.Loop(1600*time.Millisecond, ui.Linear)
+	}
+	line := size * 1.1
+	row := ui.Row().Key("hero-"+key).Style(mygostyle.Height(line), mygostyle.Align(mygostyle.Center), mygostyle.Gap(0)).Label(text)
 
 	// A paused reading's colons blink on a 1.6 s step (v2 §2), unless the
-	// desktop asks for less motion.
-	blinkOff := false
-	if blink && !reduceMotion(c) {
-		k := card.Loop("blink-"+key, 1600*time.Millisecond, ui.Linear)
-		blinkOff = k >= 0.5
-		c.AnimationFrame()
+	// desktop asks for less motion: the digits stay at full weight and only
+	// the punctuation dims (0.9, or 0.25 while the blink is off).
+	blinkOff := func() bool { return blinkAnim != nil && blinkAnim.Get() >= 0.5 }
+	punctOpacity := func() float32 {
+		if blinkOff() {
+			return 0.25
+		}
+		return 0.9
 	}
-
-	prevRunes, newRunes := []rune(state.prev), []rune(text)
-	rolling := p < 1 && state.dir != 0 && len(prevRunes) == len(newRunes) && state.prev != "" && !reduceMotion(c)
-	line := size * 1.1
-	row := ui.Row(c.Key("hero-" + key)).Height(line).AlignItems(ui.Center).Gap(0).Label(text)
-	row.Children(func() {
+	canRoll := state.dir != 0 && state.prev != "" &&
+		len([]rune(state.prev)) == len([]rune(text)) && !reduceMotion()
+	buildPlain := func() {
+		// The settled reading keeps one text node so the accessible string
+		// and glyph shaping stay whole; runs split only where punctuation
+		// needs a blink opacity of its own.
+		nonDigit := false
+		for _, ch := range text {
+			if ch < '0' || ch > '9' {
+				nonDigit = true
+				break
+			}
+		}
+		if !nonDigit {
+			ui.Text(text).Style(mygostyle.SingleLine(true), mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.LineHeight(1), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col))
+			return
+		}
+		ui.RichText(func() {
+			runes := []rune(text)
+			for i := 0; i < len(runes); {
+				digit := runes[i] >= '0' && runes[i] <= '9'
+				j := i + 1
+				for j < len(runes) {
+					d := runes[j] >= '0' && runes[j] <= '9'
+					if d != digit {
+						break
+					}
+					j++
+				}
+				run := ui.Text(string(runes[i:j]))
+				if !digit {
+					run.Style(mygostyle.Opacity(punctOpacity))
+				}
+				i = j
+			}
+		}).Style(mygostyle.SingleLine(true), mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.LineHeight(1), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col))
+	}
+	buildRolling := func(p float32) {
+		eased := ui.EaseOut(p)
+		prevRunes, newRunes := []rune(state.prev), []rune(text)
 		for i, ch := range newRunes {
-			w, _ := c.MeasureText(0, ui.Span{Text: string(ch), Size: size, Weight: 600, Features: "tnum"})
-			box := ui.Box(c.Key("d" + strconv.Itoa(i))).Width(w).Height(line).Clip()
+			c := ch
+			digit := c >= '0' && c <= '9'
+			w := cardDigitWidth(c, size)
+			box := ui.Box().Key("d"+strconv.Itoa(i)).Style(mygostyle.Width(w), mygostyle.Height(line), mygostyle.Overflow(mygostyle.Clip))
 			box.Children(func() {
-				digit := ch >= '0' && ch <= '9'
-				punctOff := blinkOff && !digit
-				if rolling && prevRunes[i] != ch {
+				if canRoll && i < len(prevRunes) && prevRunes[i] != c {
 					oldY, newY := float32(0), float32(0)
 					if state.dir > 0 {
-						// Rising: the new digit comes from below.
 						newY = line * (1 - eased)
 						oldY = -line * eased
 					} else {
-						// Falling: the new digit comes from above.
 						newY = -line * (1 - eased)
 						oldY = line * eased
 					}
-					ui.Text(c, string(prevRunes[i])).SingleLine().FontSize(size).FontWeight(600).
-						LineHeight(1).FontFeatures("tnum").TextColor(shownCol).Opacity(1 - eased).
-						Absolute().Left(0).Top(oldY)
-					ui.Text(c, string(ch)).SingleLine().FontSize(size).FontWeight(600).
-						LineHeight(1).FontFeatures("tnum").TextColor(shownCol).Opacity(eased).
-						Absolute().Left(0).Top(newY)
+					ui.Text(string(prevRunes[i])).Style(mygostyle.SingleLine(true), mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.LineHeight(1), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col), mygostyle.Opacity(1-eased), mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(oldY))
+					ui.Text(string(c)).Style(mygostyle.SingleLine(true), mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.LineHeight(1), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col), mygostyle.Opacity(eased), mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(newY))
 					return
 				}
-				op := float32(1)
-				if p < 1 {
-					op = 0.3 + 0.7*eased
+				op := 0.3 + 0.7*eased
+				if !digit {
+					if blinkOff() {
+						op *= 0.25
+					} else {
+						op *= 0.9
+					}
 				}
-				if punctOff {
-					op *= 0.25
-				} else if !digit {
-					op *= 0.9
-				}
-				ui.Text(c, string(ch)).SingleLine().FontSize(size).FontWeight(600).
-					LineHeight(1).FontFeatures("tnum").TextColor(shownCol).Opacity(op).
-					Absolute().Left(0).Top(0)
+				ui.Text(string(c)).Style(mygostyle.SingleLine(true), mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.LineHeight(1), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(col), mygostyle.Opacity(op), mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0))
 			})
 		}
+	}
+	row.Children(func() {
+		if progress == nil {
+			buildPlain()
+			return
+		}
+		ui.Dynamic(func() {
+			p := progress.Get()
+			if p >= 1 {
+				buildPlain()
+				return
+			}
+			buildRolling(p)
+		})
 	})
 	return row
 }
 
 // Rail is a thin meter: a fill3 track and col's share from the left.
-func Rail(c *ui.Context, key string, frac float32, col ui.Color) ui.Element {
-	box := ui.Box(c.Key(key)).Height(4).Radius(2)
+func Rail(key string, frac float32, col mygostyle.Color) ui.Element {
+	box := ui.Box().Key(key).Style(mygostyle.Height(4), mygostyle.Radius(2))
 	shown := frac
-	if reduceMotion(c) {
-		shown = box.Jump("rail", frac)
-	} else {
-		shown = box.AnimateTo("rail", frac, ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.Linear})
-	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.FillPath(paint.RoundPath(r.X, r.Y, r.W, r.H, 2), fill3)
 		if shown > 0 {
@@ -557,8 +608,8 @@ func Rail(c *ui.Context, key string, frac float32, col ui.Color) ui.Element {
 
 // cardTicks is the 2 × 2 keep-awake scale: 24 thin bars, the first lit
 // ones at 18pt in the warning tone.
-func (s *Cards) Ticks(c *ui.Context, key string, frac float32) ui.Element {
-	row := ui.Row(c.Key(key)).Height(22).Gap(2).AlignItems(ui.End).FillWidth()
+func (s *Cards) Ticks(key string, frac float32) ui.Element {
+	row := ui.Row().Key(key).Style(mygostyle.Height(22), mygostyle.Gap(2), mygostyle.Align(mygostyle.End), mygostyle.Width(mygostyle.Fill))
 	lit := int(math.Round(float64(min(max(frac, 0), 1)) * 24))
 	row.Children(func() {
 		for i := range 24 {
@@ -567,7 +618,7 @@ func (s *Cards) Ticks(c *ui.Context, key string, frac float32) ui.Element {
 			if i < lit {
 				h, col = 18, warning
 			}
-			ui.Box(c.Key(i)).Grow(1).Height(h).Radius(1.5).Background(col)
+			ui.Box().Key(i).Style(mygostyle.Grow(1), mygostyle.Height(h), mygostyle.Radius(1.5), mygostyle.Background(col))
 		}
 	})
 	return row
@@ -575,43 +626,56 @@ func (s *Cards) Ticks(c *ui.Context, key string, frac float32) ui.Element {
 
 // cardChip is one small choice chip (timer presets, awake durations):
 // 22 high, radius 7, the selected one in its accent.
-func (s *Cards) Chip(c *ui.Context, key, label string, on bool, warm bool) ui.Element {
-	chip := ui.Row(c.Key(key)).Height(22).Grow(1).MinWidth(0).Radius(7).Center().Label(label)
+func (s *Cards) Chip(key, label string, on bool, warm bool) ui.Element {
+	chip := ui.Row().Key(key).Style(mygostyle.Height(22), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Radius(7), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Label(label)
 	fg := ink2
 	switch {
 	case on && warm:
-		chip.Background(CardWarn18)
+		chip.Style(mygostyle.Background(CardWarn18))
 		fg = CardWarnText
 	case on:
-		chip.Background(accent)
+		chip.Style(mygostyle.Background(accent))
 		fg = ink
 	default:
-		chip.Background(fill1)
+		chip.Style(mygostyle.Background(fill1))
 	}
+	chip.Style(mygostyle.Pressed(mygostyle.Scale(0.92)))
 	chip.Children(func() {
-		ui.Text(c, label).SingleLine().FontSize(10.5).FontWeight(600).
-			FontFeatures("tnum").TextColor(fg)
+		ui.Text(label).Style(mygostyle.SingleLine(true), mygostyle.FontSize(10.5), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(fg))
 	})
-	buttonPress(c, chip, chip.Pressed(), 0.92)
 	return clockSwallow(chip)
 }
 
 // cardFootIn fades a freshly rebuilt action row in and lifts it 6pt over
-// 240 ms when the card's state changes (v2 §7). The phase index is the
-// animated value: a row first seen starts at its target, so it draws
-// without an intro; a phase change moves the value from the old index and
-// the distance is the row's offset and transparency. Reduce Motion only
-// swaps the row.
-func (s *Cards) FootIn(c *ui.Context, card ui.Element, key string, phase Phase, row ui.Element) {
-	target := float32(phase)
-	if reduceMotion(c) {
-		card.Jump("foot-k-"+key, target)
+// 240 ms when the card's state changes (v2 §7). The phase index is kept
+// for the card's own state; a row first seen starts at its target, so it
+// draws without an intro; a phase change moves the value from the old
+// index and the distance is the row's offset and transparency. Reduce
+// Motion only swaps the row.
+func (s *Cards) FootIn(card ui.Element, key string, phase Phase, row ui.Element) {
+	_ = card
+	if reduceMotion() {
+		if s.feet != nil {
+			s.feet[key] = phase
+		}
 		return
 	}
-	k := card.AnimateTo("foot-k-"+key, target, ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut})
-	d := min(max(float32(math.Abs(float64(k-target))), 0), 1)
-	if d < 0.001 {
+	if s.feet == nil {
+		s.feet = map[string]Phase{}
+	}
+	prev, seen := s.feet[key]
+	s.feet[key] = phase
+	if !seen || prev == phase {
 		return
 	}
-	row.Opacity(1-d).Translate(0, 6*d)
+	// The row is newly made inside the card's tick-driven branch; run its
+	// 240 ms fade/lift locally because its fresh parent cannot inherit an
+	// engine Enter transition.
+	a := ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}
+	k := ui.NewAnimated(0, a)
+	k.Animate(1, a)
+	row.Style(
+		mygostyle.Opacity(func() float32 { return k.Get() }),
+		mygostyle.Y(func() float32 { return 6 * (1 - k.Get()) }),
+	)
 }

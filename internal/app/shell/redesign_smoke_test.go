@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
@@ -107,6 +108,7 @@ func expandRakko(t *testing.T, a *rakko) {
 		a.animationStart = time.Time{}
 		a.syncMousePassThrough()
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 }
@@ -122,6 +124,7 @@ func peekRakko(a *rakko) {
 		a.peekAnimStart = time.Time{}
 		a.syncMousePassThrough()
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 }
@@ -231,6 +234,7 @@ func peekRestore(t *testing.T, a *rakko) {
 		a.visible, a.progress = false, 0
 		a.syncMousePassThrough()
 		a.syncWindowFrame()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 }
@@ -363,4 +367,4 @@ func TestRedesignBasket(t *testing.T) {
 	onMain(func() { f.SetBasketDroppedForTest(false) })
 }
 
-var _ = ui.Color{} // keep ui imported for the module seam types
+var _ = s.Color{} // keep ui imported for the module seam types

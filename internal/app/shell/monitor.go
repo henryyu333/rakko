@@ -364,6 +364,7 @@ func (a *rakko) monitorTick(now time.Time) {
 	if !a.statusUntil.IsZero() && now.After(until) {
 		a.dismissReadFeedback(now)
 		a.status, a.statusUntil, a.statusSeen, a.statusSeenAt = "", time.Time{}, 0, time.Time{}
+		a.invalidatePanelView()
 		if a.win != nil {
 			a.win.Invalidate()
 		}
@@ -372,6 +373,7 @@ func (a *rakko) monitorTick(now time.Time) {
 	if a.status != "" && a.statusUntil.IsZero() && a.statusSeen >= toastLife {
 		a.dismissReadFeedback(now)
 		a.status, a.statusSeen, a.statusSeenAt = "", 0, time.Time{}
+		a.invalidatePanelView()
 		if a.win != nil {
 			a.win.Invalidate()
 		}

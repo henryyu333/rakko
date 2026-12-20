@@ -374,10 +374,10 @@ func TestFix1186bAwakeTimerPinsAndPetDragSmoke(t *testing.T) {
 	onMainCheck(t, func() string {
 		f := a.companionFeature()
 		display, before, _ := f.PetFrameForTest()
-		view := ui.NewTester(f.ViewForTest, before.Width, before.Height)
+		view := newRealTester(f.ViewForTest, float32(before.Width), float32(before.Height))
 		view.Frame()
-		view.Press(25, 25)
-		view.Move(45, 45)
+		view.PressButton(ui.Point{X: 25, Y: 25}, 0, 1)
+		view.MoveTo(ui.Point{X: 45, Y: 45})
 		if pressed, moving := f.PressStateForTest(); !pressed || !moving {
 			return fmt.Sprintf("expected active drag before cancel, got pressed=%v moving=%v", pressed, moving)
 		}

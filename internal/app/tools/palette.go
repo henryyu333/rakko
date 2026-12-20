@@ -4,6 +4,7 @@ package tools
 // source: the shell's own aliases point at the same values.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/theme"
@@ -23,10 +24,10 @@ var (
 	danger   = theme.Danger
 	progress = theme.Progress
 
-	surface      = ui.Hex("#000000")  // the shell and the cards floating on the desktop
+	surface      = s.Hex("#000000")   // the shell and the cards floating on the desktop
 	surfaceRaise = theme.SurfaceRaise // hover details, library cards
-	surfaceBadge = ui.Hex("#3A3A3C")  // the ⊖ remove badge
+	surfaceBadge = s.Hex("#3A3A3C")   // the ⊖ remove badge
 )
 
 // reduceMotion reads the desktop's motion preference.
-func reduceMotion(c *ui.Context) bool { return c.Preferences().ReduceMotion }
+func reduceMotion() bool { c := ui.Current(); return c.Preferences().ReduceMotion }

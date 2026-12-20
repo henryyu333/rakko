@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appprefs "rakko/internal/app/prefs"
@@ -314,11 +315,12 @@ func TestSysMonCardsAndFit(t *testing.T) {
 					w, h = pinCardWidth("sysmon", sc.span), pinCardH
 				}
 				issues = nil
-				v := ui.NewTester(func(c *ui.Context) {
+				v := newRealTester(func() {
+					c := ui.Current()
 					c.SetTheme(panelTheme)
-					a.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: sc.span, Rows: sc.rows}, surf).
-						Width(float32(w)).Height(float32(h))
-				}, w, h)
+					a.toolsPage().Card(layout.Card{ID: "sysmon", Span: sc.span, Rows: sc.rows}, surf).
+						Style(s.Width(float32(w)), s.Height(float32(h)))
+				}, float32(w), float32(h))
 				v.SetLocale(lang)
 				v.Frame()
 				v.Frame()
@@ -330,7 +332,7 @@ func TestSysMonCardsAndFit(t *testing.T) {
 			// Clicking 1x1 card on tools page cycles cpu -> mem -> net -> cpu.
 			a.settings.SysMon.PrimaryMetric = settings.SysMonMetricCPU
 			a.toolsLay = &layout.Layout{Version: layout.Version, Cards: []layout.Card{{ID: "sysmon", Span: 1, Rows: 1}}}
-			v := ui.NewTester(a.view, int(math.Ceil(float64(a.pageShellW())))+2*earR, int(math.Ceil(float64(a.pageShellH())))+20)
+			v := newRealTester(a.view, float32(int(math.Ceil(float64(a.pageShellW())))+2*earR), float32(int(math.Ceil(float64(a.pageShellH())))+20))
 			v.SetLocale(lang)
 			v.Frame()
 			v.Frame()
@@ -339,19 +341,19 @@ func TestSysMonCardsAndFit(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing 1x1 CPU label; texts=%v", v.Texts())
 			}
-			v.ClickAt(tapRect.X+tapRect.W/2, tapRect.Y+tapRect.H/2)
+			v.ClickAt(ui.Point{X: tapRect.X + tapRect.W/2, Y: tapRect.Y + tapRect.H/2})
 			v.Advance(500 * time.Millisecond)
 			v.Frame()
 			if a.settings.SysMon.PrimaryMetric != settings.SysMonMetricMem {
 				t.Fatalf("after 1st tap: metric = %q, want mem", a.settings.SysMon.PrimaryMetric)
 			}
-			v.ClickAt(tapRect.X+tapRect.W/2, tapRect.Y+tapRect.H/2)
+			v.ClickAt(ui.Point{X: tapRect.X + tapRect.W/2, Y: tapRect.Y + tapRect.H/2})
 			v.Advance(500 * time.Millisecond)
 			v.Frame()
 			if a.settings.SysMon.PrimaryMetric != settings.SysMonMetricNet {
 				t.Fatalf("after 2nd tap: metric = %q, want net", a.settings.SysMon.PrimaryMetric)
 			}
-			v.ClickAt(tapRect.X+tapRect.W/2, tapRect.Y+tapRect.H/2)
+			v.ClickAt(ui.Point{X: tapRect.X + tapRect.W/2, Y: tapRect.Y + tapRect.H/2})
 			v.Advance(500 * time.Millisecond)
 			v.Frame()
 			if a.settings.SysMon.PrimaryMetric != settings.SysMonMetricCPU {
@@ -363,9 +365,10 @@ func TestSysMonCardsAndFit(t *testing.T) {
 	// Verify nil a.sysmonWidget() renders safely without panic.
 	bare := &rakko{dataDir: t.TempDir(), settings: settings.Default()}
 	bare.ensurePages()
-	bv := ui.NewTester(func(c *ui.Context) {
+	bv := newRealTester(func() {
+		c := ui.Current()
 		c.SetTheme(panelTheme)
-		bare.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 2, Rows: 2}, apptools.SurfacePanel).Width(205).Height(174)
+		bare.toolsPage().Card(layout.Card{ID: "sysmon", Span: 2, Rows: 2}, apptools.SurfacePanel).Style(s.Width(205)).Style(s.Height(174))
 	}, 205, 174)
 	bv.Frame()
 	if !bv.HasText("--") {
@@ -396,7 +399,7 @@ func TestSysMonPopover(t *testing.T) {
 	tp := a.toolsPage()
 	w := int(math.Ceil(float64(a.pageShellW()))) + 2*earR
 	h := int(math.Ceil(float64(a.pageShellH()))) + navGap + navH + 4
-	v := ui.NewTester(a.view, w, h)
+	v := newRealTester(a.view, float32(w), float32(h))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -413,7 +416,7 @@ func TestSysMonPopover(t *testing.T) {
 	}
 	cardCX := float32(earR+sheetPadX) + smCell.X + smCell.W/2
 	cardCY := tp.ContentTop() + smCell.Y + smCell.H/2
-	v.Move(cardCX, cardCY)
+	v.MoveTo(ui.Point{X: cardCX, Y: cardCY})
 	v.Frame()
 	v.Frame()
 	if !tp.SysmonPopOpen || !v.HasText("60s 前") || !v.HasText("占用排行") {
@@ -435,13 +438,13 @@ func TestSysMonPopover(t *testing.T) {
 	const steps = 40
 	for i := 1; i <= steps; i++ {
 		k := float32(i) / steps
-		v.Move(cardCX+(tx-cardCX)*k, cardCY+(ty-cardCY)*k)
+		v.MoveTo(ui.Point{X: cardCX + (tx-cardCX)*k, Y: cardCY + (ty-cardCY)*k})
 		v.Frame()
 	}
 	if !tp.SysmonPopOpen {
 		t.Fatal("popover closed while sliding onto focus tab")
 	}
-	v.ClickAt(tx, ty)
+	v.ClickAt(ui.Point{X: tx, Y: ty})
 	v.Frame()
 	if a.sysmonWidget().ActiveFocusTab() != settings.SysMonMetricNet {
 		t.Fatalf("focusTab = %q, want net", a.sysmonWidget().ActiveFocusTab())
@@ -452,7 +455,7 @@ func TestSysMonPopover(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing sort mem button in popover")
 	}
-	v.ClickAt(sortBtn.Bounds.X+sortBtn.Bounds.W/2, sortBtn.Bounds.Y+sortBtn.Bounds.H/2)
+	v.ClickAt(ui.Point{X: sortBtn.Bounds.X + sortBtn.Bounds.W/2, Y: sortBtn.Bounds.Y + sortBtn.Bounds.H/2})
 	v.Frame()
 	if a.sysmonWidget().ActiveProcSort() != settings.SysMonMetricMem {
 		t.Fatalf("procSort = %q, want mem", a.sysmonWidget().ActiveProcSort())
@@ -460,6 +463,7 @@ func TestSysMonPopover(t *testing.T) {
 
 	// Test ShowTopProcs == false hides Top 3 section.
 	a.settings.SysMon.ShowTopProcs = false
+	a.invalidatePanelView()
 	v.Frame()
 	v.Frame()
 	if v.HasText("占用排行") {
@@ -474,7 +478,7 @@ func TestSysMonPopover(t *testing.T) {
 	}}
 	tp.SysmonPopOpen = false
 	tp.SysmonPopHovered = false
-	v1 := ui.NewTester(a.view, int(math.Ceil(float64(a.pageShellW())))+2*earR, int(math.Ceil(float64(a.pageShellH())))+navGap+navH+4)
+	v1 := newRealTester(a.view, float32(int(math.Ceil(float64(a.pageShellW())))+2*earR), float32(int(math.Ceil(float64(a.pageShellH())))+navGap+navH+4))
 	v1.SetLocale("zh-Hans")
 	v1.Frame()
 	v1.Frame()
@@ -484,7 +488,7 @@ func TestSysMonPopover(t *testing.T) {
 			smCell = cell
 		}
 	}
-	v1.Move(float32(earR+sheetPadX)+smCell.X+smCell.W/2, tp.ContentTop()+smCell.Y+smCell.H/2)
+	v1.MoveTo(ui.Point{X: float32(earR+sheetPadX) + smCell.X + smCell.W/2, Y: tp.ContentTop() + smCell.Y + smCell.H/2})
 	v1.Frame()
 	v1.Frame()
 	if !tp.SysmonPopOpen || !v1.HasText("60s 前") || v1.HasText("占用排行") {
@@ -511,7 +515,7 @@ func TestSysMonWingsPriorityAndFit(t *testing.T) {
 
 	// Resting (!peeking): sysmon wings show even when music track is loaded!
 	a.peeking, a.peekProgress, a.peekFrom = false, 1, 1
-	v := ui.NewTester(a.view, 500, 100)
+	v := newRealTester(a.view, 500, 100)
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -521,6 +525,7 @@ func TestSysMonWingsPriorityAndFit(t *testing.T) {
 
 	// Hovering yields to music wings (peekWings).
 	a.peeking = true
+	a.invalidatePanelView()
 	v.Frame()
 	v.Frame()
 	if a.fx.peekKind != peekWings {
@@ -529,12 +534,14 @@ func TestSysMonWingsPriorityAndFit(t *testing.T) {
 
 	// Clear track, still hovering -> yields to chevron.
 	a.playerWidget().Seed(platform.NowPlayingState{}, false)
+	a.invalidatePanelView()
 	v.Frame()
 	v.Frame()
 	if a.fx.peekKind != peekChevron {
 		t.Fatalf("hover without track peekKind = %v, want peekChevron (%v)", a.fx.peekKind, peekChevron)
 	}
 	a.peeking = false
+	a.invalidatePanelView()
 	v.Frame()
 	if a.fx.peekKind != peekSysmonWings {
 		t.Fatalf("after hover restore peekKind = %v, want peekSysmonWings", a.fx.peekKind)
@@ -550,6 +557,7 @@ func TestSysMonWingsPriorityAndFit(t *testing.T) {
 		t.Fatalf("unhovered timer kind = %v, want peekSysmonWings", a.fx.peekKind)
 	}
 	a.peeking = true
+	a.invalidatePanelView()
 	v.Frame()
 	if a.fx.peekKind != peekTimerWings {
 		t.Fatalf("hovered timer preemption kind = %v, want peekTimerWings", a.fx.peekKind)
@@ -562,11 +570,13 @@ func TestSysMonWingsPriorityAndFit(t *testing.T) {
 	}
 
 	a.dragging = true
+	a.invalidatePanelView()
 	v.Frame()
 	if a.fx.peekKind != peekHint {
 		t.Fatalf("drag preemption kind = %v, want peekHint", a.fx.peekKind)
 	}
 	a.dragging = false
+	a.invalidatePanelView()
 	v.Frame()
 	if a.fx.peekKind != peekSysmonWings {
 		t.Fatalf("after drag end kind = %v, want peekSysmonWings", a.fx.peekKind)
@@ -609,7 +619,7 @@ func TestSysMonWingsPriorityAndFit(t *testing.T) {
 			a.settings.SysMon.WingLeft = settings.SysMonWingCPU
 			a.settings.SysMon.WingRight = settings.SysMonWingNetBoth
 			issues = nil
-			wv := ui.NewTester(a.view, 500, 100)
+			wv := newRealTester(a.view, 500, 100)
 			wv.SetLocale(lang)
 			wv.Frame()
 			wv.Frame()
@@ -658,7 +668,7 @@ func TestSysMonSettingsControls(t *testing.T) {
 
 				a, _, _ := makeTestSysMonRakko(t, lang, nil)
 				a.prefsFeature().SetPage(appprefs.PageNotch)
-				v := ui.NewTester(a.prefsFeature().View, appprefs.MinWidth, appprefs.DefaultHeight)
+				v := newRealTester(a.prefsFeature().View, float32(appprefs.MinWidth), float32(appprefs.DefaultHeight))
 				if tc.win {
 					v.SetTitleBar(ui.TitleBar{Height: 32, Right: 138})
 				}
@@ -762,29 +772,30 @@ func TestSysMonExportShots(t *testing.T) {
 	aNet.sysmonWidget().CopyState(aCards.sysmonWidget())
 	aNet.settings.SysMon.PrimaryMetric = settings.SysMonMetricNet
 
-	cardsTester := ui.NewTester(func(c *ui.Context) {
+	cardsTester := newRealTester(func() {
+		c := ui.Current()
 		c.SetTheme(panelTheme)
-		ui.Column(c.Key("shot-cards")).Fill().Background(ui.Hex("#0D0D10")).Padding(18).Gap(16).Children(func() {
-			ui.Text(c, "Style A · Panel Cards & Desktop Pins (1x1 / 2x1 / 2x2 / Stress / Desktop No-Battery)").
-				FontSize(12).FontWeight(600).TextColor(ink2)
-			ui.Row(c.Key("r1")).Gap(12).AlignItems(ui.Start).Children(func() {
-				aCards.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfacePanel, "s1").Width(apptools.ColW(1)).Height(84)
-				aMem.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfacePanel, "s2").Width(apptools.ColW(1)).Height(84)
-				aNet.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfacePanel, "s3").Width(apptools.ColW(1)).Height(84)
-				aCards.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 2, Rows: 1}, apptools.SurfacePanel, "s4").Width(apptools.ColW(2)).Height(84)
+		ui.Column().Key("shot-cards").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#0D0D10")), s.Padding(18), s.Gap(16)).Children(func() {
+			ui.Text("Style A · Panel Cards & Desktop Pins (1x1 / 2x1 / 2x2 / Stress / Desktop No-Battery)").
+				Style(s.FontSize(12), s.FontWeight(600), s.TextColor(ink2))
+			ui.Row().Key("r1").Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+				aCards.toolsPage().Card(layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfacePanel, "s1").Style(s.Width(apptools.ColW(1))).Style(s.Height(84))
+				aMem.toolsPage().Card(layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfacePanel, "s2").Style(s.Width(apptools.ColW(1))).Style(s.Height(84))
+				aNet.toolsPage().Card(layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfacePanel, "s3").Style(s.Width(apptools.ColW(1))).Style(s.Height(84))
+				aCards.toolsPage().Card(layout.Card{ID: "sysmon", Span: 2, Rows: 1}, apptools.SurfacePanel, "s4").Style(s.Width(apptools.ColW(2))).Style(s.Height(84))
 			})
-			ui.Row(c.Key("r2")).Gap(12).AlignItems(ui.Start).Children(func() {
-				aStress.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 2, Rows: 2}, apptools.SurfacePanel, "s5").Width(apptools.ColW(2)).Height(174)
-				ui.Column(c.Key("r2-col")).Gap(10).Children(func() {
-					ui.Row(c.Key("r2-top")).Gap(12).Children(func() {
-						ui.Column(c.Key("pin1")).Width(136).Height(84).Radius(18).Clip().Background(surface).Border(0.5, theme.PinEdge).Children(func() {
-							aCards.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfaceDesktop, "s6").Fill()
+			ui.Row().Key("r2").Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+				aStress.toolsPage().Card(layout.Card{ID: "sysmon", Span: 2, Rows: 2}, apptools.SurfacePanel, "s5").Style(s.Width(apptools.ColW(2))).Style(s.Height(174))
+				ui.Column().Key("r2-col").Style(s.Gap(10)).Children(func() {
+					ui.Row().Key("r2-top").Style(s.Gap(12)).Children(func() {
+						ui.Column().Key("pin1").Style(s.Width(136), s.Height(84), s.Radius(18), s.Overflow(s.Clip), s.Background(surface), s.BorderWidth(0.5), s.BorderColor(theme.PinEdge)).Children(func() {
+							aCards.toolsPage().Card(layout.Card{ID: "sysmon", Span: 1, Rows: 1}, apptools.SurfaceDesktop, "s6").Style(s.Width(s.Fill), s.Height(s.Fill))
 						})
-						ui.Column(c.Key("pin2")).Width(278).Height(84).Radius(18).Clip().Background(surface).Border(0.5, theme.PinEdge).Children(func() {
-							aCards.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 2, Rows: 1}, apptools.SurfaceDesktop, "s7").Fill()
+						ui.Column().Key("pin2").Style(s.Width(278), s.Height(84), s.Radius(18), s.Overflow(s.Clip), s.Background(surface), s.BorderWidth(0.5), s.BorderColor(theme.PinEdge)).Children(func() {
+							aCards.toolsPage().Card(layout.Card{ID: "sysmon", Span: 2, Rows: 1}, apptools.SurfaceDesktop, "s7").Style(s.Width(s.Fill), s.Height(s.Fill))
 						})
 					})
-					aStress.toolsPage().Card(c, layout.Card{ID: "sysmon", Span: 2, Rows: 1}, apptools.SurfacePanel, "s8").Width(apptools.ColW(2)).Height(84)
+					aStress.toolsPage().Card(layout.Card{ID: "sysmon", Span: 2, Rows: 1}, apptools.SurfacePanel, "s8").Style(s.Width(apptools.ColW(2))).Style(s.Height(84))
 				})
 			})
 		})
@@ -812,7 +823,7 @@ func TestSysMonExportShots(t *testing.T) {
 	}
 	popW := int(math.Ceil(float64(aPop.pageShellW()))) + 2*earR
 	popH := int(math.Ceil(float64(aPop.pageShellH()))) + navGap + navH + 8
-	popTester := ui.NewTester(aPop.view, popW, popH)
+	popTester := newRealTester(aPop.view, float32(popW), float32(popH))
 	popTester.SetScale(2)
 	popTester.SetLocale("zh-Hans")
 	popTester.Frame()
@@ -823,7 +834,7 @@ func TestSysMonExportShots(t *testing.T) {
 			smCell = cell
 		}
 	}
-	popTester.Move(float32(earR+sheetPadX)+smCell.X+smCell.W/2, aPop.toolsPage().ContentTop()+smCell.Y+smCell.H/2)
+	popTester.MoveTo(ui.Point{X: float32(earR+sheetPadX) + smCell.X + smCell.W/2, Y: aPop.toolsPage().ContentTop() + smCell.Y + smCell.H/2})
 	popTester.Frame()
 	popTester.Frame()
 	writePNG("mygo-sysmon-popover.png", popTester.Image())
@@ -857,7 +868,7 @@ func TestSysMonExportShots(t *testing.T) {
 			})
 			aWing.settings.SysMon.WingRight = settings.SysMonWingNetDown
 		}
-		wt := ui.NewTester(aWing.view, 460, 56)
+		wt := newRealTester(aWing.view, 460, 56)
 		wt.SetScale(2)
 		wt.SetLocale("zh-Hans")
 		wt.Frame()
@@ -880,7 +891,7 @@ func TestSysMonExportShots(t *testing.T) {
 	aSet, _, _ := makeTestSysMonRakko(t, "zh-Hans", nil)
 	aSet.settings.SysMon.WingsEnabled = true
 	aSet.prefsFeature().SetPage(appprefs.PageNotch)
-	st := ui.NewTester(aSet.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	st := newRealTester(aSet.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	st.SetScale(2)
 	st.SetLocale("zh-Hans")
 	st.Frame()

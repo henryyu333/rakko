@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/aiusage"
@@ -32,15 +33,15 @@ import (
 // exception besides the now-playing cover tint (DESIGN.md「AI 用量」). The
 // local usage chart is one series and uses the ordinary accent.
 var (
-	WeeklyColor  = success           // 外圈：每周；费用数值同色
-	MonthlyColor = ui.Hex("#5AC8FA") // 本月：三环最外圈
-	FiveColor    = warning           // 内圈：5 小时；节奏告警同色
-	usageClaude  = ui.Hex("#D97757") // Claude Code 的标志色
-	usageCodex   = ui.Hex("#B8B8C0") // Codex 的灰度
-	usagePopBG   = surfaceRaise      // 悬停明细底色
-	usagePopEdge = popoverEdge       // 悬停明细描边
-	usageGrid    = chartGrid         // 柱图网格线
-	usageBase    = chartBase         // 柱图基线
+	WeeklyColor  = success              // 外圈：每周；费用数值同色
+	MonthlyColor = style.Hex("#5AC8FA") // 本月：三环最外圈
+	FiveColor    = warning              // 内圈：5 小时；节奏告警同色
+	usageClaude  = style.Hex("#D97757") // Claude Code 的标志色
+	usageCodex   = style.Hex("#B8B8C0") // Codex 的灰度
+	usagePopBG   = surfaceRaise         // 悬停明细底色
+	usagePopEdge = popoverEdge          // 悬停明细描边
+	usageGrid    = chartGrid            // 柱图网格线
+	usageBase    = chartBase            // 柱图基线
 )
 
 // The quota card's metrics from the mock (.qc{height:88}, .quota{gap:6}).
@@ -70,6 +71,96 @@ var (
 	commandCodeLogo = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="white" fill-rule="evenodd" d="M19.334 0a4.67 4.67 0 0 0-4.666 4.668v2H9.334v-2A4.67 4.67 0 0 0 4.668 0 4.67 4.67 0 0 0 0 4.668a4.67 4.67 0 0 0 4.668 4.665h2v5.334h-2A4.67 4.67 0 0 0 0 19.334 4.67 4.67 0 0 0 4.668 24a4.67 4.67 0 0 0 4.666-4.666v-2h5.334v2A4.67 4.67 0 0 0 19.334 24 4.67 4.67 0 0 0 24 19.334a4.67 4.67 0 0 0-4.666-4.667h-2V9.333h2A4.67 4.67 0 0 0 24 4.668 4.673 4.673 0 0 0 19.334 0m-2 6.666v-2c0-1.107.893-2 2-2s2 .893 2 2-.893 2-2 2zm-12.668 0c-1.107 0-2-.893-2-2s.893-2 2-2 2 .893 2 2v2zm4.666 8V9.334h5.334v5.334zm10.002 6.667c-1.107 0-2-.893-2-2v-2h2c1.107 0 2 .892 2 2 0 1.107-.893 2-2 2m-14.668 0c-1.107 0-2-.893-2-2 0-1.108.893-2 2-2h2v2c0 1.107-.893 2-2 2"/></svg>`))
 )
 
+// View signals: data or page-state changes bump viewRev, rebuilding the page
+// content; pointer hover bumps hoverRev, rebuilding only the hover detail so
+// moving across cards never remounts the cards themselves.
+func (f *Feature) ensureSignals() {
+	if f.viewRev == nil {
+		f.viewRev = ui.NewSignal(0)
+	}
+	if f.hoverRev == nil {
+		f.hoverRev = ui.NewSignal(0)
+	}
+}
+
+func (f *Feature) bumpView() {
+	f.ensureSignals()
+	f.viewRev.Set(f.viewRev.Peek() + 1)
+}
+
+func (f *Feature) liveView() int {
+	if f.viewRev == nil {
+		return 0
+	}
+	return f.viewRev.Get()
+}
+
+func (f *Feature) bumpHover() {
+	f.ensureSignals()
+	f.hoverRev.Set(f.hoverRev.Peek() + 1)
+}
+
+// clearHover drops the card under the pointer when the pointer leaves the
+// page, so a retained hover detail cannot outlive it.
+func (f *Feature) clearHover() {
+	if f.hoverTool == "" && f.hoverCol == 0 && f.lastHoverCol == 0 && !f.lastInteractivePop && !f.popHovered {
+		return
+	}
+	f.hoverTool, f.hoverCol, f.lastHoverCol = "", 0, 0
+	f.lastInteractivePop, f.popHovered = false, false
+	f.bumpHover()
+}
+
+// claudeSignInShowing reports whether the Claude card is drawing its own
+// sign-in state: the "not signed in" hover detail must not cover the
+// waiting, failed or cancelled message.
+func (f *Feature) claudeSignInShowing() bool {
+	return f.hoverTool == aiusage.ToolClaude &&
+		(f.claudeLogin.busy || f.claudeLogin.failed || f.claudeLogin.cancelled)
+}
+
+func (f *Feature) liveHover() int {
+	if f.hoverRev == nil {
+		return 0
+	}
+	return f.hoverRev.Get()
+}
+
+// Icon is the left-ear's third icon: a miniature of the quota card's rings
+// showing the tool with the least remaining window.
+func (f *Feature) Icon(_ bool) ui.Element {
+	e := ui.Box().Style(style.Width(17), style.Height(17))
+	e.Children(func() {
+		ui.Dynamic(func() {
+			_ = f.liveView()
+			if five, week, month, _, ok := f.LeastWindow(); ok {
+				ui.Box().Style(style.Width(17), style.Height(17)).Draw(func(p *ui.Painter, r ui.Rect) {
+					if month != nil {
+						lw := r.W * 1.8 / 17
+						f.DrawWindowRing(p, r, r.W*7.5/17, lw, month, MonthlyColor, false, false)
+						f.DrawWindowRing(p, r, r.W*5.5/17, lw, week, WeeklyColor, false, false)
+						f.DrawWindowRing(p, r, r.W*3.5/17, lw, five, FiveColor, false, false)
+						return
+					}
+					lw := r.W * 2 / 17
+					outerCol, innerCol := WeeklyColor, FiveColor
+					if week != nil {
+						outerCol = windowColor(*week)
+					}
+					if five != nil {
+						innerCol = windowColor(*five)
+					}
+					f.DrawWindowRing(p, r, r.W*7.5/17, lw, week, outerCol, false, false)
+					f.DrawWindowRing(p, r, r.W*4/17, lw, five, innerCol, false, false)
+				})
+				return
+			}
+			ui.Icon(icons.Gauge)
+		})
+	})
+	return e
+}
+
 // ToolName is a quota card's display name.
 func ToolName(t aiusage.Tool) string {
 	switch t {
@@ -97,20 +188,20 @@ func ToolName(t aiusage.Tool) string {
 }
 
 // ToolLogo is the tool's mark inside the double ring in its own colour.
-func ToolLogo(t aiusage.Tool) (*ui.SVG, ui.Color, float32) {
+func ToolLogo(t aiusage.Tool) (*ui.SVG, style.Color, float32) {
 	switch t {
 	case aiusage.ToolClaude:
 		return claudeLogo, usageClaude, icons.RowMark
 	case aiusage.ToolCodex:
 		return codexLogo, ink, 35.2
 	case aiusage.ToolGLM:
-		return glmLogo, ui.Hex("#7AA7FF"), icons.RowMark
+		return glmLogo, style.Hex("#7AA7FF"), icons.RowMark
 	case aiusage.ToolKimi:
-		return kimiLogo, ui.Hex("#5AC8FA"), icons.RowMark
+		return kimiLogo, style.Hex("#5AC8FA"), icons.RowMark
 	case aiusage.ToolOpencode:
 		return opencodeLogo, ink, icons.RowMark
 	case aiusage.ToolCommandCode:
-		return commandCodeLogo, ui.Hex("#FBBF24"), icons.RowMark
+		return commandCodeLogo, style.Hex("#FBBF24"), icons.RowMark
 	case aiusage.ToolDeepSeek:
 		return dshLogo, deepseekColor, icons.RowMark
 	case aiusage.ToolAntigravity:
@@ -164,33 +255,6 @@ func (f *Feature) MaxSizeWithin(limit float32) (float32, float32) {
 // window data it falls back to a plain gauge. The ear recolours ordinary
 // icons for hover, but the rings keep their own colours — the colours are
 // the information.
-func (f *Feature) Icon(c *ui.Context, _ bool) ui.Element {
-	if five, week, month, _, ok := f.LeastWindow(); ok {
-		e := ui.Box(c).Size(17, 17)
-		e.Draw(func(p *ui.Painter, r ui.Rect) {
-			if month != nil {
-				lw := r.W * 1.8 / 17
-				f.DrawWindowRing(p, r, r.W*7.5/17, lw, month, MonthlyColor, false, false)
-				f.DrawWindowRing(p, r, r.W*5.5/17, lw, week, WeeklyColor, false, false)
-				f.DrawWindowRing(p, r, r.W*3.5/17, lw, five, FiveColor, false, false)
-				return
-			}
-			lw := r.W * 2 / 17
-			outerCol, innerCol := WeeklyColor, FiveColor
-			if week != nil {
-				outerCol = windowColor(*week)
-			}
-			if five != nil {
-				innerCol = windowColor(*five)
-			}
-			f.DrawWindowRing(p, r, r.W*7.5/17, lw, week, outerCol, false, false)
-			f.DrawWindowRing(p, r, r.W*4/17, lw, five, innerCol, false, false)
-		})
-		return e
-	}
-	return ui.Icon(c, icons.Gauge)
-}
-
 // leastWindow picks the tool with the least remaining window for the ear
 // icon and the tools page's AI 用量 card. A three-cycle plan compares all
 // three shares, so a nearly spent month wins; its 5-hour and weekly
@@ -392,7 +456,7 @@ func lowestLeft(ws []aiusage.Window) float64 {
 
 // windowColor is a window's dot and arc colour; a window at or above 90%
 // used is red whichever way the number is shown, as Magpie marks it.
-func windowColor(w aiusage.Window) ui.Color {
+func windowColor(w aiusage.Window) style.Color {
 	if max(0, min(100, w.UsedPct)) >= 90 {
 		return danger
 	}
@@ -407,15 +471,15 @@ func windowColor(w aiusage.Window) ui.Color {
 
 // WindowColor is the shell's name for windowColor: the tools card and the
 // home status line draw the same dot and arc colour the quota card does.
-func WindowColor(w aiusage.Window) ui.Color { return windowColor(w) }
+func WindowColor(w aiusage.Window) style.Color { return windowColor(w) }
 
 // title is the back row's page name; the data stamp is in actions.
 func (f *Feature) Title() string { return f.host.Loc().UsagePageTitle() }
 
 // stamp is the data age — or progress while any source is busy — shown
 // just left of the refresh button; empty before the first answer.
-func (f *Feature) stamp(c *ui.Context) string {
-	l := l10n.TLoc(c)
+func (f *Feature) stamp() string {
+	l := l10n.TLoc()
 	if f.anyQuotaBusy() || f.localBusy {
 		return l.UsageUpdating()
 	}
@@ -432,68 +496,88 @@ func (f *Feature) stamp(c *ui.Context) string {
 
 // actions is the data stamp and the refresh button; 「刷新」 is the
 // button's tooltip and accessible name.
-func (f *Feature) Actions(c *ui.Context) []ui.Element {
+func (f *Feature) Actions() []ui.Element {
 	var out []ui.Element
-	if s := f.stamp(c); s != "" {
-		out = append(out, f.host.PanelLabel(c, "usage-stamp", s, 10, 600).TextColor(ink3))
-	}
-	b := f.host.IconButton(c, "usage-refresh", icons.Refresh, l10n.TLoc(c).UsageRefresh())
-	if b.Clicked() && f.host.CurrentPage() == PageID {
-		f.requestRefresh()
-	}
+	ui.Dynamic(func() {
+		_ = f.liveView()
+		if st := f.stamp(); st != "" {
+			ui.Text(st).Style(style.SingleLine(true), style.FontSize(10), style.FontWeight(600), style.TextColor(ink3))
+		}
+	})
+	b := f.host.IconButton("usage-refresh", icons.Refresh, l10n.TLoc().UsageRefresh())
+	b.OnClick(func() {
+		if f.host.CurrentPage() == PageID {
+			f.requestRefresh()
+		}
+	})
 	return append(out, b)
 }
 
-// body is the fixed 416 × 174 two-column layout: quota cards on the left
-// (203 wide, two 84-tall cards), local usage on the right (187 wide). No
-// part of it scrolls — the user reads every state at once.
-func (f *Feature) Body(c *ui.Context, _ bool, _ bool) ui.Element {
-	if !f.anySource() {
-		l := l10n.TLoc(c)
-		return f.host.EmptyState(c, icons.Gauge, l.UsageEmptyTitle(), l.UsageEmptyDetail())
-	}
+// Body returns a stable host box whose content is rebuilt whenever the
+// feature's data or page state changes.
+func (f *Feature) Body(_ bool, _ bool) ui.Element {
+	f.ensureSignals()
+	host := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).PassThrough(true)
+	host.Children(func() {
+		ui.Dynamic(func() {
+			_ = f.liveView()
+			if !f.anySource() {
+				l := l10n.TLoc()
+				f.host.EmptyState(icons.Gauge, l.UsageEmptyTitle(), l.UsageEmptyDetail())
+				return
+			}
+			f.bodyContent()
+		})
+	})
+	return host
+}
+
+func (f *Feature) bodyContent() {
 	enabled := f.enabledQuotaTools()
 	wide := len(enabled) > 2
 	quotaW := float32(LeftW)
 	if wide {
 		quotaW = 2*LeftW + CardGap
 	}
-	root := ui.Row(c.Key("usage")).FillWidth().FillHeight().Gap(CardGap).PassThrough()
+	root := ui.Row().Key("usage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(CardGap))
+	cards := map[aiusage.Tool]ui.Element{}
+	cols := map[aiusage.Tool]int{}
+	var popEl ui.Element
+	popShown := false
 	root.Children(func() {
-		prevHover := f.hoverTool
-		f.hoverTool = "" // rebuilt each frame by the cards below
 		if len(enabled) > 0 {
-			ui.Column(c.Key("usage-quota")).Width(quotaW).FillHeight().Gap(CardGap).Children(func() {
-				f.quotaGrid(c, enabled, wide)
+			ui.Column().Key("usage-quota").Style(style.Width(quotaW), style.Height(style.Fill), style.Gap(CardGap)).Children(func() {
+				f.quotaGrid(enabled, wide, cards, cols)
 			})
 		}
 		if f.localOn() {
-			local := ui.Column(c.Key("usage-local")).FillHeight()
+			local := ui.Column().Key("usage-local")
 			if len(enabled) == 0 {
-				local.FillWidth()
+				local.Style(style.Width(style.Fill), style.Height(style.Fill))
 			} else {
-				local.Width(RightW)
+				local.Style(style.Width(RightW), style.Height(style.Fill))
 			}
 			local.Children(func() {
-				f.localPanel(c)
+				f.localPanel()
 			})
 		} else {
-			ui.Box(c).Width(RightW)
+			ui.Box().Style(style.Width(RightW))
 		}
 		if f.codexResetConfirm {
 			f.lastInteractivePop = false
 			f.popHovered = false
-			f.codexResetDialog(c)
+			f.codexResetDialog()
 		} else {
-			popTool := f.hoverTool
-			popCol := f.hoverCol
-			tentativePop := false
-			if f.lastInteractivePop && prevHover != "" && (f.popHovered || popTool == "" || popCol != f.lastHoverCol) && popTool != prevHover {
-				popTool = prevHover
-				popCol = f.lastHoverCol
-				tentativePop = true
-			}
-			if popTool != "" {
+			ui.Dynamic(func() {
+				_ = f.liveHover()
+				popShown = false
+				popEl = ui.Element{}
+				if f.hoverTool == "" || f.claudeSignInShowing() {
+					f.lastInteractivePop, f.popHovered = false, false
+					return
+				}
+				popTool := f.hoverTool
+				popCol := f.hoverCol
 				popLeft := float32(0)
 				if wide && popCol == 0 {
 					popLeft = LeftW
@@ -504,31 +588,77 @@ func (f *Feature) Body(c *ui.Context, _ bool, _ bool) ui.Element {
 				if interactivePop {
 					popTop = 0
 				}
-				pop := ui.Column(c.Key("usage-pop")).Absolute().Left(popLeft).Top(popTop).Width(300).Radius(14).
-					Background(usagePopBG).Border(0.5, usagePopEdge).
-					Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.55)).
-					Padding(12, 14, 12, 14)
+				pop := ui.Column().Key("usage-pop").Style(style.Position(style.Absolute), style.Left(popLeft), style.Top(popTop), style.Width(300), style.Radius(14), style.Background(usagePopBG), style.BorderWidth(0.5), style.BorderColor(usagePopEdge), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: style.RGBA(0, 0, 0, 0.55)}), style.Padding(12, 14, 12, 14))
 				if interactivePop {
-					_, _, f.popHovered = pop.PointerPosition()
+					f.lastInteractivePop = true
 				} else {
 					pop.IgnoreInput(true)
 					f.popHovered = false
 				}
-				pop.Children(func() { f.popoverBody(c, popTool, popStale) })
-				if tentativePop && !f.popHovered {
-					f.lastInteractivePop = false
-				} else {
-					f.hoverTool = popTool
-					f.lastHoverCol = popCol
-					f.lastInteractivePop = interactivePop
-				}
-			} else {
-				f.lastInteractivePop = false
-				f.popHovered = false
-			}
+				pop.Ref(&popEl)
+				popShown = true
+				pop.Children(func() { f.popoverBody(popTool, popStale) })
+			})
 		}
 	})
-	return root
+	root.OnPointerMove(func(x, y float32) {
+		f.updateHover(root, cards, cols, &popEl, popShown, x, y)
+	})
+	root.OnHover(func(in bool) {
+		if !in {
+			f.clearHover()
+		}
+	})
+}
+
+func (f *Feature) updateHover(root ui.Element, cards map[aiusage.Tool]ui.Element, cols map[aiusage.Tool]int, pop *ui.Element, popShown bool, x, y float32) {
+	rb := root.Bounds()
+	if rb.W <= 0 || rb.H <= 0 {
+		return
+	}
+	pt := ui.Point{X: rb.X + x, Y: rb.Y + y}
+	popRect := ui.Rect{}
+	if popShown && pop != nil {
+		popRect = pop.Bounds()
+	}
+	// The interactive detail card sits above the grid: while the pointer is
+	// on it, the card under it must not take the hover.
+	if popShown && f.lastInteractivePop && popRect.W > 0 && popRect.Contains(pt) {
+		f.popHovered = true
+		return
+	}
+	for _, t := range f.quotaTools() {
+		card, ok := cards[t]
+		if !ok {
+			continue
+		}
+		r := card.Bounds()
+		if r.W <= 0 || !r.Contains(pt) {
+			continue
+		}
+		changed := f.hoverTool != t || f.hoverCol != cols[t]
+		f.hoverTool, f.hoverCol, f.lastHoverCol = t, cols[t], cols[t]
+		f.popHovered = false
+		q, _ := f.QuotaShown(t)
+		f.lastInteractivePop = t == aiusage.ToolCodex && q.ResetCredits != nil && q.ResetCredits.Count > 0
+		if changed {
+			f.bumpHover()
+		}
+		return
+	}
+	// Crossing the 6pt seam from an interactive card to its detail card
+	// keeps the detail open; moving away clears it.
+	if popShown && f.lastInteractivePop && f.hoverTool != "" && popRect.W > 0 && nearRect(popRect, pt, 12) {
+		f.popHovered = true
+		return
+	}
+	if f.hoverTool != "" || f.lastInteractivePop || f.popHovered {
+		f.clearHover()
+	}
+}
+
+func nearRect(r ui.Rect, p ui.Point, m float32) bool {
+	return p.X >= r.X-m && p.X <= r.X+r.W+m && p.Y >= r.Y-m && p.Y <= r.Y+r.H+m
 }
 
 // anySource reports whether at least one card or the local section shows.
@@ -541,14 +671,11 @@ func (f *Feature) anySource() bool {
 
 // quotaGrid draws 1–2 cards stacked in one column, 3–4 cards in a 2×2 grid,
 // or 5–8 cards in a 2×4 compact-row grid.
-func (f *Feature) quotaGrid(c *ui.Context, tools []aiusage.Tool, wide bool) {
+func (f *Feature) quotaGrid(tools []aiusage.Tool, wide bool, cards map[aiusage.Tool]ui.Element, cols map[aiusage.Tool]int) {
 	if !wide {
 		for _, t := range tools {
-			card := f.quotaCard(c, t, 0)
-			if _, _, over := card.PointerPosition(); over {
-				f.hoverTool = t
-				f.hoverCol = 0
-			}
+			card := f.quotaCard(t, 0)
+			cards[t], cols[t] = card, 0
 		}
 		return
 	}
@@ -558,18 +685,15 @@ func (f *Feature) quotaGrid(c *ui.Context, tools []aiusage.Tool, wide bool) {
 			if start >= len(tools) {
 				break
 			}
-			ui.Row(c.Key(fmt.Sprintf("quota-crow-%d", row))).FillWidth().Height(CompactRowH).Gap(CardGap).Children(func() {
+			ui.Row().Key(fmt.Sprintf("quota-crow-%d", row)).Style(style.Width(style.Fill), style.Height(CompactRowH), style.Gap(CardGap)).Children(func() {
 				for col := 0; col < 2; col++ {
 					idx := start + col
 					if idx < len(tools) {
 						t := tools[idx]
-						card := f.quotaCompactCard(c, t, LeftW)
-						if _, _, over := card.PointerPosition(); over {
-							f.hoverTool = t
-							f.hoverCol = col
-						}
+						card := f.quotaCompactCard(t, LeftW)
+						cards[t], cols[t] = card, col
 					} else {
-						ui.Box(c).Width(LeftW).Height(CompactRowH)
+						ui.Box().Style(style.Width(LeftW), style.Height(CompactRowH))
 					}
 				}
 			})
@@ -581,49 +705,38 @@ func (f *Feature) quotaGrid(c *ui.Context, tools []aiusage.Tool, wide bool) {
 		if start >= len(tools) {
 			break
 		}
-		ui.Row(c.Key(fmt.Sprintf("quota-row-%d", row))).FillWidth().Height(CardH).Gap(CardGap).Children(func() {
+		ui.Row().Key(fmt.Sprintf("quota-row-%d", row)).Style(style.Width(style.Fill), style.Height(CardH), style.Gap(CardGap)).Children(func() {
 			for col := 0; col < 2; col++ {
 				idx := start + col
 				if idx < len(tools) {
 					t := tools[idx]
-					card := f.quotaCard(c, t, LeftW)
-					if _, _, over := card.PointerPosition(); over {
-						f.hoverTool = t
-						f.hoverCol = col
-					}
+					card := f.quotaCard(t, LeftW)
+					cards[t], cols[t] = card, col
 				} else {
-					ui.Box(c).Width(LeftW).Height(CardH)
+					ui.Box().Style(style.Width(LeftW), style.Height(CardH))
 				}
 			}
 		})
 	}
 }
 
-func (f *Feature) codexResetDialog(c *ui.Context) {
-	l := l10n.TLoc(c)
-	ov := ui.Column(c.Key("codex-reset-confirm")).Absolute().Left(0).Top(0).FillWidth().FillHeight().
-		Background(ui.RGBA(0, 0, 0, 0.65)).Center()
+func (f *Feature) codexResetDialog() {
+	l := l10n.TLoc()
+	ov := ui.Column().Key("codex-reset-confirm").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGBA(0, 0, 0, 0.65)), style.Align(style.Center), style.Justify(style.Center))
 	ov.Children(func() {
-		box := ui.Column(c.Key("codex-reset-box")).Width(320).Radius(14).
-			Background(usagePopBG).Border(0.5, usagePopEdge).
-			Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.55)).
-			Padding(14, 16, 14, 16).Gap(8)
+		box := ui.Column().Key("codex-reset-box").Style(style.Width(320), style.Radius(14), style.Background(usagePopBG), style.BorderWidth(0.5), style.BorderColor(usagePopEdge), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: style.RGBA(0, 0, 0, 0.55)}), style.Padding(14, 16, 14, 16), style.Gap(8))
 		box.Children(func() {
-			f.host.PanelLabel(c, nil, l.UsageResetConfirmTitle(), 13, 600).TextColor(ink)
-			textfit.PanelLines(c, l.UsageResetConfirmBody(), 11, 0).TextColor(ink2)
-			ui.Row(c.Key("codex-reset-actions")).FillWidth().Justify(ui.End).Gap(8).Margin(4, 0, 0, 0).Children(func() {
-				f.quotaButton(c, "codex-reset-cancel", l.UsageResetConfirmCancel(), f.cancelUseCodexReset)
-				okBtn := ui.ButtonBase(c.Key("codex-reset-ok")).Height(22).Radius(11).Padding(0, 10, 0, 10).
-					AlignItems(ui.Center).Background(accent).Label(l.UsageResetConfirmOK())
-				if okBtn.Hovered() {
-					okBtn.Background(accent.Alpha(0.85))
-				}
+			f.host.PanelLabel(nil, l.UsageResetConfirmTitle(), 13, 600).Style(style.TextColor(ink))
+			textfit.PanelLines(l.UsageResetConfirmBody(), 11, 0).Style(style.TextColor(ink2))
+			ui.Row().Key("codex-reset-actions").Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Margin(4, 0, 0, 0)).Children(func() {
+				f.quotaButton("codex-reset-cancel", l.UsageResetConfirmCancel(), f.cancelUseCodexReset)
+				okBtn := ui.ButtonBase().Key("codex-reset-ok").Style(style.Height(22), style.Radius(11), style.Padding(0, 10, 0, 10), style.Align(style.Center), style.Background(accent), style.Hover(style.Background(accent.Alpha(0.85)))).Label(l.UsageResetConfirmOK())
 				okBtn.Children(func() {
-					f.host.PanelLabel(c, nil, l.UsageResetConfirmOK(), 10.5, 600).TextColor(ui.RGB(255, 255, 255))
+					f.host.PanelLabel(nil, l.UsageResetConfirmOK(), 10.5, 600).Style(style.TextColor(style.RGB(255, 255, 255)))
 				})
-				if okBtn.Clicked() {
+				okBtn.OnClick(func() {
 					f.confirmUseCodexReset()
-				}
+				})
 			})
 		})
 	})
@@ -632,24 +745,25 @@ func (f *Feature) codexResetDialog(c *ui.Context) {
 // quotaCard draws one tool's card: the double ring plus name/plan, two
 // window lines and a pace line — or a state message when the fetch could
 // not produce numbers.
-func (f *Feature) quotaCard(c *ui.Context, tool aiusage.Tool, width float32) ui.Element {
+func (f *Feature) quotaCard(tool aiusage.Tool, width float32) ui.Element {
 	st := f.quotaState(tool)
 	shown, stale := f.QuotaShown(tool)
-	card := ui.Row(c.Key("quota-"+string(tool))).Height(CardH).MinWidth(0).
-		Radius(14).Padding(0, 10, 0, 10).AlignItems(ui.Center).Gap(9)
+	attrs := []style.Attr{style.Height(CardH), style.MinWidth(0), style.Radius(14), style.Padding(0, 10, 0, 10), style.Align(style.Center), style.Gap(9),
+		style.Background(func() style.Color {
+			_ = f.liveHover()
+			if f.hoverTool == tool {
+				return fill2
+			}
+			return fill1
+		})}
 	if width > 0 {
-		card.Width(width)
+		attrs = append(attrs, style.Width(width))
 	}
-	if _, _, over := card.PointerPosition(); over {
-		card.Background(fill2)
-		f.hoverTool = tool
-	} else {
-		card.Background(fill1)
-	}
+	card := ui.Row().Key("quota-" + string(tool)).Style(attrs...)
 	card.Children(func() {
-		f.quotaRing(c, tool, shown, stale)
-		ui.Column(c.Key("info")).Grow(1).MinWidth(0).Children(func() {
-			f.quotaInfo(c, tool, st, shown, stale, width)
+		f.quotaRing(tool, shown, stale)
+		ui.Column().Key("info").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			f.quotaInfo(tool, st, shown, stale, width)
 		})
 	})
 	return card
@@ -658,7 +772,7 @@ func (f *Feature) quotaCard(c *ui.Context, tool aiusage.Tool, width float32) ui.
 // quotaCompactCard draws one 39pt compact row for the 5–8 card layout:
 // small 28pt double ring + full tool name (shrunk if needed, never truncated) +
 // 5h/weekly percentages or balance amount.
-func (f *Feature) quotaCompactCard(c *ui.Context, tool aiusage.Tool, width float32) ui.Element {
+func (f *Feature) quotaCompactCard(tool aiusage.Tool, width float32) ui.Element {
 	st := f.quotaState(tool)
 	shown, stale := f.QuotaShown(tool)
 	showNumbers := false
@@ -673,42 +787,40 @@ func (f *Feature) quotaCompactCard(c *ui.Context, tool aiusage.Tool, width float
 	_, three := compactWindows(shown.Windows)
 	gap := float32(7)
 	if three {
-		gap = 6 // three metrics need the room; the name still prints whole
+		gap = 6
 	}
-	card := ui.Row(c.Key("quota-c-"+string(tool))).Width(width).Height(CompactRowH).MinWidth(0).
-		Radius(10).Padding(0, 8, 0, 8).AlignItems(ui.Center).Gap(gap)
-	if _, _, over := card.PointerPosition(); over {
-		card.Background(fill2)
-		f.hoverTool = tool
-	} else {
-		card.Background(fill1)
-	}
-	// Measure right-side metrics width so the full name scales down to fit
-	// without wrapping or ellipsis.
-	metricsW := f.compactMetricsWidth(c, tool, st, shown, showNumbers)
+	card := ui.Row().Key("quota-c-"+string(tool)).Style(style.Width(width), style.Height(CompactRowH), style.MinWidth(0), style.Radius(10), style.Padding(0, 8, 0, 8), style.Align(style.Center), style.Gap(gap),
+		style.Background(func() style.Color {
+			_ = f.liveHover()
+			if f.hoverTool == tool {
+				return fill2
+			}
+			return fill1
+		}))
+	metricsW := f.compactMetricsWidth(tool, st, shown, showNumbers)
 	availNameW := max(float32(40), width-16-CompactRingSize-gap-6-metricsW)
-	nameSize := fitTextSize(c, name, availNameW, 600, []float32{11.5, 11, 10.5, 10, 9.5, 9, 8.5})
+	nameSize := fitTextSize(name, availNameW, 600, []float32{11.5, 11, 10.5, 10, 9.5, 9, 8.5})
 
 	card.Children(func() {
-		f.quotaRingSized(c, tool, shown, stale, CompactRingSize)
-		f.host.PanelLabel(c, nil, name, nameSize, 600).TextColor(ink).Grow(1).MinWidth(0)
-		f.compactMetrics(c, tool, st, shown, showNumbers, stale)
+		f.quotaRingSized(tool, shown, stale, CompactRingSize)
+		f.host.PanelLabel(nil, name, nameSize, 600).Style(style.TextColor(ink), style.Grow(1), style.MinWidth(0))
+		f.compactMetrics(tool, st, shown, showNumbers, stale)
 	})
 	return card
 }
 
-func fitTextSize(c *ui.Context, text string, maxW float32, weight int, sizes []float32) float32 {
+func fitTextSize(text string, maxW float32, weight int, sizes []float32) float32 {
 	for _, sz := range sizes {
-		mw, _ := c.MeasureText(0, ui.Span{Text: text, Size: sz, Weight: weight})
-		if mw <= maxW {
+		l := ui.ShapeText(text, style.Of(style.FontSize(sz), style.FontWeight(style.Weight(weight))), 0)
+		if l.Width <= maxW {
 			return sz
 		}
 	}
 	return sizes[len(sizes)-1]
 }
 
-func (f *Feature) compactStatusText(c *ui.Context, tool aiusage.Tool, st *usageQuotaState) string {
-	l := l10n.TLoc(c)
+func (f *Feature) compactStatusText(tool aiusage.Tool, st *usageQuotaState) string {
+	l := l10n.TLoc()
 	if st.latest.FetchedAt.IsZero() {
 		return l.UsageQuerying()
 	}
@@ -753,15 +865,15 @@ func compactWindows(ws []aiusage.Window) ([]aiusage.Window, bool) {
 	return ordered, false
 }
 
-func (f *Feature) compactMetricsWidth(c *ui.Context, tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, showNumbers bool) float32 {
+func (f *Feature) compactMetricsWidth(tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, showNumbers bool) float32 {
 	if !showNumbers {
-		txt := f.compactStatusText(c, tool, st)
-		mw, _ := c.MeasureText(0, ui.Span{Text: txt, Size: 9.5, Weight: 0})
-		return mw + 2
+		txt := f.compactStatusText(tool, st)
+		l := ui.ShapeText(txt, style.FontSize(9.5), 0)
+		return l.Width + 2
 	}
 	if q.Balance != nil {
-		mw, _ := c.MeasureText(0, ui.Span{Text: q.Balance.Text, Size: 11, Weight: 600})
-		return mw + 2
+		l := ui.ShapeText(q.Balance.Text, style.Of(style.FontSize(11), style.FontWeight(600)), 0)
+		return l.Width + 2
 	}
 	ordered, three := compactWindows(q.Windows)
 	size, dot, itemGap, gap := float32(10.5), float32(5), float32(3), float32(6)
@@ -774,16 +886,16 @@ func (f *Feature) compactMetricsWidth(c *ui.Context, tool aiusage.Tool, st *usag
 			total += gap
 		}
 		pct := fmt.Sprintf("%.0f%%", f.windowShown(w))
-		mw, _ := c.MeasureText(0, ui.Span{Text: pct, Size: size, Weight: 600})
-		total += dot + itemGap + mw
+		l := ui.ShapeText(pct, style.Of(style.FontSize(size), style.FontWeight(600)), 0)
+		total += dot + itemGap + l.Width
 	}
 	return total + 2
 }
 
-func (f *Feature) compactMetrics(c *ui.Context, tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, showNumbers, stale bool) {
+func (f *Feature) compactMetrics(tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, showNumbers, stale bool) {
 	if !showNumbers {
-		txt := f.compactStatusText(c, tool, st)
-		f.host.PanelLabel(c, nil, txt, 9.5, 0).TextColor(ink3)
+		txt := f.compactStatusText(tool, st)
+		f.host.PanelLabel(nil, txt, 9.5, 0).Style(style.TextColor(ink3))
 		return
 	}
 	if q.Balance != nil {
@@ -791,7 +903,7 @@ func (f *Feature) compactMetrics(c *ui.Context, tool aiusage.Tool, st *usageQuot
 		if stale {
 			col = ink3
 		}
-		f.host.PanelLabel(c, nil, q.Balance.Text, 11, 600).TextColor(col)
+		f.host.PanelLabel(nil, q.Balance.Text, 11, 600).Style(style.TextColor(col))
 		return
 	}
 	ordered, three := compactWindows(q.Windows)
@@ -799,7 +911,7 @@ func (f *Feature) compactMetrics(c *ui.Context, tool aiusage.Tool, st *usageQuot
 	if three {
 		size, dot, itemGap, gap = 9.5, 4, 1.5, 3.5
 	}
-	ui.Row(c.Key("cm")).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
+	ui.Row().Key("cm").Style(style.Align(style.Center), style.Gap(gap), style.NoShrink(true)).Children(func() {
 		for _, w := range ordered {
 			col := windowColor(w)
 			pctCol := ink
@@ -810,15 +922,15 @@ func (f *Feature) compactMetrics(c *ui.Context, tool aiusage.Tool, st *usageQuot
 				col = col.Alpha(0.45)
 				pctCol = ink3
 			}
-			ui.Row(c.Key("cw-" + windowLabel(l10n.TLoc(c), w))).AlignItems(ui.Center).Gap(itemGap).Children(func() {
-				ui.Box(c).Size(dot, dot).Radius(dot / 2).Background(col)
-				f.host.PanelLabel(c, nil, fmt.Sprintf("%.0f%%", f.windowShown(w)), size, 600).TextColor(pctCol)
+			ui.Row().Key("cw-"+windowLabel(l10n.TLoc(), w)).Style(style.Align(style.Center), style.Gap(itemGap)).Children(func() {
+				ui.Box().Style(style.Width(dot), style.Height(dot), style.Radius(dot/2), style.Background(col))
+				f.host.PanelLabel(nil, fmt.Sprintf("%.0f%%", f.windowShown(w)), size, 600).Style(style.TextColor(pctCol))
 			})
 		}
 	})
 }
 
-func (f *Feature) quotaInfo(c *ui.Context, tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, stale bool, cardW float32) {
+func (f *Feature) quotaInfo(tool aiusage.Tool, st *usageQuotaState, q aiusage.Quota, stale bool, cardW float32) {
 	now := f.deps.Now()
 	showNumbers := false
 	switch {
@@ -832,18 +944,18 @@ func (f *Feature) quotaInfo(c *ui.Context, tool aiusage.Tool, st *usageQuotaStat
 	five, week, month, three := threeCycleWindows(q.Windows)
 	three = three && showNumbers && q.Balance == nil
 	if three {
-		f.tripleTitle(c, tool, q, stale, lowestLeft(q.Windows) < 10, now, cardW)
+		f.tripleTitle(tool, q, stale, lowestLeft(q.Windows) < 10, now, cardW)
 	} else {
-		f.cardTitle(c, tool, q)
+		f.cardTitle(tool, q)
 	}
 	if showNumbers {
 		if q.Balance != nil {
-			f.balanceInfo(c, q.Balance, stale)
+			f.balanceInfo(q.Balance, stale)
 			return
 		}
 		if three {
 			for _, w := range []aiusage.Window{*five, *week, *month} {
-				f.windowLineTriple(c, w, stale, now)
+				f.windowLineTriple(w, stale, now)
 			}
 			return
 		}
@@ -852,33 +964,32 @@ func (f *Feature) quotaInfo(c *ui.Context, tool aiusage.Tool, st *usageQuotaStat
 			ordered = ordered[:2] // the rest are in the hover detail
 		}
 		for _, w := range ordered {
-			f.windowLine(c, w, stale, now)
+			f.windowLine(w, stale, now)
 		}
 		if tool == aiusage.ToolCodex && q.ResetCredits != nil && q.ResetCredits.Count > 0 {
-			f.resetCreditsLine(c, q.ResetCredits, stale, false)
+			f.resetCreditsLine(q.ResetCredits, stale, false)
 		} else {
-			f.paceLine(c, q, stale, now)
+			f.paceLine(q, stale, now)
 		}
 		return
 	}
 	if st.latest.FetchedAt.IsZero() {
-		f.host.PanelLabel(c, nil, l10n.TLoc(c).UsageQuerying(), 11, 0).TextColor(ink3).Margin(4, 0, 0, 0)
+		f.host.PanelLabel(nil, l10n.TLoc().UsageQuerying(), 11, 0).Style(style.TextColor(ink3), style.Margin(4, 0, 0, 0))
 		return
 	}
 	if tool == aiusage.ToolClaude && st.latest.Status == aiusage.QuotaNotLoggedIn {
-		f.claudeSignIn(c)
+		f.claudeSignIn()
 		return
 	}
-	f.quotaMessage(c, tool, st.latest, now)
+	f.quotaMessage(tool, st.latest, now)
 }
 
 // cardTitle is the usual name + plan row.
-func (f *Feature) cardTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota) {
-	ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(5).Children(func() {
-		f.host.PanelLabel(c, nil, ToolName(tool), 12, 600).TextColor(ink)
+func (f *Feature) cardTitle(tool aiusage.Tool, q aiusage.Quota) {
+	ui.Row().Key("name").Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+		f.host.PanelLabel(nil, ToolName(tool), 12, 600).Style(style.TextColor(ink))
 		if q.Plan != "" {
-			f.host.PanelLabel(c, nil, q.Plan, 9.5, 600).TextColor(ink2).
-				Background(fill2).Radius(5).Padding(1, 5, 1, 5)
+			f.host.PanelLabel(nil, q.Plan, 9.5, 600).Style(style.TextColor(ink2), style.Background(fill2), style.Radius(5), style.Padding(1, 5, 1, 5))
 		}
 	})
 }
@@ -887,8 +998,8 @@ func (f *Feature) cardTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota) {
 // left, and on the right the 快用完了 warning or the stale age. Normal data
 // draws no tag at all — the old 正常 line is gone, the three rows below
 // carry the whole story inside 84pt.
-func (f *Feature) tripleTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota, stale, low bool, now time.Time, cardW float32) {
-	l := l10n.TLoc(c)
+func (f *Feature) tripleTitle(tool aiusage.Tool, q aiusage.Quota, stale, low bool, now time.Time, cardW float32) {
+	l := l10n.TLoc()
 	name := ToolName(tool)
 	tag, tagCol, tagWeight := "", ink3, 500
 	switch {
@@ -900,8 +1011,7 @@ func (f *Feature) tripleTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota,
 	plan := q.Plan
 	nameSize, planSize, tagSize := float32(12), float32(9.5), float32(9.5)
 	measure := func(s string, size float32, weight int) float32 {
-		mw, _ := c.MeasureText(0, ui.Span{Text: s, Size: size, Weight: weight})
-		return mw
+		return ui.ShapeText(s, style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight))), 0).Width
 	}
 	// The 213pt grid card leaves 134pt for this column (padding 10+10, the
 	// 50pt ring, the 9pt gap). The one-card layout has no such bound.
@@ -936,15 +1046,14 @@ func (f *Feature) tripleTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota,
 			plan = "" // the redundant pill yields before a label gets cut
 		}
 	}
-	ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(5).Children(func() {
-		f.host.PanelLabel(c, nil, name, nameSize, 600).TextColor(ink).SingleLine()
+	ui.Row().Key("name").Style(style.Align(style.Center), style.Gap(5)).Children(func() {
+		f.host.PanelLabel(nil, name, nameSize, 600).Style(style.TextColor(ink), style.SingleLine(true))
 		if plan != "" {
-			f.host.PanelLabel(c, nil, plan, planSize, 600).TextColor(ink2).
-				Background(fill2).Radius(5).Padding(1, 5, 1, 5).SingleLine()
+			f.host.PanelLabel(nil, plan, planSize, 600).Style(style.TextColor(ink2), style.Background(fill2), style.Radius(5), style.Padding(1, 5, 1, 5), style.SingleLine(true))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(style.Grow(1))
 		if tag != "" {
-			f.host.PanelLabel(c, nil, tag, tagSize, tagWeight).TextColor(tagCol).SingleLine()
+			f.host.PanelLabel(nil, tag, tagSize, tagWeight).Style(style.TextColor(tagCol), style.SingleLine(true))
 		}
 	})
 }
@@ -952,8 +1061,8 @@ func (f *Feature) tripleTitle(c *ui.Context, tool aiusage.Tool, q aiusage.Quota,
 // windowLineTriple is one of the three-cycle card's rows: colour dot,
 // window name, the shown share (used, or left when the setting asks) and
 // its reset time, right-aligned.
-func (f *Feature) windowLineTriple(c *ui.Context, w aiusage.Window, stale bool, now time.Time) {
-	l := l10n.TLoc(c)
+func (f *Feature) windowLineTriple(w aiusage.Window, stale bool, now time.Time) {
+	l := l10n.TLoc()
 	name := windowLabelTriple(l, w)
 	col := windowColor(w)
 	pctCol := ink
@@ -964,63 +1073,58 @@ func (f *Feature) windowLineTriple(c *ui.Context, w aiusage.Window, stale bool, 
 		col = col.Alpha(0.45)
 		pctCol = ink3
 	}
-	ui.Row(c.Key("wl-"+name)).FillWidth().AlignItems(ui.Center).Gap(3).Margin(2.5, 0, 0, 0).Children(func() {
-		ui.Box(c).Size(4.5, 4.5).Radius(2.25).Background(col).Shrink(0)
-		f.host.PanelLabel(c, nil, name, 10, 0).TextColor(ink2).Width(31)
-		f.host.PanelLabel(c, nil, f.ShownShort(l, w), 10, 600).TextColor(pctCol).MinWidth(26)
-		ui.Box(c).Grow(1)
+	ui.Row().Key("wl-"+name).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(3), style.Margin(2.5, 0, 0, 0)).Children(func() {
+		ui.Box().Style(style.Width(4.5), style.Height(4.5), style.Radius(2.25), style.Background(col), style.NoShrink(true))
+		f.host.PanelLabel(nil, name, 10, 0).Style(style.TextColor(ink2), style.Width(31))
+		f.host.PanelLabel(nil, f.ShownShort(l, w), 10, 600).Style(style.TextColor(pctCol), style.MinWidth(26))
+		ui.Box().Style(style.Grow(1))
 		if !w.ResetsAt.IsZero() {
-			f.host.PanelLabel(c, nil, usageResetShort(l, w.ResetsAt, now), 9.5, 0).TextColor(ink3)
+			f.host.PanelLabel(nil, usageResetShort(l, w.ResetsAt, now), 9.5, 0).Style(style.TextColor(ink3))
 		}
 	})
 }
 
-func (f *Feature) balanceInfo(c *ui.Context, bal *aiusage.BalanceInfo, stale bool) {
-	l := l10n.TLoc(c)
+func (f *Feature) balanceInfo(bal *aiusage.BalanceInfo, stale bool) {
+	l := l10n.TLoc()
 	col := ink
 	if stale {
 		col = ink3
 	}
-	f.host.PanelLabel(c, nil, bal.Text, 12, 600).TextColor(col).Margin(4, 0, 0, 0)
+	f.host.PanelLabel(nil, bal.Text, 12, 600).Style(style.TextColor(col), style.Margin(4, 0, 0, 0))
 	if bal.TopUp != "" && bal.Granted != "" {
-		f.host.PanelLabel(c, nil, l.UsageBalanceSplit(bal.TopUp, bal.Granted), 10, 0).TextColor(ink3).Margin(3, 0, 0, 0)
+		f.host.PanelLabel(nil, l.UsageBalanceSplit(bal.TopUp, bal.Granted), 10, 0).Style(style.TextColor(ink3), style.Margin(3, 0, 0, 0))
 	}
 }
 
-func (f *Feature) resetCreditsLine(c *ui.Context, rc *aiusage.ResetCredits, stale, showButton bool) {
-	l := l10n.TLoc(c)
+func (f *Feature) resetCreditsLine(rc *aiusage.ResetCredits, stale, showButton bool) {
+	l := l10n.TLoc()
 	col := ink2
 	if stale {
 		col = ink3
 	}
-	ui.Row(c.Key("reset-credits")).AlignItems(ui.Center).Gap(3).Margin(3, 0, 0, 0).Children(func() {
-		f.host.PanelLabel(c, nil, l.UsageResetCreditsLine(rc.Count), 9.5, 0).TextColor(col)
+	ui.Row().Key("reset-credits").Style(style.Align(style.Center), style.Gap(3), style.Margin(3, 0, 0, 0)).Children(func() {
+		f.host.PanelLabel(nil, l.UsageResetCreditsLine(rc.Count), 9.5, 0).Style(style.TextColor(col))
 		if !rc.SoonestAt.IsZero() {
 			exp := l.UsageResetCreditsExpires(rc.SoonestAt.Local().Format("01-02"))
-			f.host.PanelLabel(c, nil, exp, 9, 0).TextColor(ink3)
+			f.host.PanelLabel(nil, exp, 9, 0).Style(style.TextColor(ink3))
 		}
 		if !showButton {
 			return
 		}
-		ui.Box(c).Grow(1)
-		b := ui.ButtonBase(c.Key("codex-use-reset")).Height(16).Radius(8).Padding(0, 6, 0, 6).
-			AlignItems(ui.Center).Label(l.UsageResetUseButton()).Background(fill2)
+		ui.Box().Style(style.Grow(1))
+		b := ui.ButtonBase().Key("codex-use-reset").Style(style.Height(16), style.Radius(8), style.Padding(0, 6, 0, 6), style.Align(style.Center), style.Background(fill2), style.Hover(style.Background(fill3))).Label(l.UsageResetUseButton())
 		if f.codexResetBusy {
 			b.Disabled(true)
 			b.Children(func() {
-				f.host.PanelLabel(c, nil, l.UsageResetUseButton(), 9, 600).TextColor(ink3)
+				f.host.PanelLabel(nil, l.UsageResetUseButton(), 9, 600).Style(style.TextColor(ink3))
 			})
 		} else {
-			if b.Hovered() {
-				f.popHovered = true
-				b.Background(fill3)
-			}
 			b.Children(func() {
-				f.host.PanelLabel(c, nil, l.UsageResetUseButton(), 9, 600).TextColor(ink)
+				f.host.PanelLabel(nil, l.UsageResetUseButton(), 9, 600).Style(style.TextColor(ink))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				f.requestUseCodexReset()
-			}
+			})
 		}
 	})
 }
@@ -1029,62 +1133,57 @@ func (f *Feature) resetCreditsLine(c *ui.Context, rc *aiusage.ResetCredits, stal
 // can start here. The browser flow is one click — Claude Code opens the
 // browser and finishes through its own callback — and a sign-in that ended
 // without credentials says so and offers another try.
-func (f *Feature) claudeSignIn(c *ui.Context) {
-	l := l10n.TLoc(c)
+func (f *Feature) claudeSignIn() {
+	l := l10n.TLoc()
 	s := &f.claudeLogin
-	block := ui.Column(c.Key("claude-signin")).Gap(3).Margin(4, 0, 0, 0)
+	block := ui.Column().Key("claude-signin").Style(style.Gap(3), style.Margin(4, 0, 0, 0))
 	block.Children(func() {
 		switch {
 		case s.busy:
-			f.host.PanelLabel(c, nil, l.UsageClaudeWaiting(), 10.5, 0).TextColor(ink3)
+			f.host.PanelLabel(nil, l.UsageClaudeWaiting(), 10.5, 0).Style(style.TextColor(ink3))
 			// 取消 sits on its own line: the waiting line is already the
 			// width of the card's info column.
-			ui.Row(c.Key("login-cancel")).FillWidth().Height(20).Justify(ui.End).Children(func() {
-				f.quotaButton(c, "claude-cancel", l.UsageClaudeCancel(), f.cancelClaudeLogin)
+			ui.Row().Key("login-cancel").Style(style.Width(style.Fill), style.Height(20), style.Justify(style.End)).Children(func() {
+				f.quotaButton("claude-cancel", l.UsageClaudeCancel(), f.cancelClaudeLogin)
 			})
 		case s.failed:
-			ui.Row(c.Key("login-failed")).Height(20).AlignItems(ui.Center).Gap(6).Children(func() {
-				f.host.PanelLabel(c, nil, l.UsageClaudeLoginFailed(), 10.5, 0).TextColor(danger)
-				f.quotaButton(c, "claude-retry", l.UsageClaudeLogin(), f.startClaudeLogin)
+			ui.Row().Key("login-failed").Style(style.Height(20), style.Align(style.Center), style.Gap(6)).Children(func() {
+				f.host.PanelLabel(nil, l.UsageClaudeLoginFailed(), 10.5, 0).Style(style.TextColor(danger))
+				f.quotaButton("claude-retry", l.UsageClaudeLogin(), f.startClaudeLogin)
 			})
 		case s.cancelled:
-			ui.Row(c.Key("login-cancelled")).Height(20).AlignItems(ui.Center).Gap(6).Children(func() {
-				f.host.PanelLabel(c, nil, l.UsageClaudeLoginCancelled(), 10.5, 0).TextColor(ink3)
-				f.quotaButton(c, "claude-retry", l.UsageClaudeLogin(), f.startClaudeLogin)
+			ui.Row().Key("login-cancelled").Style(style.Height(20), style.Align(style.Center), style.Gap(6)).Children(func() {
+				f.host.PanelLabel(nil, l.UsageClaudeLoginCancelled(), 10.5, 0).Style(style.TextColor(ink3))
+				f.quotaButton("claude-retry", l.UsageClaudeLogin(), f.startClaudeLogin)
 			})
 		default:
-			ui.Row(c.Key("login-out")).Height(20).AlignItems(ui.Center).Gap(6).Children(func() {
-				f.host.PanelLabel(c, nil, l.UsageSignedOutClaude(), 10.5, 0).TextColor(ink3)
-				f.quotaButton(c, "claude-login", l.UsageClaudeLogin(), f.startClaudeLogin)
+			ui.Row().Key("login-out").Style(style.Height(20), style.Align(style.Center), style.Gap(6)).Children(func() {
+				f.host.PanelLabel(nil, l.UsageSignedOutClaude(), 10.5, 0).Style(style.TextColor(ink3))
+				f.quotaButton("claude-login", l.UsageClaudeLogin(), f.startClaudeLogin)
 			})
 		}
 	})
 }
 
 // quotaButton is the card's 20pt capsule action: 登录, 取消, 重试.
-func (f *Feature) quotaButton(c *ui.Context, key, label string, fn func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(20).Radius(10).Padding(0, 8, 0, 8).
-		AlignItems(ui.Center).Label(label).Tooltip(label)
-	b.Background(fill2)
-	if b.Hovered() {
-		b.Background(fill3)
-	}
+func (f *Feature) quotaButton(key, label string, fn func()) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(style.Height(20), style.Radius(10), style.Padding(0, 8, 0, 8), style.Align(style.Center), style.Background(fill2), style.Hover(style.Background(fill3))).Label(label).Tooltip(label)
 	b.Children(func() {
-		f.host.PanelLabel(c, nil, label, 10, 600).TextColor(ink)
+		f.host.PanelLabel(nil, label, 10, 600).Style(style.TextColor(ink))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		fn()
-	}
+	})
 	return b
 }
 
 // quotaMessage is the card's state text for the answers that produce no
 // numbers: 未登录, 已过期, 额度上限, 查询限流, 查不到.
-func (f *Feature) quotaMessage(c *ui.Context, tool aiusage.Tool, q aiusage.Quota, now time.Time) {
+func (f *Feature) quotaMessage(tool aiusage.Tool, q aiusage.Quota, now time.Time) {
 	// Each line must fit the 124pt info column at 10.5pt: a longer line
 	// wraps inside the card and the third line falls out of it (the page
 	// audit measures every line, so this cannot regress silently).
-	l := l10n.TLoc(c)
+	l := l10n.TLoc()
 	var lines string
 	switch q.Status {
 	case aiusage.QuotaNotLoggedIn:
@@ -1127,13 +1226,13 @@ func (f *Feature) quotaMessage(c *ui.Context, tool aiusage.Tool, q aiusage.Quota
 			lines = l.UsageProxyAuth()
 		}
 	}
-	textfit.PanelLines(c, lines, 10.5, 0).TextColor(ink3).Margin(4, 0, 0, 0)
+	textfit.PanelLines(lines, 10.5, 0).Style(style.TextColor(ink3), style.Margin(4, 0, 0, 0))
 }
 
 // windowLine is one card row: coloured dot, window name, the shown share
 // (used, or left when the setting asks) and its reset time.
-func (f *Feature) windowLine(c *ui.Context, w aiusage.Window, stale bool, now time.Time) {
-	l := l10n.TLoc(c)
+func (f *Feature) windowLine(w aiusage.Window, stale bool, now time.Time) {
+	l := l10n.TLoc()
 	name := windowLabel(l, w)
 	col := windowColor(w)
 	pctCol := ink
@@ -1144,13 +1243,13 @@ func (f *Feature) windowLine(c *ui.Context, w aiusage.Window, stale bool, now ti
 		col = col.Alpha(0.45)
 		pctCol = ink3
 	}
-	ui.Row(c.Key("wl-"+name)).AlignItems(ui.Center).Gap(4).Margin(3, 0, 0, 0).Children(func() {
-		f.host.PanelLabel(c, nil, name, 10.5, 0).TextColor(ink2).Width(31)
+	ui.Row().Key("wl-"+name).Style(style.Align(style.Center), style.Gap(4), style.Margin(3, 0, 0, 0)).Children(func() {
+		f.host.PanelLabel(nil, name, 10.5, 0).Style(style.TextColor(ink2), style.Width(31))
 		// The mode rides on the number, as Magpie's 「41% used」 does, so
 		// the row states which share it shows without a second label.
-		f.host.PanelLabel(c, nil, f.ShownShort(l, w), 10, 600).TextColor(pctCol).MinWidth(26)
+		f.host.PanelLabel(nil, f.ShownShort(l, w), 10, 600).Style(style.TextColor(pctCol), style.MinWidth(26))
 		if !w.ResetsAt.IsZero() {
-			f.host.PanelLabel(c, nil, usageResetShort(l, w.ResetsAt, now), 9.5, 0).TextColor(ink3)
+			f.host.PanelLabel(nil, usageResetShort(l, w.ResetsAt, now), 9.5, 0).Style(style.TextColor(ink3))
 		}
 	})
 }
@@ -1158,8 +1257,8 @@ func (f *Feature) windowLine(c *ui.Context, w aiusage.Window, stale bool, now ti
 // paceLine is the card's last row: 「N 分钟前的数据」 for stale numbers,
 // red 快用完了 under 10% left, the orange depletion estimate naming the
 // window that runs out first, otherwise the quiet 正常 line.
-func (f *Feature) paceLine(c *ui.Context, q aiusage.Quota, stale bool, now time.Time) {
-	l := l10n.TLoc(c)
+func (f *Feature) paceLine(q aiusage.Quota, stale bool, now time.Time) {
+	l := l10n.TLoc()
 	text, col := l.UsagePaceSteady(), ink3
 	if stale {
 		text = l.UsageStaleData(usageAgo(l, q.FetchedAt, now))
@@ -1191,28 +1290,28 @@ func (f *Feature) paceLine(c *ui.Context, q aiusage.Quota, stale bool, now time.
 			text, col = l.UsageWindowRunsOut(name, usageDeplete(l, d)), FiveColor
 		}
 	}
-	f.host.PanelLabel(c, nil, text, 10, 0).TextColor(col).Margin(3, 0, 0, 0)
+	f.host.PanelLabel(nil, text, 10, 0).Style(style.TextColor(col), style.Margin(3, 0, 0, 0))
 }
 
 // quotaRing draws the card's 50pt double ring and centres the tool logo on
 // the circle centre — the mock's .rg/.logo stack; Center on the ring box
 // puts the child's geometric centre over the middle of the inner circle's
 // hollow. Without window data it leaves the tracks and dims the logo.
-func (f *Feature) quotaRing(c *ui.Context, tool aiusage.Tool, q aiusage.Quota, stale bool) {
-	f.quotaRingSized(c, tool, q, stale, RingSize)
+func (f *Feature) quotaRing(tool aiusage.Tool, q aiusage.Quota, stale bool) {
+	f.quotaRingSized(tool, q, stale, RingSize)
 }
 
-func (f *Feature) quotaRingSized(c *ui.Context, tool aiusage.Tool, q aiusage.Quota, stale bool, ring float32) {
+func (f *Feature) quotaRingSized(tool aiusage.Tool, q aiusage.Quota, stale bool, ring float32) {
 	if tool == aiusage.ToolDeepSeek || q.Balance != nil {
 		logo, col, _ := ToolLogo(tool)
 		logoSize := 30 * ring / RingSize
-		ui.Box(c.Key("ring")).Size(ring, ring).Center().Children(func() {
-			ui.Icon(c, logo).Size(logoSize, logoSize).TextColor(col)
+		ui.Box().Key("ring").Style(style.Width(ring), style.Height(ring), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(logo).Style(style.Width(logoSize), style.Height(logoSize), style.TextColor(col))
 		})
 		return
 	}
 	k := ring / 64
-	e := ui.Box(c.Key("ring")).Size(ring, ring).Center()
+	e := ui.Box().Key("ring").Style(style.Width(ring), style.Height(ring), style.Align(style.Center), style.Justify(style.Center))
 	five, week, month, three := quotaRingWindows(q.Windows)
 	has := len(q.Windows) > 0
 	tick := ring >= 40 // 28pt compact rings have no room for a legible tick
@@ -1239,9 +1338,9 @@ func (f *Feature) quotaRingSized(c *ui.Context, tool aiusage.Tool, q aiusage.Quo
 	})
 	e.Children(func() {
 		logo, col, size := ToolLogo(tool)
-		ic := ui.Icon(c, logo).Size(size*k, size*k).TextColor(col)
+		ic := ui.Icon(logo).Style(style.Width(size*k), style.Height(size*k), style.TextColor(col))
 		if !has {
-			ic.Opacity(0.4)
+			ic.Style(style.Opacity(0.4))
 		}
 	})
 }
@@ -1280,7 +1379,7 @@ func quotaRingWindows(ws []aiusage.Window) (five, week, month *aiusage.Window, t
 // track, the remaining fraction starting at 12 o'clock clockwise (round
 // caps via StrokePath), and the white tick at the even-pace position. A
 // nil window paints the bare track; dim fades the arc for stale data.
-func (f *Feature) DrawWindowRing(p *ui.Painter, r ui.Rect, rad, lw float32, w *aiusage.Window, col ui.Color, dim, tick bool) {
+func (f *Feature) DrawWindowRing(p *ui.Painter, r ui.Rect, rad, lw float32, w *aiusage.Window, col style.Color, dim, tick bool) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	paint.RingTrack(p, cx, cy, rad, lw)
 	if w == nil {
@@ -1315,7 +1414,7 @@ func ringTickTight(p *ui.Painter, cx, cy, rad, lw, frac float32) {
 	var tick ui.Path
 	tick.MoveTo(cx+(rad-lw/2)*ca, cy+(rad-lw/2)*sa)
 	tick.LineTo(cx+(rad+lw/2)*ca, cy+(rad+lw/2)*sa)
-	p.StrokePath(&tick, 1, ui.RGB(255, 255, 255))
+	p.StrokePath(&tick, 1, style.RGB(255, 255, 255))
 }
 
 // paceTickFraction is where the even-pace tick sits on the 0–1 scale the
@@ -1334,33 +1433,33 @@ func (f *Feature) paceTickFraction(pi aiusage.PaceInfo) float64 {
 
 // popoverBody fills the Synara-style detail card: tool + plan, a legend,
 // and per window a track bar with the even-pace tick and the pace delta.
-func (f *Feature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool) {
+func (f *Feature) popoverBody(tool aiusage.Tool, stale bool) {
 	q, _ := f.QuotaShown(tool)
 	now := f.deps.Now()
-	ui.Row(c.Key("ph")).AlignItems(ui.End).Children(func() {
-		f.host.PanelLabel(c, nil, ToolName(tool), 14, 600).TextColor(ink)
-		ui.Box(c).Grow(1)
+	ui.Row().Key("ph").Style(style.Align(style.End)).Children(func() {
+		f.host.PanelLabel(nil, ToolName(tool), 14, 600).Style(style.TextColor(ink))
+		ui.Box().Style(style.Grow(1))
 		if q.Plan != "" {
-			f.host.PanelLabel(c, nil, q.Plan, 12, 500).TextColor(ink2)
+			f.host.PanelLabel(nil, q.Plan, 12, 500).Style(style.TextColor(ink2))
 		}
 	})
 	five, week, month, three := quotaRingWindows(q.Windows)
-	ui.Row(c.Key("leg")).Gap(14).Margin(6, 0, 0, 0).Children(func() {
+	ui.Row().Key("leg").Style(style.Gap(14), style.Margin(6, 0, 0, 0)).Children(func() {
 		if three {
-			f.popLegend(c, MonthlyColor, l10n.TLoc(c).UsageMonthLabel())
-			f.popLegend(c, WeeklyColor, l10n.TLoc(c).UsageThisWeek())
-			f.popLegend(c, FiveColor, l10n.TLoc(c).UsageWindowFive())
+			f.popLegend(MonthlyColor, l10n.TLoc().UsageMonthLabel())
+			f.popLegend(WeeklyColor, l10n.TLoc().UsageThisWeek())
+			f.popLegend(FiveColor, l10n.TLoc().UsageWindowFive())
 			return
 		}
 		if week != nil {
-			col, label := windowColor(*week), l10n.TLoc(c).UsageLegendWeekly()
+			col, label := windowColor(*week), l10n.TLoc().UsageLegendWeekly()
 			if monthlyWindow(*week) {
-				label = l10n.TLoc(c).UsageMonthLabel()
+				label = l10n.TLoc().UsageMonthLabel()
 			}
-			f.popLegend(c, col, label)
+			f.popLegend(col, label)
 		}
 		if five != nil {
-			f.popLegend(c, windowColor(*five), l10n.TLoc(c).UsageLegendFive())
+			f.popLegend(windowColor(*five), l10n.TLoc().UsageLegendFive())
 		}
 	})
 	ordered := orderedWindows(q.Windows)
@@ -1369,13 +1468,13 @@ func (f *Feature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool) {
 	}
 	if len(ordered) == 0 {
 		if q.Balance != nil {
-			f.balanceInfo(c, q.Balance, false)
+			f.balanceInfo(q.Balance, false)
 			return
 		}
 		// No numbers to detail: the newest answer says why (a limit, a
 		// lapsed sign-in, a query that did not get through).
 		if st := f.quotaState(tool); !st.latest.FetchedAt.IsZero() {
-			f.quotaMessage(c, tool, st.latest, now)
+			f.quotaMessage(tool, st.latest, now)
 		}
 		return
 	}
@@ -1384,37 +1483,37 @@ func (f *Feature) popoverBody(c *ui.Context, tool aiusage.Tool, stale bool) {
 		// More windows than the card holds (a plan with per-model weeks), or
 		// Codex with reset credits: compact meters keep the popover within 174pt.
 		for _, w := range ordered {
-			f.popCompact(c, w, now, stale, three)
+			f.popCompact(w, now, stale, three)
 		}
 	} else {
 		for _, w := range ordered {
-			f.popWindow(c, w, now, stale)
+			f.popWindow(w, now, stale)
 		}
 	}
 	if hasReset {
-		ui.Box(c).Height(6)
-		f.resetCreditsLine(c, q.ResetCredits, stale, true)
+		ui.Box().Style(style.Height(6))
+		f.resetCreditsLine(q.ResetCredits, stale, true)
 	}
 	if stale {
 		// The card dims its numbers and says how old they are; the detail
 		// must say the same, not dress them as fresh.
-		f.host.PanelLabel(c, nil, l10n.TLoc(c).UsageStaleData(usageAgo(l10n.TLoc(c), q.FetchedAt, now)), 10, 0).
-			TextColor(ink3).Margin(6, 0, 0, 0)
+		f.host.PanelLabel(nil, l10n.TLoc().UsageStaleData(usageAgo(l10n.TLoc(), q.FetchedAt, now)), 10, 0).
+			Style(style.TextColor(ink3), style.Margin(6, 0, 0, 0))
 	}
 }
 
-func (f *Feature) popLegend(c *ui.Context, col ui.Color, s string) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(7, 7).Radius(4).Background(col).Margin(0, 5, 0, 0)
-		f.host.PanelLabel(c, nil, s, 11, 0).TextColor(ink2)
+func (f *Feature) popLegend(col style.Color, s string) {
+	ui.Row().Style(style.Align(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(col), style.Margin(0, 5, 0, 0))
+		f.host.PanelLabel(nil, s, 11, 0).Style(style.TextColor(ink2))
 	})
 }
 
 // popWindow is one detail block: name, the shown share and the long reset
 // over the track (fill3 bar, coloured share, white/red even-pace tick),
 // then the pace delta and the depletion estimate.
-func (f *Feature) popWindow(c *ui.Context, w aiusage.Window, now time.Time, stale bool) {
-	l := l10n.TLoc(c)
+func (f *Feature) popWindow(w aiusage.Window, now time.Time, stale bool) {
+	l := l10n.TLoc()
 	name := windowLabel(l, w)
 	shown := f.windowShown(w)
 	col := windowColor(w)
@@ -1424,20 +1523,20 @@ func (f *Feature) popWindow(c *ui.Context, w aiusage.Window, now time.Time, stal
 		numCol = ink3
 	}
 	pi, hasPace := f.paceOf(&w, now)
-	ui.Row(c.Key("pw-"+name)).AlignItems(ui.End).Margin(12, 0, 0, 0).Children(func() {
-		f.host.PanelLabel(c, nil, name, 13, 600).TextColor(ink)
-		f.host.PanelLabel(c, nil, f.shownLabel(l, shown), 11, 600).TextColor(numCol).Margin(0, 0, 0, 6)
-		ui.Box(c).Grow(1)
-		f.host.PanelLabel(c, nil, usageResetLong(l, w.ResetsAt, now), 11, 0).TextColor(ink3)
+	ui.Row().Key("pw-"+name).Style(style.Align(style.End), style.Margin(12, 0, 0, 0)).Children(func() {
+		f.host.PanelLabel(nil, name, 13, 600).Style(style.TextColor(ink))
+		f.host.PanelLabel(nil, f.shownLabel(l, shown), 11, 600).Style(style.TextColor(numCol), style.Margin(0, 0, 0, 6))
+		ui.Box().Style(style.Grow(1))
+		f.host.PanelLabel(nil, usageResetLong(l, w.ResetsAt, now), 11, 0).Style(style.TextColor(ink3))
 	})
-	bar := ui.Box(c.Key("trk-"+name)).FillWidth().Height(5).Radius(3).Margin(6, 0, 0, 0)
+	bar := ui.Box().Key("trk-"+name).Style(style.Width(style.Fill), style.Height(5), style.Radius(3), style.Margin(6, 0, 0, 0))
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, fill3, r.H/2)
 		if wf := float32(shown) / 100; wf > 0 {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * wf, H: r.H}, col, r.H/2)
 		}
 		if hasPace {
-			tick := ui.RGB(255, 255, 255)
+			tick := style.RGB(255, 255, 255)
 			if !pi.LastsUntilReset {
 				tick = danger
 			}
@@ -1445,7 +1544,7 @@ func (f *Feature) popWindow(c *ui.Context, w aiusage.Window, now time.Time, stal
 			p.Fill(ui.Rect{X: x - 1, Y: r.Y - 3, W: 2, H: 11}, tick, 1)
 		}
 	})
-	ui.Row(c.Key("pf-"+name)).AlignItems(ui.End).Margin(5, 0, 0, 0).Children(func() {
+	ui.Row().Key("pf-"+name).Style(style.Align(style.End), style.Margin(5, 0, 0, 0)).Children(func() {
 		delta, dcol := "", ink3
 		if hasPace {
 			if pi.AheadPct > 0 {
@@ -1455,21 +1554,21 @@ func (f *Feature) popWindow(c *ui.Context, w aiusage.Window, now time.Time, stal
 			}
 		}
 		if delta != "" {
-			f.host.PanelLabel(c, nil, delta, 10.5, 0).TextColor(dcol)
+			f.host.PanelLabel(nil, delta, 10.5, 0).Style(style.TextColor(dcol))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(style.Grow(1))
 		right := l.UsageLastsToReset()
 		if hasPace && !pi.LastsUntilReset {
 			right = l.UsageAtRate(usageDeplete(l, pi.RunsOutIn))
 		}
-		f.host.PanelLabel(c, nil, right, 10.5, 0).TextColor(ink3)
+		f.host.PanelLabel(nil, right, 10.5, 0).Style(style.TextColor(ink3))
 	})
 }
 
 // popCompact is one line plus a thin meter: the shape a plan with more
 // than two windows uses so every window stays visible in the sheet.
-func (f *Feature) popCompact(c *ui.Context, w aiusage.Window, now time.Time, stale bool, triple bool) {
-	l := l10n.TLoc(c)
+func (f *Feature) popCompact(w aiusage.Window, now time.Time, stale bool, triple bool) {
+	l := l10n.TLoc()
 	name := windowLabel(l, w)
 	if triple {
 		name = windowLabelTriple(l, w)
@@ -1481,21 +1580,21 @@ func (f *Feature) popCompact(c *ui.Context, w aiusage.Window, now time.Time, sta
 		col = col.Alpha(0.45)
 		numCol = ink3
 	}
-	ui.Row(c.Key("pc-"+name)).AlignItems(ui.Center).Margin(4, 0, 0, 0).Gap(6).Children(func() {
-		f.host.PanelLabel(c, nil, name, 12, 600).TextColor(ink)
-		ui.Box(c).Grow(1)
-		f.host.PanelLabel(c, nil, f.shownLabel(l, shown), 11, 600).TextColor(numCol)
+	ui.Row().Key("pc-"+name).Style(style.Align(style.Center), style.Margin(4, 0, 0, 0), style.Gap(6)).Children(func() {
+		f.host.PanelLabel(nil, name, 12, 600).Style(style.TextColor(ink))
+		ui.Box().Style(style.Grow(1))
+		f.host.PanelLabel(nil, f.shownLabel(l, shown), 11, 600).Style(style.TextColor(numCol))
 		if !w.ResetsAt.IsZero() {
-			f.host.PanelLabel(c, nil, usageResetShort(l, w.ResetsAt, now), 10.5, 0).TextColor(ink3)
+			f.host.PanelLabel(nil, usageResetShort(l, w.ResetsAt, now), 10.5, 0).Style(style.TextColor(ink3))
 		}
 	})
-	ui.Box(c.Key("tk-"+name)).FillWidth().Height(3).Radius(2).Margin(3, 12, 1, 0).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Key("tk-"+name).Style(style.Width(style.Fill), style.Height(3), style.Radius(2), style.Margin(3, 12, 1, 0)).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, fill3, r.H/2)
 		if wf := float32(shown) / 100; wf > 0 {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * wf, H: r.H}, col, r.H/2)
 		}
 		if pi, ok := f.paceOf(&w, now); ok {
-			tick := ui.RGB(255, 255, 255)
+			tick := style.RGB(255, 255, 255)
 			if !pi.LastsUntilReset {
 				tick = danger
 			}
@@ -1528,53 +1627,55 @@ func (f *Feature) shownLabel(l locales.Messages, v float64) string {
 // localPanel is 本机用量: header with range segments, 2 × 2 metrics, the
 // summed chart filling the rest and the axis — or the scan/progress card
 // while there is no summary yet. Everything fits 197 × 174.
-func (f *Feature) localPanel(c *ui.Context) {
-	card := ui.Column(c.Key("local-card")).FillWidth().FillHeight().Radius(14).Background(fill1).
-		Padding(8, 10, 7, 10).Gap(4)
+func (f *Feature) localPanel() {
+	card := ui.Column().Key("local-card").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(14), style.Background(fill1), style.Padding(8, 10, 7, 10), style.Gap(4))
 	card.Children(func() {
-		ui.Row(c.Key("uh")).Height(15).AlignItems(ui.Center).Children(func() {
-			f.host.PanelLabel(c, nil, l10n.OSText(l10n.TLoc(c).UsageLocalTitle(), l10n.TLoc(c).UsageLocalTitleWin()), 10.5, 600).TextColor(ink2)
-			ui.Box(c).Grow(1)
-			f.usageSeg(c)
+		ui.Row().Key("uh").Style(style.Height(15), style.Align(style.Center)).Children(func() {
+			f.host.PanelLabel(nil, l10n.OSText(l10n.TLoc().UsageLocalTitle(), l10n.TLoc().UsageLocalTitleWin()), 10.5, 600).Style(style.TextColor(ink2))
+			ui.Box().Style(style.Grow(1))
+			f.usageSeg()
 		})
 		if !f.hasSummary || f.summary.Range != f.rangeSel {
-			f.scanCard(c)
+			f.scanCard()
 			return
 		}
 		s := f.summary
-		f.kpiGrid(c, s)
-		f.usageChart(c, s)
+		f.kpiGrid(s)
+		f.usageChart(s)
 		if len(f.unreadable) > 0 {
-			line := l10n.TLoc(c).UsageUnreadableTools(aiusage.JoinToolNames(f.unreadable))
-			f.host.PanelLabel(c, nil, line, 9, 0).TextColor(ink3).Tooltip(line)
+			line := l10n.TLoc().UsageUnreadableTools(aiusage.JoinToolNames(f.unreadable))
+			f.host.PanelLabel(nil, line, 9, 0).Style(style.TextColor(ink3)).Tooltip(line)
 		}
 	})
 }
 
 // usageSeg is the 今天/7 天/30 天/全部 picker: a fill1 track of small
 // buttons; the active segment gets the fill2 capsule and ink text.
-func (f *Feature) usageSeg(c *ui.Context) {
-	l := l10n.TLoc(c)
+func (f *Feature) usageSeg() {
+	l := l10n.TLoc()
 	labels := []string{l.UsageRangeToday(), l.UsageRange7d(), l.UsageRange30d(), l.UsageRangeAll()}
 	ranges := []aiusage.Range{aiusage.RangeToday, aiusage.Range7d, aiusage.Range30d, aiusage.RangeAll}
-	ui.Row(c.Key("seg")).Background(fill1).Radius(6).Padding(1, 1, 1, 1).Gap(1).Children(func() {
+	ui.Row().Key("seg").Style(style.Background(fill1), style.Radius(6), style.Padding(1, 1, 1, 1), style.Gap(1)).Children(func() {
 		for i, s := range labels {
 			r := ranges[i]
-			b := ui.ButtonBase(c.Key("seg-"+s)).Radius(4).Padding(1, 4, 1, 4).Label(s)
 			on := f.rangeSel == r
+			attrs := []style.Attr{style.Radius(4), style.Padding(1, 4, 1, 4)}
 			if on {
-				b.Background(fill2)
+				attrs = append(attrs, style.Background(fill2))
 			}
+			b := ui.ButtonBase().Key("seg-" + s).Style(attrs...).Label(s)
 			b.Children(func() {
 				tc := ink3
 				if on {
 					tc = ink
 				}
-				f.host.PanelLabel(c, nil, s, 9.5, 600).TextColor(tc)
+				f.host.PanelLabel(nil, s, 9.5, 600).Style(style.TextColor(tc))
 			})
-			if b.Clicked() && f.rangeSel != r {
-				f.SelectRange(r)
-			}
+			b.OnClick(func() {
+				if f.rangeSel != r {
+					f.SelectRange(r)
+				}
+			})
 		}
 	})
 }
@@ -1594,12 +1695,12 @@ func (f *Feature) SelectRange(r aiusage.Range) {
 
 // scanCard fills the local section while there is no summary to show: the
 // first scan's progress, the pre-scan 「正在统计…」, or a read error.
-func (f *Feature) scanCard(c *ui.Context) {
-	l := l10n.TLoc(c)
-	ui.Column(c.Key("scan")).Grow(1).MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Gap(6).Children(func() {
+func (f *Feature) scanCard() {
+	l := l10n.TLoc()
+	ui.Column().Key("scan").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
 		switch {
 		case f.localErr != nil && !f.localBusy:
-			textfit.PanelLines(c, l.UsageScanFailed(), 10.5, 0).TextAlign(ui.Center).TextColor(ink2)
+			textfit.PanelLines(l.UsageScanFailed(), 10.5, 0).Style(style.TextAlign(style.Center), style.TextColor(ink2))
 		case f.localBusy:
 			done, total := f.scanDone.Load(), f.scanTotal.Load()
 			text := l.UsageScanFirst()
@@ -1609,14 +1710,14 @@ func (f *Feature) scanCard(c *ui.Context) {
 				text = l.UsageScanFirstPct(int(n))
 				frac = float32(n) / 100
 			}
-			f.host.PanelLabel(c, nil, text, 10.5, 0).TextColor(ink2)
-			ui.Box(c.Key("sbar")).Width(130).Height(3).Radius(2).Background(fill3).Draw(func(p *ui.Painter, r ui.Rect) {
+			f.host.PanelLabel(nil, text, 10.5, 0).Style(style.TextColor(ink2))
+			ui.Box().Key("sbar").Style(style.Width(130), style.Height(3), style.Radius(2), style.Background(fill3)).Draw(func(p *ui.Painter, r ui.Rect) {
 				if frac > 0 {
 					p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * frac, H: r.H}, progress, 2)
 				}
 			})
 		default:
-			f.host.PanelLabel(c, nil, l.UsageScanCounting(), 10.5, 0).TextColor(ink2)
+			f.host.PanelLabel(nil, l.UsageScanCounting(), 10.5, 0).Style(style.TextColor(ink2))
 		}
 	})
 }
@@ -1625,33 +1726,33 @@ func (f *Feature) scanCard(c *ui.Context) {
 // rate, each a 9pt label over a 12pt value. The two cells whose number is
 // a sum take a hover tip: the Token total splits into input, output and
 // cache, and the cost line says how much of it is priced.
-func (f *Feature) kpiGrid(c *ui.Context, s aiusage.Summary) {
+func (f *Feature) kpiGrid(s aiusage.Summary) {
 	tot := s.Total
-	l := l10n.TLoc(c)
-	ui.Grid(c.Key("kpi")).ColumnTracks(ui.Fr(1), ui.Fr(1)).GapY(1).GapX(8).FillWidth().
+	l := l10n.TLoc()
+	ui.Box().Key("kpi").Style(style.Columns(style.Tracks(style.Fr(1), style.Fr(1))), style.GapY(1), style.GapX(8), style.Width(style.Fill)).
 		Children(func() {
-			f.kpi(c, "Token", aiusage.FormatTokens(aiusage.TotalTokens(tot)), false, usageTokenSub(l, tot))
-			f.kpi(c, l.UsageKpiRequests(), fmt.Sprintf("%d", tot.Requests), false, "")
-			f.kpi(c, l.UsageKpiCost(), usageCost(tot), true, usageCostSub(l, tot))
-			f.kpi(c, l.UsageKpiCacheHit(), usageHitRate(tot), false, "")
+			f.kpi("Token", aiusage.FormatTokens(aiusage.TotalTokens(tot)), false, usageTokenSub(l, tot))
+			f.kpi(l.UsageKpiRequests(), fmt.Sprintf("%d", tot.Requests), false, "")
+			f.kpi(l.UsageKpiCost(), usageCost(tot), true, usageCostSub(l, tot))
+			f.kpi(l.UsageKpiCacheHit(), usageHitRate(tot), false, "")
 		})
 }
 
 // kpi is one metric cell: label over value. money turns the value green
 // only while a real price shows. tip, when not empty, explains the value
 // on hover — the 2 × 2 grid is too tight to spell the parts out inline.
-func (f *Feature) kpi(c *ui.Context, k, v string, money bool, tip string) {
-	cell := ui.Column(c.Key("kpi-" + k)).Height(25).MinWidth(0)
+func (f *Feature) kpi(k, v string, money bool, tip string) {
+	cell := ui.Column().Key("kpi-"+k).Style(style.Height(25), style.MinWidth(0))
 	if tip != "" {
 		cell.Tooltip(tip)
 	}
 	cell.Children(func() {
-		f.host.PanelLabel(c, nil, k, 9, 0).TextColor(ink3)
+		f.host.PanelLabel(nil, k, 9, 0).Style(style.TextColor(ink3))
 		col := ink
 		if money && v != "—" {
 			col = WeeklyColor
 		}
-		f.host.PanelLabel(c, nil, v, 11.5, 600).TextColor(col)
+		f.host.PanelLabel(nil, v, 11.5, 600).Style(style.TextColor(col))
 	})
 }
 
@@ -1668,7 +1769,7 @@ func usageTokenSub(l locales.Messages, t aiusage.Totals) string {
 // usageChart is the local usage chart: one bar per bucket, each bar the sum
 // of every reader's tokens. The page asks only how much this Mac used, so
 // there is no per-tool stack, colour or legend.
-func (f *Feature) usageChart(c *ui.Context, s aiusage.Summary) {
+func (f *Feature) usageChart(s aiusage.Summary) {
 	buckets := s.Buckets
 	totals := make([]int64, len(buckets))
 	var maxTokens int64 = 1
@@ -1682,7 +1783,7 @@ func (f *Feature) usageChart(c *ui.Context, s aiusage.Summary) {
 			maxTokens = v
 		}
 	}
-	ui.Box(c.Key("chart")).FillWidth().Grow(1).MinHeight(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Key("chart").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Line(r.X, r.Y+0.25, r.X+r.W, r.Y+0.25, 0.5, usageGrid)
 		p.Line(r.X, r.Y+r.H/2, r.X+r.W, r.Y+r.H/2, 0.5, usageGrid)
 		p.Line(r.X, r.Y+r.H-0.25, r.X+r.W, r.Y+r.H-0.25, 0.5, usageBase)
@@ -1707,11 +1808,11 @@ func (f *Feature) usageChart(c *ui.Context, s aiusage.Summary) {
 			p.FillPath(&path, accent)
 		}
 	})
-	ui.Row(c.Key("xl")).Justify(ui.SpaceBetween).Padding(0, 2, 0, 2).Children(func() {
-		labels := f.xLabels(l10n.TLoc(c), buckets)
+	ui.Row().Key("xl").Style(style.Justify(style.SpaceBetween), style.Padding(0, 2, 0, 2)).Children(func() {
+		labels := f.xLabels(l10n.TLoc(), buckets)
 		for _, i := range []int{0, 2, 4} {
 			if i < len(labels) {
-				f.host.PanelLabel(c, nil, labels[i], 9, 0).TextColor(ink3)
+				f.host.PanelLabel(nil, labels[i], 9, 0).Style(style.TextColor(ink3))
 			}
 		}
 	})

@@ -11,9 +11,9 @@ import (
 
 	appfileops "rakko/internal/app/fileops"
 	apptools "rakko/internal/app/tools"
-	"rakko/internal/l10n"
 	"rakko/internal/platform"
 	"rakko/internal/settings"
+	"rakko/locales"
 )
 
 func TestNowPlayingChipDrawsTrackAndToggle(t *testing.T) {
@@ -22,7 +22,7 @@ func TestNowPlayingChipDrawsTrackAndToggle(t *testing.T) {
 	s.attach(a)
 	s.feed(t, `{"ok":true,"isPlaying":true,"appState":1,"title":"夜曲","artist":"周杰伦","duration":100,"elapsed":5}`)
 	a.modules = []module{nowPlayingModule{s.mod}, retentionModule{apptools.NewRetentionAt(a, time.Time{})}}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	// The chip is a 22pt capsule: cover, bars and play/pause, named by the
 	// track (the words themselves live in the tooltip).
 	if _, ok := view.Find("夜曲"); !ok {
@@ -30,10 +30,14 @@ func TestNowPlayingChipDrawsTrackAndToggle(t *testing.T) {
 	}
 	// The chip sits in the band above every page, not only the tray.
 	a.tab = pageClipboard
-	if _, ok := ui.NewTester(a.view, sheetW, panelTestH).Find("夜曲"); !ok {
+	a.invalidatePanelView()
+	view.Frame()
+	if _, ok := view.Find("夜曲"); !ok {
 		t.Fatal("the clipboard page must keep the activity chip")
 	}
 	a.tab = pageTray
+	a.invalidatePanelView()
+	view.Frame()
 	// Clicking the play/pause button must send the toggle command to the
 	// helper; the button is reachable by its accessibility label.
 	if err := view.Click("暂停"); err != nil {
@@ -45,8 +49,8 @@ func TestNowPlayingChipDrawsTrackAndToggle(t *testing.T) {
 	if s.mod.Playing() {
 		t.Fatal("the press must optimistically pause the shown state")
 	}
-	next := ui.NewTester(a.view, sheetW, panelTestH)
-	if err := next.Click("播放"); err != nil {
+	view.Frame()
+	if err := view.Click("播放"); err != nil {
 		t.Fatalf("the button must now offer play: %v", err)
 	}
 	s.expectCommand(t, "toggle")
@@ -166,7 +170,7 @@ func TestPeekWingsShowCoverAndBarsOnly(t *testing.T) {
 	s.feed(t, `{"ok":true,"isPlaying":true,"appState":1,"title":"夜曲","artist":"周杰伦","duration":100,"elapsed":5}`)
 	a.modules = []module{nowPlayingModule{s.mod}}
 	stubApps(t, a, &appsStub{}) // a stray press on the entry can never block on Register
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	// The wings carry no title, artist, clock or transport: the only
 	// label is the accessibility one, which opens the rakko.
 	for _, txt := range []string{"夜曲", "周杰伦", "暂停", "上一首", "下一首"} {
@@ -206,7 +210,7 @@ func TestPeekWingsShowCoverAndBarsOnly(t *testing.T) {
 		// would have given it back (headless tests skip the hide).
 		a.visible, a.focusMode, a.progress = false, false, 0
 		view.Frame()
-		view.ClickAt(p.x, p.y)
+		view.ClickAt(ui.Point{X: p.x, Y: p.y})
 		if !a.visible {
 			t.Fatalf("a press on the %s must expand the panel too", p.name)
 		}
@@ -233,7 +237,7 @@ func TestExpandingWithMusicNeverOpensThePlayer(t *testing.T) {
 	s.attach(a)
 	s.feed(t, `{"ok":true,"isPlaying":true,"appState":1,"title":"夜曲","artist":"周杰伦","duration":100,"elapsed":5}`)
 	a.modules = []module{nowPlayingModule{s.mod}}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if err := view.Click("正在播放：夜曲 · 展开 Rakko"); err != nil {
 		t.Fatalf("the wings: %v", err)
 	}
@@ -270,7 +274,7 @@ func TestPeekWingsLabelWithoutATitle(t *testing.T) {
 		peekProgress: 1,
 	}
 	mountPlayer(a, seededNowPlaying(a, platform.NowPlayingState{Playing: true}))
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if _, ok := view.Find("展开 Rakko"); !ok {
 		t.Fatalf("the untitled wings must still be labeled; texts %v", view.Texts())
 	}
@@ -292,7 +296,7 @@ func TestPeekPressExpandsAndSendsNoCommand(t *testing.T) {
 	s.attach(a)
 	s.feed(t, `{"ok":true,"isPlaying":true,"appState":1,"title":"T","artist":"A","duration":100,"elapsed":5}`)
 	a.modules = []module{nowPlayingModule{s.mod}}
-	_ = ui.NewTester(a.view, sheetW, panelTestH) // draws the pill
+	_ = newRealTester(a.view, float32(sheetW), float32(panelTestH)) // draws the pill
 	origReg, origUnreg := launchSeams.RegisterKey, launchSeams.UnregisterKey
 	launchSeams.RegisterKey = func(string, func()) error { return nil }
 	launchSeams.UnregisterKey = func(string) {}
@@ -331,7 +335,7 @@ func TestPlayPauseAffordances(t *testing.T) {
 	if apptools.ToggleSymbol(true) != apptools.PauseFill || apptools.ToggleSymbol(false) != apptools.PlayFill {
 		t.Fatal("the toggle glyph must match the playing state")
 	}
-	if apptools.PlayPauseText(l10n.Loc(nil), true) != "暂停" || apptools.PlayPauseText(l10n.Loc(nil), false) != "播放" {
+	if apptools.PlayPauseText(locales.In(""), true) != "暂停" || apptools.PlayPauseText(locales.In(""), false) != "播放" {
 		t.Fatal("the toggle label must name the action it will take")
 	}
 }

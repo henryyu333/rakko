@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,18 +31,18 @@ func TestShotNumberBadgeStyle(t *testing.T) {
 			t.Errorf("width %d type = %v, want %v", tc.width, got, tc.size)
 		}
 	}
-	dark := ui.Hex("#111214")
-	light := ui.Hex("#FFFFFF")
+	dark := style.Hex("#111214")
+	light := style.Hex("#FFFFFF")
 	for _, tc := range []struct {
 		name  string
-		color ui.Color
-		want  ui.Color
+		color style.Color
+		want  style.Color
 	}{
-		{"white", ui.Hex("#FFFFFF"), dark},
-		{"yellow", ui.Hex("#FFD60A"), dark},
-		{"red", ui.Hex("#FF453A"), light},
-		{"green", ui.Hex("#30D158"), light},
-		{"blue", ui.Hex("#0A84FF"), light},
+		{"white", style.Hex("#FFFFFF"), dark},
+		{"yellow", style.Hex("#FFD60A"), dark},
+		{"red", style.Hex("#FF453A"), light},
+		{"green", style.Hex("#30D158"), light},
+		{"blue", style.Hex("#0A84FF"), light},
 	} {
 		if got := shotNumberInk(tc.color); got != tc.want {
 			t.Errorf("%s badge ink = %v, want %v", tc.name, got, tc.want)
@@ -206,6 +207,6 @@ func TestPolish1189ScreenshotShots(t *testing.T) {
 		{tool: shotToolNumber, color: shotAnnotationColors[4], width: 4, a: mygo.Point{X: 420, Y: 110}, number: 3},
 		{tool: shotToolNumber, color: shotAnnotationColors[3], width: 7, a: mygo.Point{X: 340, Y: 420}, number: 10},
 	}
-	out := ui.Render(func(c *ui.Context) { s.overlayView(c, 0) }, w, h, 2)
+	out := ui.Render(func() { s.overlayView(0) }, w, h, 2)
 	saveTestShot(t, "polish1189", "screenshot-annotations.png", out)
 }

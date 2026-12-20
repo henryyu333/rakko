@@ -9,7 +9,6 @@ package prefs
 
 import (
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/locales"
 )
@@ -46,7 +45,7 @@ func (f *Feature) StartPermissionWalk(ids []string) { f.StopPermissionFlow() }
 
 // settingsPermissionSwitch paints the group's switch; unreachable while
 // the page is hidden.
-func (f *Feature) settingsPermissionSwitch(c *ui.Context, permissions, missing []SystemPermission) {
+func (f *Feature) settingsPermissionSwitch(permissions, missing []SystemPermission) {
 }
 
 // applyPermissionSwitch is the one switch's action.

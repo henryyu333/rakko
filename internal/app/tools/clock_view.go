@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -35,7 +36,7 @@ const (
 )
 
 var (
-	timerStopInk = ui.Hex("#140D02")
+	timerStopInk = style.Hex("#140D02")
 
 	timerGlyph = symbol(`<path d="M7 3.5h10M7 20.5h10"/><path d="M8.5 3.5V6c0 2.3 1.6 3.9 3.5 6 1.9-2.1 3.5-3.7 3.5-6V3.5M8.5 20.5V18c0-2.3 1.6-3.9 3.5-6 1.9 2.1 3.5 3.7 3.5 6v2.5"/>`)
 	watchGlyph = symbol(`<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V10M10 3.5h4M12 3.5v3M17.6 7.4 19 6"/>`)
@@ -54,14 +55,14 @@ var timerPresets = []int{1, 3, 5, 10, 15, 30, 60}
 // fits avail: short readings keep base, long ones shrink a point at a time
 // instead of taking an ellipsis. The card's buttons keep their fixed sizes
 // because the reading gives up width first.
-func clockReadingSize(c *ui.Context, text string, avail, base float32) float32 {
+func clockReadingSize(text string, avail, base float32) float32 {
 	if avail <= 0 {
 		return base
 	}
 	size := base
 	for ; size > 12; size-- {
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: 600, Features: "tnum"})
-		if w <= avail {
+		l := ui.ShapeText(text, style.Of(style.FontSize(size), style.FontWeight(600), style.FontFeatures("tnum")), 0)
+		if l.Width <= avail {
 			return size
 		}
 	}
@@ -72,16 +73,15 @@ func clockReadingSize(c *ui.Context, text string, avail, base float32) float32 {
 // keeps the down and the moves from starting a card press behind it, and
 // leaves the release to Clicked, as the chips do.
 func clockSwallow(el ui.Element) ui.Element {
-	el.HandleInput(func(ev ui.InputEvent) bool {
-		return ev.Button == 0 && ev.Kind >= ui.InputPointerDown && ev.Kind <= ui.InputPointerMove
-	})
+	// In 1.0 a control's own OnClick/OnPointer makes it the press target, so
+	// the card behind it does not start its own press gesture.
 	return el
 }
 
 // clockRing is a progress ring: a fill3 track and col's share from 12
 // o'clock, clockwise.
-func clockRing(c *ui.Context, key string, size, stroke, frac float32, col, track ui.Color) ui.Element {
-	box := ui.Box(c.Key(key)).Size(size, size)
+func clockRing(key string, size, stroke, frac float32, col, track style.Color) ui.Element {
+	box := ui.Box().Key(key).Style(style.Width(size), style.Height(size))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		rad := size/2 - stroke/2
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -118,20 +118,20 @@ func cardWatchFrac(elapsed time.Duration) float32 {
 // a preset only selects it (accent chip, the reading rolls to it), and ▶
 // starts. The 1 × 1 form keeps the last chosen length and puts ▶ in the
 // corner.
-func (f *Feature) TimerCard(c *ui.Context, card ui.Element, w float32, span int, surf Surface) {
+func (f *Feature) TimerCard(card ui.Element, w float32, span int, surf Surface) {
 	card.Children(func() {
 		m := f.clock
-		l := l10n.Loc(c)
+		l := l10n.Loc()
 		now := time.Now()
 		if m != nil {
 			now = m.Now()
 		}
 		if span == 1 {
-			f.toolTimerNarrow(c, card, w, m, surf, now, l)
+			f.toolTimerNarrow(card, w, m, surf, now, l)
 			return
 		}
 		if m != nil && m.edit != nil {
-			f.timerEditCard(c, card, m, surf)
+			f.timerEditCard(card, m, surf)
 			return
 		}
 		phase := cardTimerPhase(m)
@@ -141,121 +141,131 @@ func (f *Feature) TimerCard(c *ui.Context, card ui.Element, w float32, span int,
 			frac = cardTimerFrac(m, now)
 			text = clockTextCeil(m.timerRemainAt(now))
 		}
-		top := f.cards.Top(c, card, "timer-top")
+		top := f.cards.Top(card, "timer-top")
 		top.Children(func() {
 			if phase == Done {
-				f.cards.SwingingGlyph(c, card, "timer-lead", timerGlyph, 18)
+				f.cards.SwingingGlyph(card, "timer-lead", timerGlyph, 18)
 			} else {
-				f.cards.RingLead(c, card, "timer-lead", 24, frac, phase, timerGlyph)
+				f.cards.RingLead(card, "timer-lead", 24, frac, phase, timerGlyph)
 			}
-			textfit.FitText(c, l.CardTimer(), 12, 600, 42).TextColor(ink2)
-			ui.Box(c).Grow(1)
-			f.cards.Hero(c, card, "timer-hero", text, 26, 22, w-2*CardPad-24-7-42-7,
+			textfit.FitText(l.CardTimer(), 12, 600, 42).Style(style.TextColor(ink2))
+			ui.Box().Style(style.Grow(1))
+			f.cards.Hero(card, "timer-hero", text, 26, 22, w-2*CardPad-24-7-42-7,
 				HeroColor(phase), phase == Paused)
 		})
-		foot := f.cards.Foot(c, card, "timer-foot")
+		foot := f.cards.Foot(card, "timer-foot")
 		foot.Children(func() {
 			switch phase {
 			case Idle:
-				chips := ui.Row(c.Key("timer-presets")).Grow(1).Gap(3).AlignItems(ui.Center)
+				chips := ui.Row().Key("timer-presets").Style(style.Grow(1), style.Gap(3), style.Align(style.Center))
 				chips.Children(func() {
 					for _, minutes := range timerPresets {
 						d := time.Duration(minutes) * time.Minute
 						on := m != nil && m.dur == d
-						chip := f.cards.Chip(c, "timer-p"+strconv.Itoa(minutes),
+						chip := f.cards.Chip("timer-p"+strconv.Itoa(minutes),
 							strconv.Itoa(minutes), on, false)
-						if chip.Clicked() && m != nil {
+						chip.OnClick(func() {
+							if m == nil {
+								return
+							}
 							if m.edit != nil {
 								m.EndEdit()
 								f.host.LeaveFocusMode()
 							}
 							m.dur = d
 							m.refresh()
-						}
+						})
 					}
 				})
-				start := f.cards.Round(c, "timer-start", CardCtrlH, ButtonPrimary,
+				start := f.cards.Round("timer-start", CardCtrlH, ButtonPrimary,
 					clockPlaySym, 12, l.TimerStart())
-				if start.Clicked() && m != nil {
-					m.startTimer(m.Now(), m.dur)
-				}
+				start.OnClick(func() {
+					if m != nil {
+						m.startTimer(m.Now(), m.dur)
+					}
+				})
 			case Done:
-				stop := f.cards.Pill(c, "timer-stop", l.TimerStop(), func(fg ui.Color) {
-					ui.Icon(c, clockStopSym).Size(11, 11).TextColor(fg)
+				stop := f.cards.Pill("timer-stop", l.TimerStop(), func(fg style.Color) {
+					ui.Icon(clockStopSym).Style(style.Width(11), style.Height(11), style.TextColor(fg))
 				}, ButtonSolid, true)
-				if stop.Clicked() && m != nil {
-					m.stopTimer(m.Now())
-				}
-				plus := f.cards.Pill(c, "timer-plus", l.TimerPlusOne(), nil, ButtonSecondary, false)
-				if plus.Clicked() && m != nil {
-					m.addMinute(m.Now())
-				}
+				stop.OnClick(func() {
+					if m != nil {
+						m.stopTimer(m.Now())
+					}
+				})
+				plus := f.cards.Pill("timer-plus", l.TimerPlusOne(), nil, ButtonSecondary, false)
+				plus.OnClick(func() {
+					if m != nil {
+						m.addMinute(m.Now())
+					}
+				})
 			default:
 				resume := phase == Paused
 				label := l.TimerPause()
 				if resume {
 					label = l.TimerResume()
 				}
-				toggle := f.cards.Pill(c, "timer-toggle", label, func(fg ui.Color) {
-					f.cards.SwapIcon(c, card, "timer-swap", !resume, 12, fg)
+				toggle := f.cards.Pill("timer-toggle", label, func(fg style.Color) {
+					f.cards.SwapIcon(card, "timer-swap", !resume, 12, fg)
 				}, ButtonPrimary, false)
-				if toggle.Clicked() && m != nil {
+				toggle.OnClick(func() {
+					if m == nil {
+						return
+					}
 					if resume {
 						m.resumeTimer(m.Now())
 					} else {
 						m.pauseTimer(m.Now())
 					}
-				}
-				plus := f.cards.Pill(c, "timer-plus", l.TimerPlusOne(), nil, ButtonSecondary, false)
-				if plus.Clicked() && m != nil {
-					m.addMinute(m.Now())
-				}
-				ui.Box(c).Grow(1)
-				cancel := f.cards.Round(c, "timer-cancel", CardCtrlH, ButtonSecondary,
+				})
+				plus := f.cards.Pill("timer-plus", l.TimerPlusOne(), nil, ButtonSecondary, false)
+				plus.OnClick(func() {
+					if m != nil {
+						m.addMinute(m.Now())
+					}
+				})
+				ui.Box().Style(style.Grow(1))
+				cancel := f.cards.Round("timer-cancel", CardCtrlH, ButtonSecondary,
 					clockCloseSym, 12, l.TimerCancel())
-				if cancel.Clicked() && m != nil {
-					m.stopTimer(m.Now())
-				}
+				cancel.OnClick(func() {
+					if m != nil {
+						m.stopTimer(m.Now())
+					}
+				})
 			}
-			f.cards.FootIn(c, card, "timer", phase, foot)
+			f.cards.FootIn(card, "timer", phase, foot)
 		})
-
 	})
 }
 
 // timerEditRow is the three-field custom length editor.
-func (f *Feature) timerEditRow(c *ui.Context, m *Clock) {
+func (f *Feature) timerEditRow(m *Clock) {
 	e := m.edit
-	l := l10n.Loc(c)
-	row := ui.Row(c.Key("timer-segs")).Height(30).AlignItems(ui.Center)
+	l := l10n.Loc()
+	row := ui.Row().Key("timer-segs").Style(style.Height(30), style.Align(style.Center))
 	row.Children(func() {
 		for i := range 3 {
 			if i > 0 {
-				ui.Text(c, ":").FontSize(26).FontWeight(600).FontFeatures("tnum").TextColor(ink3)
+				ui.Text(":").Style(style.FontSize(26), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(ink3))
 			}
-			seg := ui.Box(c.Key("timer-seg-" + strconv.Itoa(i))).Height(30).Width(33).
-				Radius(6).Center()
+			seg := ui.Box().Key("timer-seg-"+strconv.Itoa(i)).Style(style.Height(30), style.Width(33), style.Radius(6), style.Align(style.Center), style.Justify(style.Center))
 			focused := e.field == i
 			if focused {
-				seg.Background(accent24)
+				seg.Style(style.Background(accent24))
 				seg.Draw(func(p *ui.Painter, r ui.Rect) {
 					p.FillPath(paint.RoundPath(r.X, r.Y+r.H-2, r.W, 2, 1), accent)
 				})
 			} else {
-				seg.Background(fill2)
+				seg.Style(style.Background(fill2))
 			}
 			seg.Children(func() {
 				if focused {
-					in := ui.TextInputBase(c.Key("timer-edit"), &e.raw).Width(33).Height(30).
-						FontSize(24).FontWeight(600).FontFeatures("tnum").
-						TextColor(ink).TextAlign(ui.Center).Label(l.TimerCustomLabel())
-					in.Focus()
-					if e.fresh {
-						in.SetTextSelection(0, len(e.raw))
-						e.fresh = false
-					}
+					raw := ui.NewSignal(e.raw)
+					in := ui.TextInputBase(raw)
 					in.OnChange(func() {
+						e.raw = raw.Peek()
 						e.typeDigits()
+						raw.Set(e.raw)
 						m.refresh()
 					})
 					in.OnTextKey(func(k ui.TextKey) bool {
@@ -284,23 +294,28 @@ func (f *Feature) timerEditRow(c *ui.Context, m *Clock) {
 						m.refresh()
 						return true
 					})
+					in.Style(style.Width(33), style.Height(30), style.FontSize(24), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(ink), style.TextAlign(style.Center), style.CaretColor(accent)).Label(l.TimerCustomLabel())
+					in.AutoFocus()
+					if e.fresh {
+						in.SetTextSelection(0, len(e.raw))
+						e.fresh = false
+					}
 				} else {
-					ui.Text(c, timerEditDigits(e, i)).SingleLine().FontSize(24).
-						FontWeight(600).FontFeatures("tnum").TextColor(ink)
+					ui.Text(timerEditDigits(e, i)).Style(style.SingleLine(true), style.FontSize(24), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(ink))
 				}
 			})
 			if !focused {
 				clockSwallow(seg)
-				if seg.Clicked() {
+				seg.OnClick(func() {
 					e.field = i
 					e.raw, e.fresh = e.text(), true
 					m.refresh()
-				}
+				})
 			}
 		}
 	})
-	row.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll || ev.DY == 0 {
+	row.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.DY == 0 {
 			return false
 		}
 		if ev.DY > 0 {
@@ -337,50 +352,49 @@ func pad2(v int) string {
 
 // timerEditCard puts the three-field custom length editor in the 2 × 1
 // card: the reading itself was the way in (v3 §5).
-func (f *Feature) timerEditCard(c *ui.Context, card ui.Element, m *Clock, surf Surface) {
+func (f *Feature) timerEditCard(card ui.Element, m *Clock, surf Surface) {
 	card.Children(func() {
 		e := m.edit
-		l := l10n.Loc(c)
+		l := l10n.Loc()
 		// The top row keeps the skeleton: the countdown's glyph, then the
 		// three editable fields (v3 §5 keeps the old editor inside the new
 		// card).
-		f.cards.GlyphLead(c, card, "timer-edit-lead", timerGlyph, 16, 16, ink2).
-			Absolute().Left(CardPad).Top(12)
-		box := ui.Box(c.Key("timer-edit")).Absolute().Left(CardPad + 22).Right(CardPad).
-			Top(8).Height(34)
+		f.cards.GlyphLead(card, "timer-edit-lead", timerGlyph, 16, 16, ink2).
+			Style(style.Position(style.Absolute), style.Left(CardPad), style.Top(12))
+		box := ui.Box().Key("timer-edit").Style(style.Position(style.Absolute), style.Left(CardPad+22), style.Right(CardPad), style.Top(8), style.Height(34))
 		box.Children(func() {
-			f.timerEditRow(c, m)
+			f.timerEditRow(m)
 		})
 		// The action row stays the idle card's: the presets select a
 		// length into the editor and the warning play starts the typed
 		// one. Before this, the edit state had no way to start with the
 		// mouse at all.
-		foot := f.cards.Foot(c, card, "timer-edit-foot")
+		foot := f.cards.Foot(card, "timer-edit-foot")
 		foot.Children(func() {
-			chips := ui.Row(c.Key("timer-edit-presets")).Grow(1).Gap(3).AlignItems(ui.Center)
+			chips := ui.Row().Key("timer-edit-presets").Style(style.Grow(1), style.Gap(3), style.Align(style.Center))
 			chips.Children(func() {
 				cur := e.value()
 				for _, minutes := range timerPresets {
 					d := time.Duration(minutes) * time.Minute
-					chip := f.cards.Chip(c, "timer-p"+strconv.Itoa(minutes),
+					chip := f.cards.Chip("timer-p"+strconv.Itoa(minutes),
 						strconv.Itoa(minutes), cur == d, false)
-					if chip.Clicked() {
+					chip.OnClick(func() {
 						e.h = int(d / time.Hour)
 						e.m = int(d % time.Hour / time.Minute)
 						e.s = int(d % time.Minute / time.Second)
 						e.raw, e.fresh = e.text(), false
 						m.refresh()
-					}
+					})
 				}
 			})
-			start := f.cards.Round(c, "timer-edit-start", CardCtrlH, ButtonPrimary,
+			start := f.cards.Round("timer-edit-start", CardCtrlH, ButtonPrimary,
 				clockPlaySym, 12, l.TimerStart())
-			if start.Clicked() {
+			start.OnClick(func() {
 				if d := e.value(); d > 0 {
 					m.startTimer(m.Now(), d)
 					f.host.LeaveFocusMode()
 				}
-			}
+			})
 		})
 	})
 }
@@ -410,7 +424,7 @@ func (m *Clock) addMinute(now time.Time) {
 // toolTimerNarrow is the 1 × 1 countdown: the 22pt ring at the top left,
 // the value at the bottom left and one ▶/❙❙/stop button in the corner.
 // Idle shows the last chosen length; the whole card starts it.
-func (f *Feature) toolTimerNarrow(c *ui.Context, card ui.Element, w float32, m *Clock, surf Surface, now time.Time, l locales.Messages) {
+func (f *Feature) toolTimerNarrow(card ui.Element, w float32, m *Clock, surf Surface, now time.Time, l locales.Messages) {
 	card.Children(func() {
 		phase := cardTimerPhase(m)
 		frac := float32(0)
@@ -423,58 +437,65 @@ func (f *Feature) toolTimerNarrow(c *ui.Context, card ui.Element, w float32, m *
 			}
 		}
 		if phase == Done {
-			f.cards.SwingingGlyph(c, card, "timer-lead", timerGlyph, 18).
-				Absolute().Left(CardPad).Top(CardPad)
+			f.cards.SwingingGlyph(card, "timer-lead", timerGlyph, 18).
+				Style(style.Position(style.Absolute), style.Left(CardPad), style.Top(CardPad))
 		} else {
-			f.cards.RingLead(c, card, "timer-lead", 22, frac, phase, timerGlyph).
-				Absolute().Left(CardPad).Top(CardPad)
+			f.cards.RingLead(card, "timer-lead", 22, frac, phase, timerGlyph).
+				Style(style.Position(style.Absolute), style.Left(CardPad), style.Top(CardPad))
 		}
-		f.cards.Hero(c, card, "timer-hero", text, 22, 16, w-2*CardPad, HeroColor(phase),
-			phase == Paused).Absolute().Left(CardPad).Bottom(CardPad)
-		tr := f.cards.TR(c, card, "timer-11-ctl")
+		f.cards.Hero(card, "timer-hero", text, 22, 16, w-2*CardPad, HeroColor(phase),
+			phase == Paused).Style(style.Position(style.Absolute), style.Left(CardPad), style.Bottom(CardPad))
+		tr := f.cards.TR(card, "timer-11-ctl")
 		tr.Children(func() {
 			switch phase {
 			case Idle:
-				btn := f.cards.Round(c, "timer-11-start", 22, ButtonPrimary,
+				btn := f.cards.Round("timer-11-start", 22, ButtonPrimary,
 					clockPlaySym, 10, l.TimerStart())
-				if btn.Clicked() && m != nil {
-					m.startTimer(m.Now(), m.dur)
-				}
+				btn.OnClick(func() {
+					if m != nil {
+						m.startTimer(m.Now(), m.dur)
+					}
+				})
 			case Running:
-				btn := f.cards.SwapRound(c, card, "timer-11-toggle", true, 22, l.TimerPause())
-				if btn.Clicked() && m != nil {
-					m.pauseTimer(m.Now())
-				}
+				btn := f.cards.SwapRound(card, "timer-11-toggle", true, 22, l.TimerPause())
+				btn.OnClick(func() {
+					if m != nil {
+						m.pauseTimer(m.Now())
+					}
+				})
 			case Paused:
-				btn := f.cards.SwapRound(c, card, "timer-11-toggle", false, 22, l.TimerResume())
-				if btn.Clicked() && m != nil {
-					m.resumeTimer(m.Now())
-				}
+				btn := f.cards.SwapRound(card, "timer-11-toggle", false, 22, l.TimerResume())
+				btn.OnClick(func() {
+					if m != nil {
+						m.resumeTimer(m.Now())
+					}
+				})
 			case Done:
-				btn := f.cards.Round(c, "timer-11-stop", 22, ButtonSolid,
+				btn := f.cards.Round("timer-11-stop", 22, ButtonSolid,
 					clockStopSym, 10, l.TimerStop())
-				if btn.Clicked() && m != nil {
-					m.stopTimer(m.Now())
-				}
+				btn.OnClick(func() {
+					if m != nil {
+						m.stopTimer(m.Now())
+					}
+				})
 			}
 		})
-
 	})
 }
 
 // toolStopwatchBody draws the stopwatch card (v2 §3). The 2 × 1 form has
 // the ring and name on the header and the transport in the action row;
 // the 1 × 1 form puts pause / reset / play in the corner.
-func (f *Feature) StopwatchCard(c *ui.Context, card ui.Element, w float32, span int, surf Surface) {
+func (f *Feature) StopwatchCard(card ui.Element, w float32, span int, surf Surface) {
 	card.Children(func() {
 		m := f.clock
-		l := l10n.Loc(c)
+		l := l10n.Loc()
 		now := time.Now()
 		if m != nil {
 			now = m.Now()
 		}
 		if span == 1 {
-			f.toolStopwatchNarrow(c, card, w, m, surf, now, l)
+			f.toolStopwatchNarrow(card, w, m, surf, now, l)
 			return
 		}
 		phase := cardWatchPhase(m)
@@ -484,63 +505,65 @@ func (f *Feature) StopwatchCard(c *ui.Context, card ui.Element, w float32, span 
 		}
 		frac := cardWatchFrac(elapsed)
 		text := clockText(elapsed)
-		// The header was drawn for names as short as 42pt. A longer one,
-		// as English's "Stopwatch", takes the width it measures with the
-		// ellipsis SingleLine would keep for itself, and the reading takes
-		// the rest: the row must not squeeze the name short beside a long
-		// reading.
 		name := l.CardStopwatch()
-		nameW, _ := c.MeasureText(0, ui.Span{Text: name, Size: 12, Weight: 600})
-		markW, _ := c.MeasureText(0, ui.Span{Text: "…", Size: 12, Weight: 600})
+		nameW := ui.ShapeText(name, style.Of(style.FontSize(12), style.FontWeight(600)), 0).Width
+		markW := ui.ShapeText("…", style.Of(style.FontSize(12), style.FontWeight(600)), 0).Width
 		nameSlot := max(float32(42), nameW+markW+0.5)
-		top := f.cards.Top(c, card, "watch-top")
+		top := f.cards.Top(card, "watch-top")
 		top.Children(func() {
-			f.cards.RingLead(c, card, "watch-lead", 24, frac, phase, watchGlyph)
-			textfit.FitText(c, name, 12, 600, nameSlot).TextColor(ink2)
-			ui.Box(c).Grow(1)
-			f.cards.Hero(c, card, "watch-hero", text, 26, 22, w-2*CardPad-24-7-nameSlot-7,
+			f.cards.RingLead(card, "watch-lead", 24, frac, phase, watchGlyph)
+			textfit.FitText(name, 12, 600, nameSlot).Style(style.TextColor(ink2))
+			ui.Box().Style(style.Grow(1))
+			f.cards.Hero(card, "watch-hero", text, 26, 22, w-2*CardPad-24-7-nameSlot-7,
 				HeroColor(phase), phase == Paused)
 		})
-		foot := f.cards.Foot(c, card, "watch-foot")
+		foot := f.cards.Foot(card, "watch-foot")
 		foot.Children(func() {
 			switch phase {
 			case Idle:
-				start := f.cards.Pill(c, "watch-start", l.TimerStart(), func(fg ui.Color) {
-					ui.Icon(c, clockPlaySym).Size(12, 12).TextColor(fg)
+				start := f.cards.Pill("watch-start", l.TimerStart(), func(fg style.Color) {
+					ui.Icon(clockPlaySym).Style(style.Width(12), style.Height(12), style.TextColor(fg))
 				}, ButtonPrimary, false)
-				if start.Clicked() && m != nil {
-					m.startWatch(m.Now())
-				}
+				start.OnClick(func() {
+					if m != nil {
+						m.startWatch(m.Now())
+					}
+				})
 			case Running:
-				pause := f.cards.Pill(c, "watch-pause", l.TimerPause(), func(fg ui.Color) {
-					f.cards.SwapIcon(c, card, "watch-swap", true, 12, fg)
+				pause := f.cards.Pill("watch-pause", l.TimerPause(), func(fg style.Color) {
+					f.cards.SwapIcon(card, "watch-swap", true, 12, fg)
 				}, ButtonPrimary, false)
-				if pause.Clicked() && m != nil {
-					m.pauseWatch(m.Now())
-				}
+				pause.OnClick(func() {
+					if m != nil {
+						m.pauseWatch(m.Now())
+					}
+				})
 			case Paused:
-				play := f.cards.Pill(c, "watch-resume", l.TimerResume(), func(fg ui.Color) {
-					f.cards.SwapIcon(c, card, "watch-swap", false, 12, fg)
+				play := f.cards.Pill("watch-resume", l.TimerResume(), func(fg style.Color) {
+					f.cards.SwapIcon(card, "watch-swap", false, 12, fg)
 				}, ButtonPrimary, false)
-				if play.Clicked() && m != nil {
-					m.resumeWatch(m.Now())
-				}
-				reset := f.cards.Pill(c, "watch-reset", l.StopwatchReset(), func(fg ui.Color) {
-					ui.Icon(c, clockResetSym).Size(12, 12).TextColor(fg)
+				play.OnClick(func() {
+					if m != nil {
+						m.resumeWatch(m.Now())
+					}
+				})
+				reset := f.cards.Pill("watch-reset", l.StopwatchReset(), func(fg style.Color) {
+					ui.Icon(clockResetSym).Style(style.Width(12), style.Height(12), style.TextColor(fg))
 				}, ButtonSecondary, false)
-				if reset.Clicked() && m != nil {
-					m.resetWatch()
-				}
+				reset.OnClick(func() {
+					if m != nil {
+						m.resetWatch()
+					}
+				})
 			}
-			f.cards.FootIn(c, card, "watch", phase, foot)
+			f.cards.FootIn(card, "watch", phase, foot)
 		})
-
 	})
 }
 
 // toolStopwatchNarrow is the 1 × 1 stopwatch: ring and value, and in the
 // paused state ↺ beside ▶ in the corner.
-func (f *Feature) toolStopwatchNarrow(c *ui.Context, card ui.Element, w float32, m *Clock, surf Surface, now time.Time, l locales.Messages) {
+func (f *Feature) toolStopwatchNarrow(card ui.Element, w float32, m *Clock, surf Surface, now time.Time, l locales.Messages) {
 	card.Children(func() {
 		phase := cardWatchPhase(m)
 		elapsed := time.Duration(0)
@@ -548,61 +571,63 @@ func (f *Feature) toolStopwatchNarrow(c *ui.Context, card ui.Element, w float32,
 			elapsed = m.watchElapsedAt(now)
 		}
 		frac := cardWatchFrac(elapsed)
-		f.cards.RingLead(c, card, "watch-lead", 22, frac, phase, watchGlyph).
-			Absolute().Left(CardPad).Top(CardPad)
-		f.cards.Hero(c, card, "watch-hero", clockText(elapsed), 22, 16, w-2*CardPad,
-			HeroColor(phase), phase == Paused).Absolute().Left(CardPad).Bottom(CardPad)
-		tr := f.cards.TR(c, card, "watch-11-ctl")
+		f.cards.RingLead(card, "watch-lead", 22, frac, phase, watchGlyph).
+			Style(style.Position(style.Absolute), style.Left(CardPad), style.Top(CardPad))
+		f.cards.Hero(card, "watch-hero", clockText(elapsed), 22, 16, w-2*CardPad,
+			HeroColor(phase), phase == Paused).Style(style.Position(style.Absolute), style.Left(CardPad), style.Bottom(CardPad))
+		tr := f.cards.TR(card, "watch-11-ctl")
 		tr.Children(func() {
 			switch phase {
 			case Running:
-				btn := f.cards.SwapRound(c, card, "watch-11-toggle", true, 22, l.TimerPause())
-				if btn.Clicked() && m != nil {
-					m.pauseWatch(m.Now())
-				}
+				btn := f.cards.SwapRound(card, "watch-11-toggle", true, 22, l.TimerPause())
+				btn.OnClick(func() {
+					if m != nil {
+						m.pauseWatch(m.Now())
+					}
+				})
 			case Paused:
-				reset := f.cards.Round(c, "watch-11-reset", 22, ButtonSecondary,
+				reset := f.cards.Round("watch-11-reset", 22, ButtonSecondary,
 					clockResetSym, 11, l.StopwatchReset())
-				if reset.Clicked() && m != nil {
-					m.resetWatch()
-				}
-				btn := f.cards.SwapRound(c, card, "watch-11-toggle", false, 22, l.TimerResume())
-				if btn.Clicked() && m != nil {
-					m.resumeWatch(m.Now())
-				}
+				reset.OnClick(func() {
+					if m != nil {
+						m.resetWatch()
+					}
+				})
+				btn := f.cards.SwapRound(card, "watch-11-toggle", false, 22, l.TimerResume())
+				btn.OnClick(func() {
+					if m != nil {
+						m.resumeWatch(m.Now())
+					}
+				})
 			}
 		})
-
 	})
 }
 
 // --- band chips ---
 
-func (m *Clock) TimerChip(c *ui.Context) ui.Element {
-	l := l10n.Loc(c)
+func (m *Clock) TimerChip() ui.Element {
+	l := l10n.Loc()
 	if !m.TimerLive() {
-		return ui.Box(c).Size(0, 0)
+		return ui.Box().Style(style.Width(0), style.Height(0))
 	}
 	now := m.Now()
 	if m.phase == TimerDone {
-		chip := ui.Row(c.Key("timer-chip")).Height(chipH).Radius(chipH/2).
-			Padding(0, 9, 0, 9).Gap(5).AlignItems(ui.Center).
-			Background(warning.Alpha(0.18)).Label(l.TimerChipDone()).Tooltip(l.TimerStop())
+		chip := ui.Row().Key("timer-chip").Style(style.Height(chipH), style.Radius(chipH/2), style.Padding(0, 9, 0, 9), style.Gap(5), style.Align(style.Center), style.Background(warning.Alpha(0.18))).Label(l.TimerChipDone()).Tooltip(l.TimerStop())
 		chip.Children(func() {
 			a := m.host
-			glyph := ui.Icon(c, timerGlyph).Size(13, 13).TextColor(warning)
-			if a != nil && !reduceMotion(c) && m.ringing {
-				k := glyph.Loop("timer-chip-swing", timerSwingPeriod, ui.Linear)
-				glyph.Rotate(float32(timerSwingDeg*math.Sin(2*math.Pi*float64(k)))).
-					TransformOrigin(0.5, 0.12)
-				c.AnimationFrame()
+			glyph := ui.Icon(timerGlyph).Style(style.Width(13), style.Height(13), style.TextColor(warning))
+			if a != nil && !reduceMotion() && m.ringing {
+				swing := ui.Loop(timerSwingPeriod, ui.Linear)
+				glyph.Style(style.Origin(0.5, 0.12), style.Rotate(func() float32 {
+					return float32(timerSwingDeg * math.Sin(2*math.Pi*float64(swing.Get())))
+				}))
 			}
-			ui.Text(c, l.TimerStop()).SingleLine().FontSize(11.5).FontWeight(600).
-				TextColor(CardWarnText)
+			ui.Text(l.TimerStop()).Style(style.SingleLine(true), style.FontSize(11.5), style.FontWeight(600), style.TextColor(CardWarnText))
 		})
-		if chip.Clicked() {
+		chip.OnClick(func() {
 			m.stopTimer(now)
-		}
+		})
 		return chip
 	}
 	paused := m.phase == TimerPaused
@@ -616,24 +641,22 @@ func (m *Clock) TimerChip(c *ui.Context) ui.Element {
 	if paused {
 		label = l.TimerChipPausedLabel(remain)
 	}
-	chip := ui.Row(c.Key("timer-chip")).Height(chipH).Radius(chipH/2).
-		Padding(0, 9, 0, 6).Gap(5).AlignItems(ui.Center).Background(fill1).
+	chip := ui.Row().Key("timer-chip").Style(style.Height(chipH), style.Radius(chipH/2), style.Padding(0, 9, 0, 6), style.Gap(5), style.Align(style.Center), style.Background(fill1)).
 		Label(label).Tooltip(label)
 	chip.Children(func() {
-		clockRing(c, "timer-chip-ring", 13, timerRingChip, frac, col, fill3)
-		ui.Text(c, remain).SingleLine().FontSize(11.5).FontWeight(600).
-			FontFeatures("tnum").TextColor(text)
+		clockRing("timer-chip-ring", 13, timerRingChip, frac, col, fill3)
+		ui.Text(remain).Style(style.SingleLine(true), style.FontSize(11.5), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(text))
 	})
-	if chip.Clicked() {
+	chip.OnClick(func() {
 		m.ToggleTimer(now)
-	}
+	})
 	return chip
 }
 
-func (m *Clock) StopwatchChip(c *ui.Context) ui.Element {
-	l := l10n.Loc(c)
+func (m *Clock) StopwatchChip() ui.Element {
+	l := l10n.Loc()
 	if !m.WatchLive() {
-		return ui.Box(c).Size(0, 0)
+		return ui.Box().Style(style.Width(0), style.Height(0))
 	}
 	now := m.Now()
 	elapsed := clockText(m.watchElapsedAt(now))
@@ -643,17 +666,15 @@ func (m *Clock) StopwatchChip(c *ui.Context) ui.Element {
 		label = l.StopwatchPaused(elapsed)
 		col = ink3
 	}
-	chip := ui.Row(c.Key("watch-chip")).Height(chipH).Radius(chipH/2).
-		Padding(0, 8, 0, 5).Gap(5).AlignItems(ui.Center).Background(fill1).
+	chip := ui.Row().Key("watch-chip").Style(style.Height(chipH), style.Radius(chipH/2), style.Padding(0, 8, 0, 5), style.Gap(5), style.Align(style.Center), style.Background(fill1)).
 		Label(label).Tooltip(label)
 	chip.Children(func() {
-		ui.Icon(c, watchGlyph).Size(13, 13).TextColor(col)
-		ui.Text(c, elapsed).SingleLine().FontSize(11.5).FontWeight(600).
-			FontFeatures("tnum").TextColor(ink)
+		ui.Icon(watchGlyph).Style(style.Width(13), style.Height(13), style.TextColor(col))
+		ui.Text(elapsed).Style(style.SingleLine(true), style.FontSize(11.5), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(ink))
 	})
-	if chip.Clicked() {
+	chip.OnClick(func() {
 		m.ToggleWatch(now)
-	}
+	})
 	return chip
 }
 
@@ -669,7 +690,7 @@ func (f *Feature) TimerWingsSize() (w, h float32) {
 // timerWings draws the countdown (running or paused) in the closed notch
 // while the pointer rests on it: a ring on the left, the remaining time
 // on the right. Paused dims both.
-func (f *Feature) TimerWings(c *ui.Context, shellW, shellH, k float32) {
+func (f *Feature) TimerWings(shellW, shellH, k float32) {
 	m := f.clock
 	if m == nil {
 		return
@@ -682,26 +703,22 @@ func (f *Feature) TimerWings(c *ui.Context, shellW, shellH, k float32) {
 		col = warning.Alpha(0.45)
 	}
 	remain := clockTextCeil(m.timerRemainAt(now))
-	label := l10n.Loc(c).TimerChipLabel(remain)
+	label := l10n.Loc().TimerChipLabel(remain)
 	if paused {
-		label = l10n.Loc(c).TimerChipPausedLabel(remain)
+		label = l10n.Loc().TimerChipPausedLabel(remain)
 	}
-	row := ui.Row(c.Key("timer-wings")).Width(shellW).Height(shellH).
-		Padding(0, liveWingPad, NPWingsBody, liveWingPad).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		Opacity(min(max(k*k, 0), 1)).Label(label)
+	row := ui.Row().Key("timer-wings").Style(style.Width(shellW), style.Height(shellH), style.Padding(0, liveWingPad, NPWingsBody, liveWingPad), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Opacity(min(max(k*k, 0), 1))).Label(label)
 	row.Children(func() {
-		clockRing(c, "timer-wing-ring", 18, timerRingWing, frac, col, fill3)
+		clockRing("timer-wing-ring", 18, timerRingWing, frac, col, fill3)
 		textCol := warning
 		if paused {
 			textCol = ink3
 		}
-		ui.Text(c, remain).SingleLine().FontSize(13).FontWeight(600).
-			FontFeatures("tnum").TextColor(textCol)
+		ui.Text(remain).Style(style.SingleLine(true), style.FontSize(13), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(textCol))
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
 		f.host.ShowPanel()
-	}
+	})
 }
 
 // timerAlarmSize is the unanswered alert's shell: a 360pt card (never
@@ -717,12 +734,12 @@ func (f *Feature) TimerAlarmSize() (w, h float32) {
 
 // timerAlarmView draws 时间到: a swinging hourglass, the words, 重复 and
 // the orange 停止 button, hanging below the notch (or inside the island).
-func (f *Feature) TimerAlarmView(c *ui.Context, shellW, shellH, k float32) {
+func (f *Feature) TimerAlarmView(shellW, shellH, k float32) {
 	m := f.clock
 	if m == nil || m.phase != TimerDone {
 		return
 	}
-	l := l10n.Loc(c)
+	l := l10n.Loc()
 	now := m.Now()
 	_, notchH := f.host.AnchorSize()
 	top, padX := float32(notchH), float32(16)
@@ -730,40 +747,33 @@ func (f *Feature) TimerAlarmView(c *ui.Context, shellW, shellH, k float32) {
 	if f.host.Island() {
 		top, padX, rowH = 0, 18, shellH
 	}
-	box := ui.Column(c.Key("timer-alarm")).Width(shellW).Height(shellH).
-		Padding(top, padX, 0, padX).Clip().Opacity(min(max(k*k, 0), 1)).
+	box := ui.Column().Key("timer-alarm").Style(style.Width(shellW), style.Height(shellH), style.Padding(top, padX, 0, padX), style.Overflow(style.Clip), style.Opacity(min(max(k*k, 0), 1))).
 		Label(l.TimerChipDone())
 	box.Children(func() {
-		row := ui.Row(c.Key("timer-alarm-row")).FillWidth().Height(rowH).Gap(9).AlignItems(ui.Center)
+		row := ui.Row().Key("timer-alarm-row").Style(style.Width(style.Fill), style.Height(rowH), style.Gap(9), style.Align(style.Center))
 		row.Children(func() {
-			glyph := ui.Icon(c, timerGlyph).Size(18, 18).TextColor(warning)
-			if m.ringing && !reduceMotion(c) {
-				phase := glyph.Loop("timer-alarm-swing", timerSwingPeriod, ui.Linear)
-				glyph.Rotate(float32(timerSwingDeg*math.Sin(2*math.Pi*float64(phase)))).
-					TransformOrigin(0.5, 0.12)
-				c.AnimationFrame()
+			glyph := ui.Icon(timerGlyph).Style(style.Width(18), style.Height(18), style.TextColor(warning))
+			if m.ringing && !reduceMotion() {
+				swing := ui.Loop(timerSwingPeriod, ui.Linear)
+				glyph.Style(style.Origin(0.5, 0.12), style.Rotate(func() float32 {
+					return float32(timerSwingDeg * math.Sin(2*math.Pi*float64(swing.Get())))
+				}))
 			}
-			ui.Text(c, l.TimerTimeUp()).SingleLine().FontSize(13).FontWeight(600).
-				TextColor(ink).Grow(1).MinWidth(0).Ellipsis("…")
-			repeat := ui.Box(c.Key("timer-repeat")).Height(30).Padding(0, 10, 0, 10).
-				Radius(9).Center().Label(l.TimerRepeat()).Tooltip(l.TimerRepeat())
+			ui.Text(l.TimerTimeUp()).Style(style.SingleLine(true), style.FontSize(13), style.FontWeight(600), style.TextColor(ink), style.Grow(1), style.MinWidth(0), style.Ellipsis("…"))
+			repeat := ui.Box().Key("timer-repeat").Style(style.Height(30), style.Padding(0, 10, 0, 10), style.Radius(9), style.Align(style.Center), style.Justify(style.Center)).Label(l.TimerRepeat()).Tooltip(l.TimerRepeat())
 			repeat.Children(func() {
-				ui.Text(c, l.TimerRepeat()).SingleLine().FontSize(12.5).
-					FontWeight(600).TextColor(ink2)
+				ui.Text(l.TimerRepeat()).Style(style.SingleLine(true), style.FontSize(12.5), style.FontWeight(600), style.TextColor(ink2))
 			})
-			if repeat.Clicked() {
+			repeat.OnClick(func() {
 				m.repeatTimer(now)
-			}
-			stop := ui.Box(c.Key("timer-stop")).Height(30).MinWidth(72).
-				Padding(0, 14, 0, 14).Radius(9).Center().
-				Background(warning).Label(l.TimerStop()).Tooltip(l.TimerStop())
-			stop.Children(func() {
-				ui.Text(c, l.TimerStop()).SingleLine().FontSize(12.5).
-					FontWeight(600).TextColor(timerStopInk)
 			})
-			if stop.Clicked() {
+			stop := ui.Box().Key("timer-stop").Style(style.Height(30), style.MinWidth(72), style.Padding(0, 14, 0, 14), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.Background(warning)).Label(l.TimerStop()).Tooltip(l.TimerStop())
+			stop.Children(func() {
+				ui.Text(l.TimerStop()).Style(style.SingleLine(true), style.FontSize(12.5), style.FontWeight(600), style.TextColor(timerStopInk))
+			})
+			stop.OnClick(func() {
 				m.stopTimer(now)
-			}
+			})
 		})
 	})
 }

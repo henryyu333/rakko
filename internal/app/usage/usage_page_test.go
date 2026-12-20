@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/aiusage"
@@ -136,8 +137,9 @@ func newUsageFixtureWith(t *testing.T, on bool, tweak func(*Deps)) *usageFixture
 		tweak(&deps)
 	}
 	fx.f = NewWithSeams(h, deps, testSeams(h, func(fn func()) { fx.main(fn) }))
+	h.f = fx.f
 	h.view = fx.draw
-	fx.view = ui.NewTester(h.view, theme.SheetW, theme.SheetH)
+	fx.view = ui.NewTester(h.view, float32(theme.SheetW), float32(theme.SheetH))
 	return fx
 }
 
@@ -187,28 +189,27 @@ func (fx *usageFixture) hide() {
 
 // draw renders the page as the panel does: a band row with the page's ear
 // icon and actions, then the fixed 416 × 174 content.
-func (fx *usageFixture) draw(c *ui.Context) {
-	head := ui.Row(c.Key("usage-test-head")).FillWidth().Height(22).Gap(6).AlignItems(ui.Center)
+func (fx *usageFixture) draw() {
+	head := ui.Row().Key("usage-test-head").Style(style.Width(style.Fill), style.Height(22), style.Gap(6), style.Align(style.Center))
 	head.Children(func() {
 		if !fx.f.Enabled() {
 			return
 		}
 		title := fx.f.Label()
-		b := ui.ButtonBase(c.Key("usage-test-open")).Height(20).Radius(6).
-			Padding(0, 8).AlignItems(ui.Center).Label(title)
+		b := ui.ButtonBase().Key("usage-test-open").Style(style.Height(20), style.Radius(6), style.Padding(0, 8), style.Align(style.Center)).Label(title)
 		b.Children(func() {
-			fx.f.Icon(c, false)
+			fx.f.Icon(false)
 		})
-		if b.Clicked() {
+		b.OnClick(func() {
 			fx.open()
-		}
-		ui.Box(c).Grow(1)
-		fx.f.Actions(c)
+		})
+		ui.Box().Style(style.Grow(1))
+		fx.f.Actions()
 	})
-	ui.Box(c.Key("usage-test-gap")).Height(6)
-	ui.Column(c.Key("usage-test-body")).Width(theme.SheetW).Height(theme.SheetH - 28).
+	ui.Box().Key("usage-test-gap").Style(style.Height(6))
+	ui.Column().Key("usage-test-body").Style(style.Width(theme.SheetW), style.Height(theme.SheetH-28)).
 		Children(func() {
-			fx.f.Body(c, false, false)
+			fx.f.Body(false, false)
 		})
 }
 
@@ -640,9 +641,9 @@ func TestQuotaRingLogoCentred(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fx := newUsageFixture(t, true)
 			now := *fx.now
-			view := ui.NewTester(func(c *ui.Context) {
-				fx.f.quotaRing(c, tc.tool, okQuota(tc.tool, "Plus", now), false)
-			}, RingSize, RingSize)
+			view := ui.NewTester(func() {
+				fx.f.quotaRing(tc.tool, okQuota(tc.tool, "Plus", now), false)
+			}, float32(RingSize), float32(RingSize))
 			view.Frame()
 			img := view.Image()
 			b := img.Bounds()
@@ -976,10 +977,10 @@ func TestUsagePaceEarliestDepletion(t *testing.T) {
 // not.
 func TestUsageRingArcSmallFraction(t *testing.T) {
 	render := func(frac float32) *image.RGBA {
-		view := ui.NewTester(func(c *ui.Context) {
-			e := ui.Box(c).Size(64, 64)
+		view := ui.NewTester(func() {
+			e := ui.Box().Style(style.Width(64), style.Height(64))
 			e.Draw(func(p *ui.Painter, r ui.Rect) {
-				paint.RingArc(p, r.X+r.W/2, r.Y+r.H/2, 20, 5, frac, ui.RGB(255, 0, 0))
+				paint.RingArc(p, r.X+r.W/2, r.Y+r.H/2, 20, 5, frac, style.RGB(255, 0, 0))
 			})
 		}, 64, 64)
 		return view.Image()
@@ -1028,6 +1029,7 @@ func TestUsageQuotaUsedByDefaultAndLeftSetting(t *testing.T) {
 		}
 	}
 	fx.a.settings.AIUsage.QuotaLeft = true
+	fx.f.SettingsChanged()
 	fx.view.Frame()
 	for _, want := range []string{"95% 剩余", "70% 剩余"} {
 		if !fx.view.HasText(want) {
@@ -1110,7 +1112,7 @@ func TestUsageScopedWindowsInHoverDetail(t *testing.T) {
 		t.Fatal("missing the Claude card")
 	}
 	cx, cy := center(card)
-	fx.view.Move(cx, cy)
+	fx.view.MoveTo(ui.Point{X: cx, Y: cy})
 	fx.view.Frame()
 	fx.view.Frame()
 	for _, want := range []string{"每周 · Opus", "37% 已用", "每周 · Sonnet", "2% 已用"} {
@@ -1314,7 +1316,7 @@ func TestUsageKpiCellsExplainTheirNumbersOnHover(t *testing.T) {
 		if !ok {
 			t.Fatalf("the %q cell is missing; texts %v", label, view.Texts())
 		}
-		view.Move(r.X+r.W/2, r.Y+r.H-3)
+		view.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H - 3})
 		view.Frame()
 		view.Advance(time.Second)
 		view.Frame()
@@ -1518,11 +1520,11 @@ func TestQuotaRingPaceTickFollowsMode(t *testing.T) {
 		q.Windows = q.Windows[:1] // one ring, so one tick
 		// A dark card behind the ring: the standalone tester paints its own
 		// background, which would otherwise be counted as tick pixels.
-		view := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).FillWidth().FillHeight().Background(ui.RGB(10, 10, 12)).Children(func() {
-				fx.f.quotaRing(c, aiusage.ToolClaude, q, false)
+		view := ui.NewTester(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(10, 10, 12))).Children(func() {
+				fx.f.quotaRing(aiusage.ToolClaude, q, false)
 			})
-		}, RingSize, RingSize)
+		}, float32(RingSize), float32(RingSize))
 		view.Frame()
 		img := view.Image()
 		b := img.Bounds()
@@ -1702,6 +1704,7 @@ func TestUsagePageFullWidthWhenNoQuotaCardOn(t *testing.T) {
 	for _, tool := range fx.a.settings.AIUsage.SelectedQuotaTools() {
 		fx.a.settings.AIUsage.SetQuotaCard(tool, false)
 	}
+	fx.f.SettingsChanged()
 	if got := fx.f.Width(); got != theme.SheetW {
 		t.Fatalf("width with no quota card = %v, want %v", got, theme.SheetW)
 	}
@@ -1765,16 +1768,16 @@ func TestCodexPopoverShowsStaleData(t *testing.T) {
 	st := f.quotaState(aiusage.ToolCodex)
 	st.good = good
 	st.latest = aiusage.Quota{Tool: aiusage.ToolCodex, Status: aiusage.QuotaRateLimited, FetchedAt: now.Add(-time.Minute)}
-	view := ui.NewTester(a.view, theme.SheetW, theme.SheetH)
+	view := ui.NewTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
 	view.SetLocale("zh-Hans")
-	view.Move(theme.SheetW-4, theme.SheetH-4)
+	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
 	view.Frame()
 	codex, ok := view.Find("Codex")
 	if !ok {
 		t.Fatal("missing Codex card")
 	}
 	cx, cy := center(codex)
-	view.Move(cx, cy)
+	view.MoveTo(ui.Point{X: cx, Y: cy})
 	view.Frame()
 	view.Frame()
 	if !view.HasText("的数据") {

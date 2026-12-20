@@ -22,6 +22,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
@@ -106,8 +107,8 @@ func newIslandBackdrop(t *testing.T, b mygo.Rectangle) *mygo.Window {
 	onMain(func() {
 		w = mygo.NewWindow(mygo.WindowOptions{Title: "Rakko island test backdrop", Hidden: true,
 			Width: b.Width, Height: b.Height, X: b.X, Y: b.Y, Frameless: true, Panel: true,
-			SkipTaskbar: true, DisableShadow: true, Content: ui.View(func(c *ui.Context) {
-				ui.Box(c).Fill().Background(ui.Hex("#253445"))
+			SkipTaskbar: true, DisableShadow: true, Content: ui.View(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#253445")))
 			})})
 		h := w.NativeHandle()
 		platform.ConfigureOverlayWindow(h)
@@ -307,6 +308,7 @@ func TestIslandDragSmokeShots(t *testing.T) {
 			a.visible, a.progress, a.animationFrom = false, 0, 0
 			a.peeking, a.peekProgress = false, 0
 			a.syncMousePassThrough()
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			a.win.Invalidate()
 		})
 	})

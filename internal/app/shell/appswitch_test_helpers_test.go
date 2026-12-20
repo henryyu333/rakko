@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	appswitch "rakko/internal/app/appswitch"
 	appcompanion "rakko/internal/app/companion"
@@ -117,7 +116,7 @@ func petTestRakko(t *testing.T) *rakko {
 	launchSeams.CompanionSeams = func() appcompanion.Seams {
 		seams := old()
 		seams.OtterDir = func() string { return dir }
-		seams.NewWindow = func(string, mygo.Rectangle, func(*ui.Context)) *mygo.Window { return nil }
+		seams.NewWindow = func(string, mygo.Rectangle, func()) *mygo.Window { return nil }
 		return seams
 	}
 	t.Cleanup(func() {

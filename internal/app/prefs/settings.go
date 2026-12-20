@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -90,8 +91,10 @@ func (f *Feature) settingsAppIcon(bundleID string) *ui.Bitmap {
 // on the cursor's display at the last content size used in this run (640×600
 // initially).
 func (f *Feature) Open() {
+	f.ensureSignals()
 	if f.win != nil {
 		f.loginOn, f.loginErr = f.seams.OpenAtLogin(), ""
+		f.syncLogin()
 		if f.page == PageNotch {
 			f.host.RefreshDisplayOptions()
 		}
@@ -103,9 +106,12 @@ func (f *Feature) Open() {
 	}
 	f.TakeKeyboard()
 	f.loginOn, f.loginErr = f.seams.OpenAtLogin(), ""
+	f.syncLogin()
 	f.recording = ShortcutNone
+	f.recordingSig.Set(ShortcutNone)
 	if !permissionsSupported && f.page == PagePermissions {
 		f.page = PageGeneral
+		f.pageSig.Set(PageGeneral)
 	}
 	if f.page == PageNotch {
 		f.host.RefreshDisplayOptions()
@@ -287,11 +293,13 @@ func (f *Feature) SetPage(page Page) {
 	if f.page == page {
 		return
 	}
-	f.page = page
-	f.scroll.Y = 0
+	f.ensureSignals()
 	if page == PageNotch {
 		f.host.RefreshDisplayOptions()
 	}
+	f.page = page
+	f.pageSig.Set(page)
+	f.scroll.ScrollTo(0, 0)
 	f.EndShortcutRecording()
 	f.repaint()
 }
@@ -299,96 +307,110 @@ func (f *Feature) SetPage(page Page) {
 // settingsView draws the Settings window: scrollable page content below the
 // 64pt top drag zone, the 16pt top scroll fade, the centered top island
 // navigation, and (while recording a shortcut) the key-capture overlay.
-func (f *Feature) View(c *ui.Context) {
-	c.SetTheme(theme.SettingsThemeFor(l10n.ForWindows))
-	c.Root().Background(theme.SettingsBackground)
+func (f *Feature) View() {
+	f.ensureSignals()
+	c := ui.Current()
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if f.confirm != nil {
+			f.CancelShortcutConfirm()
+			return
+		}
+		if f.recording == ShortcutNone && f.win != nil {
+			f.win.Close()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() {
+		if f.confirm == nil && f.recording == ShortcutNone && f.win != nil {
+			f.win.Close()
+		}
+	})
 
-	recording := f.recording != ShortcutNone
-	pending := f.confirm != nil
-	switch {
-	case pending:
-		c.OnShortcut(0, ui.KeyEscape, f.CancelShortcutConfirm)
-	case f.win != nil && recording:
-	case f.win != nil:
-		c.OnShortcut(0, ui.KeyEscape, f.win.Close)
-		c.OnShortcut(ui.Cmd, ui.KeyW, f.win.Close)
-	}
-
-	win := ui.Box(c.Key("win")).Fill().Background(theme.SettingsBackground)
-	if pending {
-		win = win.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputPointerDown {
-				f.CancelShortcutConfirm()
-			}
-			return false
-		})
-	}
+	win := ui.Box().Key("win").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.SettingsBackground))
+	// A click outside the confirm row drops the question, as Esc does. The
+	// confirm row's own buttons sit inside its bounds and keep their click.
+	win.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind != ui.PointerPress || ev.Button != 0 || f.confirm == nil {
+			return
+		}
+		b := f.confirmRow.Bounds()
+		if b.W > 0 && ev.Window.X >= b.X && ev.Window.X <= b.X+b.W &&
+			ev.Window.Y >= b.Y && ev.Window.Y <= b.Y+b.H {
+			return
+		}
+		f.CancelShortcutConfirm()
+	})
 	win.Children(func() {
 		// Top 64pt drag region (clearing any Windows caption buttons on the right)
 		// with the floating island navigation centered inside it. Placed first in
 		// tree/focus order with ZIndex(5) so navigation stays above scrolled content.
 		bar := c.TitleBar()
-		dragRight := float32(bar.Right)
-		ui.Box(c.Key("top-drag")).Absolute().Top(0).Left(0).Right(dragRight).Height(settingsTopH).
-			ZIndex(4).DragWindow()
-		if dragRight > 0 && float32(bar.Height) < settingsTopH {
-			ui.Box(c.Key("top-drag-r")).Absolute().Top(float32(bar.Height)).Right(0).Width(dragRight).
-				Height(settingsTopH - float32(bar.Height)).ZIndex(4).DragWindow()
-		}
-		ui.Row(c.Key("top-bar")).Absolute().Top(0).Left(0).Right(0).Height(settingsTopH).
-			ZIndex(5).Center().PassThrough().Children(func() {
-			f.settingsIsland(c)
+		ui.Box().Key("top-drag").Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Height(settingsTopH), s.ZIndex(4),
+			s.Dynamic(func() s.Attr { return s.Right(float32(bar.Get().Right)) }),
+		).DragWindow()
+		ui.Box().Key("top-drag-r").Style(
+			s.Position(s.Absolute), s.Right(0), s.ZIndex(4),
+			s.Dynamic(func() s.Attr {
+				b := bar.Get()
+				if b.Right > 0 && float32(b.Height) < settingsTopH {
+					return s.Of(s.Top(float32(b.Height)), s.Width(float32(b.Right)), s.Height(settingsTopH-float32(b.Height)))
+				}
+				return s.Of(s.Top(0), s.Width(0), s.Height(0))
+			}),
+		).DragWindow()
+		ui.Row().Key("top-bar").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(settingsTopH), s.ZIndex(5), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+			f.settingsIsland()
 		})
 
 		// Content area below the 64pt top bar; no visible scrollbar.
-		ui.Scroll(c.Key("page-scroll")).Absolute().Top(settingsTopH).Bottom(0).Left(0).Right(0).
-			Scrollbars(false).TrackScroll(&f.scroll).Children(func() {
-			enterAnim := ui.ElementTransition{
-				Duration: 260 * time.Millisecond,
-				Ease:     ui.EaseOut,
-				Enter:    &ui.Motion{Y: 6, Opacity: 0},
-			}
-			if reduceMotion(c) {
-				enterAnim = ui.ElementTransition{Duration: -1}
-			}
-			ui.Column(c.Key("page-wrap")).FillWidth().AlignItems(ui.Center).Children(func() {
-				pg := ui.Column(c.Key(fmt.Sprintf("page-%d", f.page))).
-					FillWidth().MaxWidth(settingsMaxContentW+2*settingsPagePadX).
-					Padding(settingsPagePadTop, settingsPagePadX, settingsPagePadBot, settingsPagePadX).
-					Transition(enterAnim)
-				pg.Children(func() {
-					if f.host.SettingsBroken() {
-						settingsBrokenBanner(c)
+		ui.ScrollView().Key("page-scroll").Style(s.Position(s.Absolute), s.Top(settingsTopH), s.Bottom(0), s.Left(0), s.Right(0)).
+			Scrollbars(false).TrackScroll(f.scroll).Children(func() {
+			ui.Column().Key("page-wrap").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.DynamicOn(f.pageSig.Get, func(p Page) {
+					pgStyle := []s.Attr{
+						s.Width(s.Fill), s.MaxWidth(settingsMaxContentW + 2*settingsPagePadX),
+						s.Padding(settingsPagePadTop, settingsPagePadX, settingsPagePadBot, settingsPagePadX),
 					}
-					f.settingsPageBody(c)
+					if !reduceMotion() {
+						pgStyle = append(pgStyle,
+							ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Pose: true}),
+							s.Enter(s.Opacity(0), s.Y(6)),
+						)
+					}
+					pg := ui.Column().Key(fmt.Sprintf("page-%d", p)).Style(pgStyle...)
+					pg.Children(func() {
+						ui.Show(func() bool { return f.host.SettingsBroken() }, settingsBrokenBanner)
+						f.settingsPageBodyFor(p)
+					})
 				})
 			})
 		})
 
 		// Top 16pt scroll fade directly under the 64pt top zone while scrolled.
-		if fadeAlpha := min(max(f.scroll.Y/12, 0), 1); fadeAlpha > 0 {
-			ui.Box(c.Key("scroll-fade")).Absolute().Top(settingsTopH).Left(0).Right(0).
-				Height(settingsScrollFadeH).ZIndex(3).IgnoreInput(true).Opacity(fadeAlpha).
-				LinearGradient(ui.LinearGradient{
-					Angle: 180,
-					Stops: []ui.GradientStop{
-						{Color: theme.SettingsBackground, At: 0},
-						{Color: theme.SettingsBackground.Alpha(0), At: 1},
-					},
-				})
-		}
+		ui.Box().Key("scroll-fade").Style(
+			s.Position(s.Absolute), s.Top(settingsTopH), s.Left(0), s.Right(0), s.Height(settingsScrollFadeH), s.ZIndex(3),
+			s.Dynamic(func() s.Attr { return s.Opacity(min(max(f.scroll.Y()/12, 0), 1)) }),
+			ui.GradientFill(ui.LinearGradient{
+				Angle: 180,
+				Stops: []ui.GradientStop{
+					{Color: theme.SettingsBackground, At: 0},
+					{Color: theme.SettingsBackground.Alpha(0), At: 1},
+				},
+			}),
+		).IgnoreInput(true)
 
-		if recording && !pending {
-			f.settingsCaptureLayer(c)
-		}
+		ui.Show(func() bool {
+			return f.recordingSig.Get() != ShortcutNone && f.confirmSig.Get() == nil
+		}, f.settingsCaptureLayer)
 	})
 }
 
 // settingsIsland builds the floating pill navigation centered in the 64pt
 // top bar, sharing navCapsuleRow / navCapsuleButton with the panel's bottom
 // capsule.
-func (f *Feature) settingsIsland(c *ui.Context) {
-	l := l10n.Loc(c)
+func (f *Feature) settingsIsland() {
+	c := ui.Current()
+	l := l10n.Loc()
 	type islandTab struct {
 		id    Page
 		icon  *ui.SVG
@@ -407,193 +429,255 @@ func (f *Feature) settingsIsland(c *ui.Context) {
 	}
 	tabs = append(tabs, islandTab{PageAbout, navInfo, l.SettingsAboutPage()})
 
-	missingPerm := permissionsSupported && len(f.missingSystemPermissions()) > 0
-	island := settingsui.CapsuleRow(c, "settings-island", settingsIslandH, settingsIslandPad, settingsIslandGap).
-		Background(theme.SettingsIslandBackground).
-		Shadow(0, 8, 22, 0, ui.RGBA(0, 0, 0, 0.40))
-	island.Children(func() {
-		for _, tab := range tabs {
-			tab := tab
-			on := f.page == tab.id
-			b := settingsui.CapsuleButton(c, fmt.Sprintf("tab-%d", tab.id), tab.label, 0, settingsIslandBtnH,
-				theme.SettingsIslandOn, ui.Color{}, on, !on)
-			target := float32(0)
-			if on {
-				target = 1
+	// The island's collapsed width and each tab label's width; a selected
+	// tab's expansion is clamped so the island stays centered clear of the
+	// Windows caption buttons even for long translated labels.
+	const unselectedW = float32(16 + 18)
+	baseW := float32(2*settingsIslandPad+(len(tabs)-1)*settingsIslandGap) + float32(len(tabs))*unselectedW
+	labelW := make([]float32, len(tabs))
+	poss := make([]*ui.Animated, len(tabs))
+	for i, tab := range tabs {
+		labelW[i] = ui.ShapeText(tab.label, s.Of(s.FontSize(12.5), s.FontWeight(700)), 0).Width
+		tab := tab
+		poss[i] = ui.AnimateTo(func() float32 {
+			if f.pageSig.Get() == tab.id {
+				return 1
 			}
-			k := b.AnimateTo("expand", target, fadeOr(c, settingsIslandTabSpring))
-			pos := max(k, 0)
-			b.Padding(0, 9+4*min(pos, 1.15), 0, 9+1*min(pos, 1.15))
+			return 0
+		}, fadeOr(settingsIslandTabSpring))
+	}
+	expand := func(i int) float32 {
+		k := max(poss[i].Get(), 0)
+		var extra float32
+		for j := range tabs {
+			extra += (12 + labelW[j]) * max(poss[j].Get(), 0)
+		}
+		limit := c.Size().Get().Width - 2*float32(c.TitleBar().Get().Right) - 2 - baseW
+		if c.TitleBar().Get().Right > 0 && extra > limit && extra > 0 {
+			k *= max(limit, 0) / extra
+		}
+		return k
+	}
 
-			color := theme.SettingsInkMuted
-			if on {
-				color = theme.Ink
-			} else if b.Hovered() {
-				color = theme.Ink2
+	island := settingsui.CapsuleRow("settings-island", settingsIslandH, settingsIslandPad, settingsIslandGap).
+		Style(
+			s.Background(theme.SettingsIslandBackground),
+			s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 22, Spread: 0, Color: s.RGBA(0, 0, 0, 0.40)}),
+		)
+	island.Children(func() {
+		for i, tab := range tabs {
+			tab, i := tab, i
+			isOn := func() bool { return f.pageSig.Get() == tab.id }
+			color := func() s.Color {
+				if isOn() {
+					return theme.Ink
+				}
+				return theme.SettingsInkMuted
 			}
-			labelW, _ := c.MeasureText(0, ui.Span{Text: tab.label, Size: 12.5, Weight: 700})
-			slotW := (7 + labelW) * pos
+			attrs := []s.Attr{
+				s.Height(settingsIslandBtnH), s.Radius(settingsIslandBtnH / 2),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Padding(func() s.Edges {
+					k := expand(i)
+					return s.Pad(0, 9+4*min(k, 1.15), 0, 9+min(k, 1.15))
+				}),
+				s.Background(func() s.Color {
+					if isOn() {
+						return theme.SettingsIslandOn
+					}
+					return s.Transparent
+				}),
+			}
+			b := ui.ButtonBase().Key(fmt.Sprintf("tab-%d", tab.id)).Style(attrs...).Label(tab.label).Tooltip(tab.label)
 			b.Children(func() {
-				iconBox := ui.Box(c.Key("ic-box")).Size(16, 16)
+				iconBox := ui.Box().Key("ic-box").Style(s.Width(16), s.Height(16))
 				iconBox.Children(func() {
-					ui.Icon(c.Key("ic"), tab.icon).Size(16, 16).TextColor(color)
-					if tab.id == PagePermissions && missingPerm {
-						ui.Box(c.Key("perm-dot")).Absolute().Right(-1).Top(-1).Size(6, 6).Radius(3).
-							Background(theme.Warning).Border(1, theme.SettingsIslandBackground)
+					ui.Icon(tab.icon).Key("ic").Style(s.Width(16), s.Height(16), s.TextColor(color))
+					if tab.id == PagePermissions && permissionsSupported {
+						ui.Dynamic(func() {
+							_ = f.rev.Get()
+							if len(f.missingSystemPermissions()) > 0 {
+								ui.Box().Key("perm-dot").Style(s.Position(s.Absolute), s.Right(-1), s.Top(-1), s.Width(6), s.Height(6), s.Radius(3), s.Background(theme.Warning), s.BorderWidth(1), s.BorderColor(theme.SettingsIslandBackground))
+							}
+						})
 					}
 				})
-				if slotW > 0.5 {
-					ui.Row(c.Key("lb-slot")).Width(slotW).AlignItems(ui.Center).Clip().
-						Opacity(min(pos, 1)).Children(func() {
-						ui.Box(c.Key("lb-gap")).Width(7).Shrink(0)
-						settingsui.Text(c, tab.label, 12.5).SingleLine().FontWeight(700).TextColor(color)
-					})
-				}
+				ui.Row().Key("lb-slot").Style(
+					s.Align(s.Center), s.Overflow(s.Clip),
+					s.Width(func() float32 { return (7 + labelW[i]) * expand(i) }),
+					s.Opacity(func() float32 { return min(expand(i), 1) }),
+				).Children(func() {
+					ui.Box().Key("lb-gap").Style(s.Width(7), s.NoShrink(true))
+					settingsui.Text(tab.label, 12.5).Style(s.SingleLine(true), s.FontWeight(s.Weight(700)), s.TextColor(color))
+				})
 			})
-			if b.Clicked() {
-				f.SetPage(tab.id)
-			}
+			b.OnClick(func() { f.SetPage(tab.id) })
 		}
 	})
 }
 
 // settingsBrokenBanner explains an unreadable settings.json above the page's
 // content: preference groups below it are locked.
-func settingsBrokenBanner(c *ui.Context) {
-	l := l10n.Loc(c)
-	ui.Column(c.Key("broken")).Margin(8, 0, 12, 0).Padding(10, 12).Gap(4).Radius(12).
-		Background(theme.Danger.Alpha(0.12)).
-		Border(0.5, theme.Danger.Alpha(0.35)).Children(func() {
-		settingsui.Text(c, l.SettingsBrokenTitle(), 12).FontWeight(700).TextColor(theme.Danger)
-		settingsui.Text(c, l.SettingsBrokenBody(), 11.5).TextColor(theme.SettingsInkMuted)
+func settingsBrokenBanner() {
+	l := l10n.Loc()
+	ui.Column().Key("broken").Style(s.Margin(8, 0, 12, 0), s.Padding(10, 12), s.Gap(4), s.Radius(12), s.Background(theme.Danger.Alpha(0.12)), s.BorderWidth(0.5), s.BorderColor(theme.Danger.Alpha(0.35))).Children(func() {
+		settingsui.Text(l.SettingsBrokenTitle(), 12).Style(s.FontWeight(s.Weight(700)), s.TextColor(theme.Danger))
+		settingsui.Text(l.SettingsBrokenBody(), 11.5).Style(s.TextColor(theme.SettingsInkMuted))
 	})
 }
 
-func (f *Feature) settingsPageBody(c *ui.Context) {
-	f.settingsPageBodyFor(c, f.page)
+func (f *Feature) settingsPageBody() {
+	f.settingsPageBodyFor(f.page)
 }
 
-func (f *Feature) settingsPageBodyFor(c *ui.Context, page Page) {
+func (f *Feature) settingsPageBodyFor(page Page) {
+	// Pages without a transient text field rebuild their small control groups
+	// when preferences state changes (a menu choice, a system probe, a save);
+	// the AI page keeps its quota editor mounted and updates its own controls.
+	dynamic := func(body func()) {
+		ui.Dynamic(func() {
+			_ = f.rev.Get()
+			body()
+		})
+	}
 	switch page {
 	case PageGeneral:
-		f.settingsGeneralPage(c)
+		dynamic(f.settingsGeneralPage)
 	case PageNotch:
-		f.settingsNotchPage(c)
+		dynamic(f.settingsNotchPage)
 	case PageTray:
-		f.settingsTrayPage(c)
+		dynamic(f.settingsTrayPage)
 	case PageClipboard:
-		f.settingsClipboardPage(c)
+		dynamic(f.settingsClipboardPage)
 	case PageAIUsage:
-		f.settingsAIUsagePage(c)
+		f.settingsAIUsagePage()
 	case PageShortcuts:
-		f.settingsShortcutsPage(c)
+		f.settingsShortcutsPage()
 	case PagePermissions:
-		f.settingsPermissionsPage(c)
+		dynamic(f.settingsPermissionsPage)
 	case PageAbout:
-		f.settingsAboutPage(c)
+		dynamic(f.settingsAboutPage)
 	}
 }
 
 // Group builds a v6 section: 12pt/700/ink3 header (margin-top 8 for the
 // first section, 20 for subsequent ones; 7pt below, 4pt left inset), #17181B
 // 12pt-rounded card without border, and optional muted footnote.
-func Group(c *ui.Context, key, title, foot string, fn func()) {
-	settingsGroupAt(c, key, title, foot, false, fn)
+func Group(key, title, foot string, fn func()) {
+	settingsGroupAt(key, title, foot, false, fn)
 }
 
-func FirstGroup(c *ui.Context, key, title, foot string, fn func()) {
-	settingsGroupAt(c, key, title, foot, true, fn)
+func FirstGroup(key, title, foot string, fn func()) {
+	settingsGroupAt(key, title, foot, true, fn)
 }
 
-func settingsGroupAt(c *ui.Context, key, title, foot string, first bool, fn func()) {
+func settingsGroupAt(key, title, foot string, first bool, fn func()) {
 	topGap := float32(20)
 	if first {
 		topGap = 8
 	}
-	ui.Column(c.Key("grp-" + key)).FillWidth().Children(func() {
+	ui.Column().Key("grp-" + key).Style(s.Width(s.Fill)).Children(func() {
 		if title != "" {
-			settingsui.Text(c, title, 12).SingleLine().FontWeight(700).
-				TextColor(theme.SettingsInkMuted).Padding(topGap, 0, 7, 4)
+			settingsui.Text(title, 12).Style(
+				s.SingleLine(true), s.FontWeight(s.Weight(700)),
+				s.TextColor(theme.SettingsInkMuted), s.Padding(topGap, 0, 7, 4),
+			)
 		} else {
-			ui.Box(c.Key("grp-gap-" + key)).Height(topGap)
+			ui.Box().Key("grp-gap-" + key).Style(s.Height(topGap))
 		}
-		ui.Column(c.Key("card-" + key)).Radius(12).Background(theme.SettingsCardBackground).
-			FillWidth().Clip().Children(fn)
+		ui.Column().Key("card-"+key).Style(s.Radius(12), s.Background(theme.SettingsCardBackground), s.Width(s.Fill), s.Overflow(s.Clip)).Children(fn)
 		if foot != "" {
-			settingsui.Text(c, foot, 11.5).TextColor(theme.SettingsInkMuted).
-				Padding(10, 4, 0, 4).MaxWidth(460)
+			settingsui.Text(foot, 11.5).Style(
+				s.TextColor(theme.SettingsInkMuted), s.Padding(10, 4, 0, 4), s.MaxWidth(460),
+			)
 		}
 	})
 }
 
-func GroupRows(c *ui.Context, key, title, foot string, disabled bool, fn func()) {
-	Group(c, key, title, foot, func() {
-		ui.Column(c.Key("rows-" + key)).FillWidth().Disabled(disabled).Children(fn)
+func GroupRows(key, title, foot string, disabled bool, fn func()) {
+	Group(key, title, foot, func() {
+		ui.Column().Key("rows-" + key).Style(s.Width(s.Fill)).Disabled(disabled).Children(fn)
 	})
 }
 
-func FirstGroupRows(c *ui.Context, key, title, foot string, disabled bool, fn func()) {
-	FirstGroup(c, key, title, foot, func() {
-		ui.Column(c.Key("rows-" + key)).FillWidth().Disabled(disabled).Children(fn)
+func FirstGroupRows(key, title, foot string, disabled bool, fn func()) {
+	FirstGroup(key, title, foot, func() {
+		ui.Column().Key("rows-" + key).Style(s.Width(s.Fill)).Disabled(disabled).Children(fn)
 	})
 }
 
-func ToggleRow(c *ui.Context, key, label, caption string, on bool, apply func(bool)) {
-	ToggleRowCap(c, key, label, caption, theme.SettingsInkMuted, on, apply)
+func ToggleRow(key, label, caption string, on bool, apply func(bool) bool) {
+	ToggleRowCap(key, label, caption, theme.SettingsInkMuted, on, apply)
 }
 
-func ToggleRowCap(c *ui.Context, key, label, caption string, captionColor ui.Color, on bool, apply func(bool)) {
-	SwitchRow(c, key, label, caption, captionColor, nil, on, apply)
+func ToggleRowCap(key, label, caption string, captionColor s.Color, on bool, apply func(bool) bool) {
+	SwitchRow(key, label, caption, captionColor, nil, on, apply)
 }
 
 // settingsMark draws a row's lead logo inside a 20×20 slot scaled to 16pt.
 
 // Switch is the 38×22 v6 switch with a 220ms spring knob.
-func Switch(c *ui.Context, on *bool, label string) ui.Element {
-	sw := ui.SwitchBase(c, on).Size(38, 22).Shrink(0).Radius(11).Label(label)
-	anim := fadeOr(c, settingsSwitchSpring)
-	target := float32(0)
-	if *on {
-		target = 1
-	}
-	pos := sw.AnimateTo("knob", target, anim)
-	k := min(max(pos, 0), 1)
-	sw.Background(theme.SettingsSwitchOff.Mix(theme.Accent, k))
-	rtl := c.Direction() == ui.RightToLeft
+func Switch(on *ui.Signal[bool], label string) ui.Element {
+	c := ui.Current()
+	pos := ui.AnimateTo(func() float32 {
+		if on.Get() {
+			return 1
+		}
+		return 0
+	}, fadeOr(settingsSwitchSpring))
+	sw := ui.SwitchBase(on).Style(
+		s.Width(38), s.Height(22), s.NoShrink(true), s.Radius(11),
+		s.Dynamic(func() s.Attr {
+			k := min(max(pos.Get(), 0), 1)
+			return s.Background(theme.SettingsSwitchOff.Mix(theme.Accent, k))
+		}),
+	).Label(label)
+	rtl := ui.Untrack(func() bool { return c.Direction() == ui.RightToLeft })
 	sw.Draw(func(p *ui.Painter, r ui.Rect) {
+		k := min(max(pos.Peek(), 0), 1)
 		at := k
 		if rtl {
 			at = 1 - k
 		}
 		knob := ui.Rect{X: r.X + 2 + at*16, Y: r.Y + 2, W: 18, H: 18}
-		p.Shadow(knob, 9, 0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.35))
-		p.Fill(knob, ui.RGB(255, 255, 255), 9)
+		p.Shadow(knob, 9, 0, 1, 2, 0, s.RGBA(0, 0, 0, 0.35))
+		p.Fill(knob, s.RGB(255, 255, 255), 9)
+	})
+	ui.Effect(func() {
+		pos.Get()
+		sw.Repaint()
 	})
 	return sw
 }
 
-func SwitchRow(c *ui.Context, key, label, caption string, captionColor ui.Color, lead func(), on bool, apply func(bool)) {
-	row := ui.ToggleBase(c.Key("toggle-"+key), &on).FillWidth().AlignItems(ui.Center).
-		Gap(14).MinHeight(settingsui.RowMinHeight).Padding(settingsui.RowPadY, settingsui.RowPadX).Label(label)
-	if row.Hovered() {
-		row.Background(theme.SettingsRowHover)
-	}
+func SwitchRow(key, label, caption string, captionColor s.Color, lead func(), on bool, apply func(bool) bool) {
+	onSig := ui.NewSignal(on)
+	row := ui.ToggleBase(onSig).Key("toggle-"+key).Style(
+		s.Width(s.Fill), s.Align(s.Center), s.Gap(14), s.MinHeight(settingsui.RowMinHeight),
+		s.Padding(settingsui.RowPadY, settingsui.RowPadX),
+		s.Hover(s.Background(theme.SettingsRowHover)),
+	).Label(label)
 	var sw ui.Element
 	row.Children(func() {
 		if lead != nil {
 			lead()
 		}
-		settingsui.RowTextColor(c, label, caption, captionColor)
-		sw = Switch(c, &on, label)
+		settingsui.RowTextColor(label, caption, captionColor)
+		sw = Switch(onSig, label)
 	})
-	if row.Changed() || sw.Changed() {
-		apply(on)
+	changed := func() {
+		want := onSig.Peek()
+		if !apply(want) {
+			onSig.Set(!want)
+		}
 	}
+	row.OnChange(changed)
+	sw.OnChange(changed)
 }
 
-func Row(c *ui.Context, key, label, caption string, fn func()) {
-	settingsui.RowLine(c, key).Children(func() {
-		settingsui.RowText(c, label, caption)
+func Row(key, label, caption string, fn func()) {
+	settingsui.RowLine(key).Children(func() {
+		settingsui.RowText(label, caption)
 		fn()
 	})
 }
@@ -655,7 +739,7 @@ func (f *Feature) setLanguage(tag string) {
 	f.host.SetLanguage(tag)
 }
 
-func (f *Feature) applyOpenAtLogin(on bool) {
+func (f *Feature) applyOpenAtLogin(on bool) bool {
 	err := f.seams.SetOpenAtLogin(on)
 	f.loginOn = f.seams.OpenAtLogin()
 	if err != nil {
@@ -663,9 +747,11 @@ func (f *Feature) applyOpenAtLogin(on bool) {
 	} else {
 		f.loginErr = ""
 	}
+	f.syncLogin()
 	f.repaint()
+	return f.loginOn == on
 }
 
-func Footnote(c *ui.Context, key, text string) {
-	settingsui.Text(c, text, 11.5).TextColor(theme.SettingsInkMuted).Padding(10, 4, 0, 4).MaxWidth(460)
+func Footnote(key, text string) {
+	settingsui.Text(text, 11.5).Style(s.TextColor(theme.SettingsInkMuted), s.Padding(10, 4, 0, 4), s.MaxWidth(460))
 }

@@ -72,7 +72,7 @@ func TestClosedCountdownShowsItsWings(t *testing.T) {
 	a.playerFeature()
 	a.clockWidget().SetSounds(func() {}, func() {})
 	a.modules = []module{clockModule{host: a}}
-	view := ui.NewTester(a.view, 640, 200)
+	view := newRealTester(a.view, 640, 200)
 	view.Frame() // the idle frame the wings grow out of
 	baseW, baseH := a.anchorSize()
 	if a.fx.peekK != 0 {
@@ -91,6 +91,7 @@ func TestClosedCountdownShowsItsWings(t *testing.T) {
 	}
 
 	a.peeking = true
+	a.invalidatePanelView()
 	for range 80 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -113,6 +114,7 @@ func TestClosedCountdownShowsItsWings(t *testing.T) {
 	}
 
 	a.peeking = false
+	a.invalidatePanelView()
 	for range 80 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -140,7 +142,7 @@ func TestDownloadAndCountdownWingsShowOnlyOnHover(t *testing.T) {
 	}}))
 	a.settings.LiveActivities.Downloads = true
 	a.clockWidget().SetSounds(func() {}, func() {})
-	view := ui.NewTester(a.view, 640, 200)
+	view := newRealTester(a.view, 640, 200)
 
 	if !a.downloadRunning() {
 		t.Fatal("the fixture download is not running")
@@ -171,6 +173,7 @@ func TestDownloadAndCountdownWingsShowOnlyOnHover(t *testing.T) {
 	}
 
 	a.peeking = true
+	a.invalidatePanelView()
 	if w, h := a.peekSize(); w != dw || h != dh {
 		t.Fatalf("hovered peekSize %.0fx%.0f, want downloadShape %.0fx%.0f", w, h, dw, dh)
 	}
@@ -180,12 +183,14 @@ func TestDownloadAndCountdownWingsShowOnlyOnHover(t *testing.T) {
 		t.Fatalf("hovered download kind = %d, want peekDownload", a.fx.peekKind)
 	}
 	a.peeking = false
+	a.invalidatePanelView()
 
 	a.clockWidget().StartTimer(now, 5*time.Minute)
 	if w, h := a.peekSize(); w != sw || h != sh {
 		t.Fatalf("unhovered countdown+download peekSize %.0fx%.0f, want sysmon wings through them", w, h)
 	}
 	a.peeking = true
+	a.invalidatePanelView()
 	if w, h := a.peekSize(); w != dw || h != dh {
 		t.Fatalf("download+countdown hover peekSize %.0fx%.0f, want download wings first", w, h)
 	}
@@ -199,6 +204,7 @@ func TestDownloadAndCountdownWingsShowOnlyOnHover(t *testing.T) {
 		t.Fatalf("paused countdown peekSize %.0fx%.0f, want timer wings", w, h)
 	}
 	a.peeking = false
+	a.invalidatePanelView()
 	if a.timerWingsShown() {
 		t.Fatal("an unhovered paused countdown shows its wings")
 	}
@@ -270,7 +276,7 @@ func TestHoverPeekDoesNotRepaintTheHiddenStopwatch(t *testing.T) {
 
 	// The peek draws the wings and nothing else; the same stopwatch draws
 	// its chip once the panel's page is on screen.
-	view := ui.NewTester(a.view, 640, 300)
+	view := newRealTester(a.view, 640, 300)
 	view.Frame()
 	if texts := strings.Join(view.Texts(), " | "); !strings.Contains(texts, "5:00") {
 		t.Fatalf("the hover peek did not draw the countdown's wings: %s", texts)
@@ -279,6 +285,7 @@ func TestHoverPeekDoesNotRepaintTheHiddenStopwatch(t *testing.T) {
 	}
 	a.peeking = false
 	a.visible = true
+	a.invalidatePanelView()
 	view.Frame()
 	if texts := strings.Join(view.Texts(), " | "); !strings.Contains(texts, "1:05") {
 		t.Fatalf("the open page did not draw the stopwatch's reading: %s", texts)
@@ -427,8 +434,9 @@ func TestDownloadAndCountdownWingClicksOpenPanel(t *testing.T) {
 			{"right wing", r.X + r.W - liveWingPad - 10, r.Y + r.H/2},
 		} {
 			a.visible, a.focusMode, a.progress = false, false, 0
+			a.invalidatePanelView()
 			view.Frame()
-			view.ClickAt(p.x, p.y)
+			view.ClickAt(ui.Point{X: p.x, Y: p.y})
 			if !a.visible {
 				t.Fatalf("a press on the %s (%s) did not open the panel", what, p.name)
 			}
@@ -449,9 +457,10 @@ func TestDownloadAndCountdownWingClicksOpenPanel(t *testing.T) {
 	}})
 	mountDownloads(a, dl)
 	a.settings.LiveActivities.Downloads = true
-	view := ui.NewTester(a.view, 640, 200)
+	view := newRealTester(a.view, 640, 200)
 	view.SetLocale("zh-Hans")
-	a.peeking = true
+	a.peeking, a.peekProgress, a.peekFrom = true, 1, 1
+	a.invalidatePanelView()
 	settle(view)
 	if a.fx.peekKind != peekDownload {
 		t.Fatalf("hovered download kind = %d, want peekDownload", a.fx.peekKind)
@@ -477,8 +486,8 @@ func TestDownloadAndCountdownWingClicksOpenPanel(t *testing.T) {
 	b.playerFeature()
 	b.clockWidget().SetSounds(func() {}, func() {})
 	b.clockWidget().StartTimer(now, 5*time.Minute)
-	b.peeking = true
-	bview := ui.NewTester(b.view, 640, 200)
+	b.peeking, b.peekProgress, b.peekFrom = true, 1, 1
+	bview := newRealTester(b.view, 640, 200)
 	bview.SetLocale("zh-Hans")
 	settle(bview)
 	if b.fx.peekKind != peekTimerWings {

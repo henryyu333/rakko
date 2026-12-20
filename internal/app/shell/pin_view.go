@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
@@ -46,59 +48,96 @@ func pinCardWidth(id string, span int) int {
 }
 
 var (
-	pinStripMark  = ui.RGBA(255, 255, 255, 0.40)
-	pinEdgeStrip  = ui.RGBA(255, 255, 255, 0.22)
-	pinHotFill    = ui.Hex("#06192E")
+	pinStripMark  = s.RGBA(255, 255, 255, 0.40)
+	pinEdgeStrip  = s.RGBA(255, 255, 255, 0.22)
+	pinHotFill    = s.Hex("#06192E")
 	pinExpandAnim = ui.Animation{Spring: ui.SpringOptions{Duration: pinExpand, Bounce: 0.12}}
 )
 
 // view draws the pinned window: the tool card while free or expanded,
-// the narrow edge strip while collapsed. The window frame matches the
-// content exactly; the shadow is the window's own.
-func (it *pinItem) view(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
-	a := it.owner
-	if it.preview {
-		it.viewPreview(c)
-		return
-	}
-	if !it.expanded {
-		it.viewStrip(c)
-		return
-	}
-	// Desktop drops belong to this zone, not the tools-page snapshot.
-	zone := ui.Column(c.Key("pin")).Fill().Radius(18).Clip()
-	zone.Background(surface).Border(0.5, theme.PinEdge)
-	slide := zone.AnimateTo(pinRevealKey{it}, 1, pinExpandAnim)
-	_, over := ui.DataDragOver(zone, apptray.DropOptions)
-	zone.Children(func() {
-		// The card keeps its grid rectangle's rows: the music player draws
-		// its full 2 × 2 form in the pin, not the 2 × 1 strip's.
-		card := a.toolsPage().Card(c, layout.Card{ID: it.cardID, Span: it.span, Rows: it.rows}, apptools.SurfaceDesktop).Fill()
-		if it.preview && it.tilt != 0 {
-			card.Rotate(it.tilt).TransformOrigin(0.5, 0.5)
-		}
-		if !it.jiggleAt.IsZero() && !c.Preferences().ReduceMotion {
-			k := float64(c.Now().Sub(it.jiggleAt)) / float64(pinJiggle)
-			if k < 1 {
-				card.Rotate(float32(math.Sin(k*3*math.Pi)*3*(1-k))).TransformOrigin(0.5, 0.5)
-				c.AnimationFrame()
-			}
-		}
-		switch it.edge {
-		case pinLeft:
-			card.Translate(-float32(it.cardW-pinStripW)*(1-slide), 0)
-		case pinRight:
-			card.Translate(float32(it.cardW-pinStripW)*(1-slide), 0)
-		}
+// the narrow edge strip while collapsed. The mode branch follows the pin's
+// state signal; a committed card keeps its root mounted while bindings
+// follow repaints, so a press on the card keeps its pointer capture.
+func (it *pinItem) view() {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
+	it.ensureViewSignals()
+	host := ui.Column().Key("pin-host").Style(s.Width(s.Fill), s.Height(s.Fill))
+	host.Children(func() {
+		ui.DynamicOn(func() int { return it.viewMode.Get() }, func(int) {
+			it.viewBody()
+		})
 	})
-	if over || time.Now().Before(it.dropAt) {
-		zone.Border(1.5, c.Theme().Accent)
+	it.trackPress(host)
+	it.pinMenu(host)
+}
+
+func (it *pinItem) viewBody() {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
+	switch it.modeKey() {
+	case 2:
+		it.viewPreview()
+	case 1:
+		it.viewExpanded()
+	default:
+		it.viewStrip()
 	}
-	it.trackPress(zone)
-	if it.pressWas && !it.didMove && zone.Clicked() {
-		// A press that never went far is a tap on the card; a press that
-		// moved the window or only woke the strip is not.
+}
+
+func (it *pinItem) viewExpanded() {
+	c := ui.Current()
+	a := it.owner
+	zone := ui.Column().Key("pin").Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Radius(18), s.Overflow(s.Clip),
+		s.Background(surface),
+		s.BorderWidth(func() float32 {
+			it.viewRev.Get()
+			if it.viewOver.Get() || time.Now().Before(it.dropAt) {
+				return 1.5
+			}
+			return 0.5
+		}),
+		s.BorderColor(func() s.Color {
+			it.viewRev.Get()
+			if it.viewOver.Get() || time.Now().Before(it.dropAt) {
+				return s.Palette.Accent
+			}
+			return theme.PinEdge
+		}),
+	)
+	zone.OnDataDragOver(func(_ transfer.Offer, over bool) {
+		it.viewOver.Set(over)
+		it.bumpView()
+	})
+	zone.OnDataDrop(apptray.DropOptions, func(drop transfer.Drop) {
+		a.pinReceive(it, drop.Data)
+	})
+	zone.Children(func() {
+		ui.Dynamic(func() {
+			it.viewRev.Get()
+			_ = it.viewOver.Get()
+			card := a.toolsPage().Card(layout.Card{ID: it.cardID, Span: it.span, Rows: it.rows}, apptools.SurfaceDesktop).Style(s.Width(s.Fill), s.Height(s.Fill))
+			rot := float32(0)
+			if it.preview && it.tilt != 0 {
+				rot = it.tilt
+			}
+			if !it.jiggleAt.IsZero() && !c.Preferences().ReduceMotion {
+				k := float64(c.Now().Sub(it.jiggleAt)) / float64(pinJiggle)
+				if k < 1 {
+					rot += float32(math.Sin(k*3*math.Pi) * 3 * (1 - k))
+					it.afterFrame()
+				}
+			}
+			if rot != 0 {
+				card.Style(s.Rotate(rot), s.Origin(0.5, 0.5))
+			}
+		})
+	})
+	zone.OnClick(func() {
+		if !it.pressWas || it.didMove {
+			return
+		}
 		ok := false
 		if it.cardID == "sysmon" {
 			ok = a.runSysMonTap(it.span)
@@ -107,26 +146,35 @@ func (it *pinItem) view(c *ui.Context) {
 		}
 		if !ok {
 			it.jiggleAt = time.Now()
+			it.bumpView()
+			it.afterFrame()
 			a.toolCardTapFeedback()
 		}
-	}
+	})
+	it.trackPress(zone)
 	it.pinMenu(zone)
-	if drop, ok := ui.DropData(zone, apptray.DropOptions); ok {
-		a.pinReceive(it, drop.Data)
+}
+
+func (it *pinItem) afterFrame() {
+	c := ui.Current()
+	if c == nil {
+		return
 	}
+	c.After(16*time.Millisecond, func() {
+		if it.viewRev != nil {
+			it.bumpView()
+		}
+	})
 }
 
 // viewStrip draws the collapsed edge strip: an 8×56 black pill flush to
 // the screen edge with the 2×16 grab mark the mock gives it.
-func (it *pinItem) viewStrip(c *ui.Context) {
-	root := ui.Column(c.Key("pin")).Fill()
-	it.trackPress(root)
-	it.pinMenu(root)
+func (it *pinItem) viewStrip() {
+	root := ui.Column().Key("pin").Style(s.Width(s.Fill), s.Height(s.Fill))
 	root.Children(func() {
-		mark := ui.Column(c.Key("strip")).Fill().Radius(4).Center()
-		mark.Background(surface).Border(0.5, pinEdgeStrip)
+		mark := ui.Column().Key("strip").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Background(surface), s.BorderWidth(0.5), s.BorderColor(pinEdgeStrip))
 		mark.Children(func() {
-			ui.Box(c.Key("mark")).Size(2, 16).Radius(1).Background(pinStripMark)
+			ui.Box().Key("mark").Style(s.Width(2), s.Height(16), s.Radius(1), s.Background(pinStripMark))
 		})
 	})
 }
@@ -141,47 +189,41 @@ func (it *pinItem) viewStrip(c *ui.Context) {
 // The secondary button passes through: its press belongs to the
 // context menu (pinMenu).
 func (it *pinItem) trackPress(e ui.Element) {
-	e.PointerPosition()
-	e.HandleInput(func(ev ui.InputEvent) bool {
+	e.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			if ev.Button != 0 {
-				return false // the context menu takes the secondary press
+				return
 			}
 			it.pressAt(float64(ev.X), float64(ev.Y))
-			return true
-		case ui.InputPointerMove:
+			it.bumpView()
+		case ui.PointerMove:
 			if !it.pressed {
-				return false
+				return
 			}
 			it.lockMove(int(ev.X)-it.grabX, int(ev.Y)-it.grabY)
-			return true
-		case ui.InputPointerUp:
+			it.bumpView()
+		case ui.PointerCancel:
 			if !it.pressed || ev.Button != 0 {
-				return false
+				return
 			}
-			if ev.Canceled {
-				// Undo the press: the card returns to where it was before,
-				// and nothing is dropped or docked.
-				it.pressed, it.moving, it.didMove = false, false, false
-				it.expanded = it.pressWas
-				it.frame = it.pressFrame
-				it.applyFrame()
-				return true
+			it.pressed, it.moving, it.didMove = false, false, false
+			it.expanded = it.pressWas
+			it.frame = it.pressFrame
+			it.applyFrame()
+			it.bumpView()
+		case ui.PointerRelease:
+			if !it.pressed || ev.Button != 0 {
+				return
 			}
-			// A fast drag's release still locks as a move before it ends.
 			it.lockMove(int(ev.X)-it.grabX, int(ev.Y)-it.grabY)
 			it.pressed, it.moving = false, false
 			if it.didMove {
-				// Local to the window the last poll applied — it has not
-				// moved since — so this is the release point in screen
-				// coordinates.
 				p := mygo.Point{X: it.frame.X + int(ev.X), Y: it.frame.Y + int(ev.Y)}
 				it.owner.pinRelease(it, p)
 			}
-			return true
+			it.bumpView()
 		}
-		return false
 	})
 }
 
@@ -204,21 +246,21 @@ func (it *pinItem) pinMenu(e ui.Element) {
 	l := a.appLoc()
 	e.ContextMenu(func(m *ui.Menu) {
 		if it.edge != pinFree {
-			if m.Item(l.PinAlways()).Checked(it.always).Chosen() {
+			m.Item(l.PinAlways()).Checked(it.always).OnClick(func() {
 				it.always = !it.always
 				// Clearing it restarts the leave-delay rather than
 				// collapsing the card under the cursor mid-hover.
 				it.leftAt = time.Time{}
 				a.savePins()
-			}
+			})
 			m.Separator()
 		}
-		if m.Item(l10n.OSText(l.PinPutBack(), l.PinPutBackWin())).Chosen() {
+		m.Item(l10n.OSText(l.PinPutBack(), l.PinPutBackWin())).OnClick(func() {
 			it.wantKill, it.putBack = true, true
-		}
-		if m.Item(l.PinRemoveDesktop()).Chosen() {
+		})
+		m.Item(l.PinRemoveDesktop()).OnClick(func() {
 			it.wantKill, it.putBack = true, false
-		}
+		})
 	})
 }
 
@@ -228,12 +270,24 @@ type pinRevealKey struct{ it *pinItem }
 // viewPreview draws the transient drag preview window, matching the lifted
 // panel card on the handoff frame and morphing to the desktop pin card over
 // 180 ms.
-func (it *pinItem) viewPreview(c *ui.Context) {
+func (it *pinItem) viewPreview() {
+	ui.Dynamic(func() {
+		it.viewRev.Get()
+		it.viewPreviewContent()
+	})
+}
+
+func (it *pinItem) viewPreviewContent() {
+	c := ui.Current()
 	a := it.owner
 	now := c.Now()
 	m := it.morphVal(now)
 	if it.morphActive(now) || it.tilt != 0 {
-		c.AnimationFrame()
+		c.After(16*time.Millisecond, func() {
+			if it.viewRev != nil && it.preview {
+				it.bumpView()
+			}
+		})
 	}
 	if m >= 0.999 && (it.padL != 0 || it.padT != 0) && it.win != nil {
 		it.win.Update(func() {
@@ -245,14 +299,11 @@ func (it *pinItem) viewPreview(c *ui.Context) {
 	rows := max(it.rowsSpan, 1)
 	spec := layout.Card{ID: it.cardID, Span: it.span, Rows: rows}
 	if it.srcW <= 0 {
-		// Standalone preview item (e.g. unit test without drag morph): render
-		// directly as the desktop pin card.
-		zone := ui.Column(c.Key("pin")).Fill().Radius(18).Clip()
-		zone.Background(surface).Border(0.5, theme.PinEdge)
+		zone := ui.Column().Key("pin").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(18), s.Overflow(s.Clip), s.Background(surface), s.BorderWidth(0.5), s.BorderColor(theme.PinEdge))
 		zone.Children(func() {
-			card := a.toolsPage().Card(c, layout.Card{ID: it.cardID, Span: it.span, Rows: it.rows}, apptools.SurfaceDesktop).Fill()
+			card := a.toolsPage().Card(layout.Card{ID: it.cardID, Span: it.span, Rows: it.rows}, apptools.SurfaceDesktop).Style(s.Width(s.Fill), s.Height(s.Fill))
 			if it.tilt != 0 {
-				card.Rotate(it.tilt).TransformOrigin(0.5, 0.5)
+				card.Style(s.Rotate(it.tilt), s.Origin(0.5, 0.5))
 			}
 		})
 		return
@@ -277,5 +328,5 @@ func (it *pinItem) viewPreview(c *ui.Context) {
 			})
 		}
 	}
-	a.toolsPage().DrawDragCard(c, spec, "pin-preview", it.cardW, drawX, drawY, v, m, it.tilt)
+	a.toolsPage().DrawDragCard(spec, "pin-preview", it.cardW, drawX, drawY, v, m, it.tilt)
 }

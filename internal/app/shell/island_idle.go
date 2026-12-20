@@ -2,6 +2,7 @@ package shell
 
 import (
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -35,9 +36,10 @@ func drawIslandCapsule(p *ui.Painter, r ui.Rect) {
 }
 
 // idleIslandView draws the extra displays' capsule.
-func idleIslandView(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
-	ui.Column(c.Key("idle-island")).Fill().Label(l10n.Loc(c).IslandLabel()).Draw(drawIslandCapsule)
+func idleIslandView() {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
+	ui.Column().Key("idle-island").Style(s.Width(s.Fill), s.Height(s.Fill)).Label(l10n.Loc().IslandLabel()).Draw(drawIslandCapsule)
 }
 
 // mainIdleCapsule is the resident display's resting capsule in its own tiny
@@ -53,9 +55,10 @@ type mainIdleCapsule struct {
 
 // mainIdleCapsuleView draws the same capsule as the resident window's idle
 // frame, in a window exactly the capsule's size.
-func (a *rakko) mainIdleCapsuleView(c *ui.Context) {
-	c.Root().Background(ui.Transparent)
-	ui.Column(c.Key("main-idle-island")).Fill().Label(l10n.Loc(c).PanelExpand()).Draw(drawIslandCapsule)
+func (a *rakko) mainIdleCapsuleView() {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
+	ui.Column().Key("main-idle-island").Style(s.Width(s.Fill), s.Height(s.Fill)).Label(l10n.Loc().PanelExpand()).Draw(drawIslandCapsule)
 }
 
 // openMainIdleCapsule creates the resident display's picture-only capsule.

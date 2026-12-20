@@ -63,6 +63,7 @@ func TestSettingsAIReplaceSavedKey(t *testing.T) {
 	}
 	// Locked settings hide both buttons.
 	a.settingsBroken = true
+	a.prefsFeature().Repaint()
 	view.Frame()
 	view.Frame()
 	if view.HasText("更换") || view.HasText("清除") {
@@ -123,6 +124,7 @@ func TestSettingsAILocalKeyReplace(t *testing.T) {
 	}
 	// Locked settings hide the replace button.
 	a.settingsBroken = true
+	a.prefsFeature().Repaint()
 	view.Frame()
 	view.Frame()
 	if view.HasText("更换") {

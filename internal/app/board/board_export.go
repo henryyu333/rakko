@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -117,8 +118,8 @@ func (b *Feature) renderTiledPNGMax(ids []doc.ID, maxDim int) (pngBytes []byte, 
 			tw := min(boardExportTileSize, width-tx)
 			tiles++
 			tileX, tileY := tx, ty
-			tileRGBA := ui.Render(func(c *ui.Context) {
-				ui.Box(c).Size(float32(tw), float32(th)).Draw(func(p *ui.Painter, r ui.Rect) {
+			tileRGBA := ui.Render(func() {
+				ui.Box().Style(style.Width(float32(tw)), style.Height(float32(th))).Draw(func(p *ui.Painter, r ui.Rect) {
 					p.Fill(r, boardColor(pal.Background), 0)
 					cam := editor.Camera{
 						X: -box.X - float64(tileX)/scale,

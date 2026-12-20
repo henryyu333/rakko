@@ -10,6 +10,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"rakko/locales"
 )
 
@@ -29,7 +31,7 @@ func TestPolish1189ShortcutShots(t *testing.T) {
 	if !ok {
 		t.Fatalf("the clipboard row did not draw: %v", view.Texts())
 	}
-	view.Move(row.X+row.W/2, row.Y+row.H/2)
+	view.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	view.Frame()
 	view.Frame()
 	if _, ok := view.Find(locales.In("").SettingsShortcutClear()); !ok {

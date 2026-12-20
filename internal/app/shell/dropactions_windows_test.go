@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
 	apptray "rakko/internal/app/tray"
@@ -73,7 +72,7 @@ func TestWindowsDropZoneUsesHoverOfferFiles(t *testing.T) {
 
 	// Render panel: shows PDF drop zone with 3 action cells and no nearby-share entry.
 	a.visible = true
-	view := ui.NewTester(a.view, sheetW, winDropTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(winDropTestH))
 	for _, want := range []string{"投放", "1 个 PDF", "放入托盘", "转 Word", "每页存成图片", "打成 zip"} {
 		if !view.HasText(want) {
 			t.Fatalf("Windows PDF drop zone missing %q; texts=%v", want, view.Texts())
@@ -129,7 +128,7 @@ func TestWindowsEdgeOpenDoesNotFlashTrayBeforeOffer(t *testing.T) {
 	if !a.trayFeature().AwaitingHoverOffer(time.Now()) {
 		t.Fatal("expected edge-open before Offer to wait briefly before drawing Tray")
 	}
-	view := ui.NewTester(a.view, sheetW, winDropTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(winDropTestH))
 	if view.HasText("把文件拖到这里") || view.HasText("松开放入") || view.HasText("投放") {
 		t.Fatalf("edge-open before Offer flashed unexpected UI: %v", view.Texts())
 	}
@@ -158,7 +157,7 @@ func TestWindowsNonFileOfferAndTimeoutFallbackToTray(t *testing.T) {
 	if a.trayFeature().AwaitingHoverOffer(time.Now()) {
 		t.Fatal("settled non-file offer should not keep waiting")
 	}
-	view := ui.NewTester(a.view, sheetW, winDropTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(winDropTestH))
 	if view.HasText("投放") || !view.HasText("把文件拖到这里") {
 		t.Fatalf("non-file offer did not fall back to tray: %v", view.Texts())
 	}
@@ -169,7 +168,7 @@ func TestWindowsNonFileOfferAndTimeoutFallbackToTray(t *testing.T) {
 	a2.dragSerial = 10
 	a2.show(true)
 	a2.trayFeature().SetHoverWaitUntilForTest(time.Now().Add(-time.Millisecond))
-	view2 := ui.NewTester(a2.view, sheetW, winDropTestH)
+	view2 := newRealTester(a2.view, float32(sheetW), float32(winDropTestH))
 	if view2.HasText("投放") || !view2.HasText("把文件拖到这里") {
 		t.Fatalf("expired offer wait did not fall back to tray: %v", view2.Texts())
 	}

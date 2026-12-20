@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/layout"
@@ -177,8 +178,8 @@ func newSmokePointerBackdrop(t *testing.T, r mygo.Rectangle) *mygo.Window {
 	onMain(func() {
 		w = mygo.NewWindow(mygo.WindowOptions{Title: "Rakko pointer test arena", Hidden: true,
 			Width: r.Width, Height: r.Height, X: r.X, Y: r.Y, Frameless: true, Panel: true,
-			SkipTaskbar: true, DisableShadow: true, Content: ui.View(func(c *ui.Context) {
-				ui.Box(c).Fill().Background(ui.Hex("#253445"))
+			SkipTaskbar: true, DisableShadow: true, Content: ui.View(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#253445")))
 			})})
 		platform.ConfigurePinWindow(w.NativeHandle())
 		platform.SetWindowLayer(w.NativeHandle(), platform.LayerFloating)
@@ -262,7 +263,7 @@ func TestToolsNativeDragOutStaysVisible(t *testing.T) {
 		frame = a.frame
 		mirror := &rakko{store: a.store, tab: pageTools, level: 2, visible: true,
 			topInset: a.topInset, notchW: a.notchW, notchH: a.notchH}
-		tr := ui.NewTester(mirror.view, frame.Width, frame.Height)
+		tr := newRealTester(mirror.view, float32(frame.Width), float32(frame.Height))
 		var ok bool
 		// The widgets lead the grid now, so the first visible action card
 		// is 框选文字 (两列宽的状态栏旁边那一格), not the old row's 4th.
@@ -285,6 +286,7 @@ func TestToolsNativeDragOutStaysVisible(t *testing.T) {
 	// ours so the press lands on the panel under test.
 	onMain(func() {
 		a.win.ShowInactive()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	time.Sleep(120 * time.Millisecond)

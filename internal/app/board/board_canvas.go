@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/board/doc"
@@ -367,9 +368,9 @@ func (s *boardScene) renderFrame(sh *doc.Shape) {
 		})
 	} else {
 		deg := float32(rot * 180 / math.Pi)
-		s.p.Transform(ui.Rotation(deg), clipRect.X, clipRect.Y, func() {
+		s.p.Transform(ui.Rotation(deg).Around(clipRect.X, clipRect.Y), func() {
 			s.p.Clip(clipRect, 0, func() {
-				s.p.Transform(ui.Rotation(-deg), clipRect.X, clipRect.Y, func() {
+				s.p.Transform(ui.Rotation(-deg).Around(clipRect.X, clipRect.Y), func() {
 					s.renderChildren(sh.ID)
 				})
 			})
@@ -392,13 +393,13 @@ func (s *boardScene) renderFrame(sh *doc.Shape) {
 		labelSize := float32(11.5)
 		drawTitle := func() {
 			s.p.RichText(float32(tl.X+2), float32(tl.Y)-labelSize-5, float32(max(sh.W*s.cam.Z, 80)), ui.Span{
-				Text: title, Size: labelSize, Color: boardColor(s.pal.Ink2.Alpha(o)),
+				Text: title, Style: style.Of(style.FontSize(labelSize), style.TextColor(boardColor(s.pal.Ink2.Alpha(o)))),
 			})
 		}
 		if math.Abs(rot) < 1e-4 {
 			drawTitle()
 		} else {
-			s.p.Transform(ui.Rotation(float32(rot*180/math.Pi)), float32(tl.X), float32(tl.Y), drawTitle)
+			s.p.Transform(ui.Rotation(float32(rot*180/math.Pi)).Around(float32(tl.X), float32(tl.Y)), drawTitle)
 		}
 	}
 
@@ -503,7 +504,7 @@ func isLineSegmentsOnly(p *geo.Path) bool {
 	return true
 }
 
-func (s *boardScene) strokeLineSegments(p *geo.Path, m geo.Mat, w float32, c ui.Color) {
+func (s *boardScene) strokeLineSegments(p *geo.Path, m geo.Mat, w float32, c style.Color) {
 	var cur geo.Vec
 	for _, seg := range p.Segs {
 		switch seg.Op {
@@ -520,7 +521,7 @@ func (s *boardScene) strokeLineSegments(p *geo.Path, m geo.Mat, w float32, c ui.
 	}
 }
 
-func (s *boardScene) strokePathAsPolyline(p *geo.Path, m geo.Mat, w float32, c ui.Color) {
+func (s *boardScene) strokePathAsPolyline(p *geo.Path, m geo.Mat, w float32, c style.Color) {
 	pts := s.ptsScratch[:0]
 	var cur, start geo.Vec
 	hasStart := false
@@ -606,8 +607,8 @@ func boardNaturalHeight(font string) float32 {
 		return v.(float32)
 	}
 	const probe = 100
-	l := ui.ShapeText("Hg", ui.Font{Family: boardFontFamily(font), Size: probe}, 0)
-	_, h := l.Size()
+	l := ui.ShapeText("Hg", style.Of(style.Font(boardFontFamily(font)), style.FontSize(probe)), 0)
+	h := l.Height
 	v := h / probe
 	if v <= 0 {
 		v = 1.2
@@ -634,13 +635,15 @@ func (s *boardScene) renderTextPrim(pr editor.Prim, m geo.Mat, o float64) {
 	drop := (float32(pr.Block.Line*s.cam.Z) - nat) / 2
 	drawLine := func(pos geo.Vec, text string) {
 		s.p.RichText(float32(pos.X), float32(pos.Y)+drop, 0, ui.Span{
-			Text:      text,
-			Font:      family,
-			Size:      size,
-			Weight:    weight,
-			Italic:    pr.Italic,
-			Underline: pr.Underline,
-			Color:     col,
+			Text: text,
+			Style: style.Of(style.Font(family),
+				style.FontSize(size),
+				style.FontWeight(style.Weight(
+
+					weight)),
+				style.Italic(pr.Italic),
+				style.Underline(pr.Underline),
+				style.TextColor(col)),
 		})
 	}
 	rot := m.Rotation()
@@ -656,7 +659,7 @@ func (s *boardScene) renderTextPrim(pr editor.Prim, m geo.Mat, o float64) {
 	origin := m.Apply(geo.V(pr.X, pr.Y))
 	deg := float32(rot * 180 / math.Pi)
 	z := s.cam.Z
-	s.p.Transform(ui.Rotation(deg), float32(origin.X), float32(origin.Y), func() {
+	s.p.Transform(ui.Rotation(deg).Around(float32(origin.X), float32(origin.Y)), func() {
 		for _, line := range pr.Block.Lines {
 			if line.Text == "" {
 				continue
@@ -690,7 +693,7 @@ func (s *boardScene) renderImagePrim(pr editor.Prim, m geo.Mat, o float64) {
 				H: float32(pr.Crop.BottomRight.Y-pr.Crop.TopLeft.Y) * float32(ih),
 			}
 		}
-		tint := ui.RGBA(255, 255, 255, float32(o))
+		tint := style.RGBA(255, 255, 255, float32(o))
 		s.p.ImageRegion(bmp, src, dst, ui.ImageOptions{
 			FlipX: pr.FlipX,
 			FlipY: pr.FlipY,
@@ -702,10 +705,10 @@ func (s *boardScene) renderImagePrim(pr editor.Prim, m geo.Mat, o float64) {
 		draw()
 		return
 	}
-	s.p.Transform(ui.Rotation(float32(rot*180/math.Pi)), dst.X, dst.Y, draw)
+	s.p.Transform(ui.Rotation(float32(rot*180/math.Pi)).Around(dst.X, dst.Y), draw)
 }
 
-func (s *boardScene) outlineShape(id doc.ID, width float32, c ui.Color) {
+func (s *boardScene) outlineShape(id doc.ID, width float32, c style.Color) {
 	sh := s.b.ed.Doc.Shapes[id]
 	if sh == nil {
 		return
@@ -728,7 +731,7 @@ func (s *boardScene) outlineShape(id doc.ID, width float32, c ui.Color) {
 	s.p.StrokePath(s.buildPath((&geo.Path{}).Poly(pts, sh.Type != doc.TypeArrow), m), width, c)
 }
 
-func (s *boardScene) drawHandleSquare(p geo.Vec, rot float64, fill, line ui.Color) {
+func (s *boardScene) drawHandleSquare(p geo.Vec, rot float64, fill, line style.Color) {
 	const d = 4.5
 	cs := [4]geo.Vec{{X: -d, Y: -d}, {X: d, Y: -d}, {X: d, Y: d}, {X: -d, Y: d}}
 	m := geo.Translate(p.X, p.Y).Mul(geo.Rotate(rot))
@@ -741,7 +744,7 @@ func (s *boardScene) drawHandleSquare(p geo.Vec, rot float64, fill, line ui.Colo
 	s.p.StrokePath(path.Join(ui.MiterJoin), 1.5, line)
 }
 
-func (s *boardScene) renderSelectionBadge(corners []geo.Vec, c ui.Color) {
+func (s *boardScene) renderSelectionBadge(corners []geo.Vec, c style.Color) {
 	w, h, ok := s.b.ed.SelectionSize()
 	if !ok {
 		return
@@ -760,11 +763,11 @@ func (s *boardScene) renderSelectionBadge(corners []geo.Vec, c ui.Color) {
 	if mid.Y < bottom.Y {
 		mid.Y = bottom.Y
 	}
-	span := ui.Span{Text: label, Size: 11, Weight: 500, Color: ui.RGBA(255, 255, 255, 1)}
-	tw, th := s.p.MeasureText(0, span)
+	lay := ui.ShapeText(label, style.Of(style.FontSize(11), style.FontWeight(500)), 0)
+	tw, th := lay.Width, lay.Height
 	r := ui.Rect{X: float32(mid.X) - tw/2 - 6, Y: float32(mid.Y) + 10, W: tw + 12, H: th + 4}
 	s.p.Fill(r, c, 4)
-	s.p.RichText(r.X+6, r.Y+2, 0, span)
+	s.p.Text(lay, r.X+6, r.Y+2+(th-lay.Height)/2, style.RGBA(255, 255, 255, 1))
 }
 
 func (s *boardScene) renderOverlays() {
@@ -866,7 +869,7 @@ func (s *boardScene) renderOverlays() {
 			W: float32(br.X - tl.X), H: float32(br.Y - tl.Y),
 		}
 		s.p.Fill(r, boardColor(s.pal.BrushFill), 0)
-		s.p.Stroke(r, boardColor(s.pal.BrushLine), 0, 1)
+		s.p.Border(r, boardColor(s.pal.BrushLine), 1, 0)
 	}
 
 	// Freehand lasso polygon.

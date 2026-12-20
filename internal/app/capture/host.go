@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/store"
 	"rakko/locales"
@@ -38,7 +37,7 @@ type Host interface {
 	Wake()
 	// NewOverlayWindow is the shell's transparent, frameless, always-on-top
 	// panel used by the capture overlays and the pinned pictures.
-	NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func(*ui.Context)) *mygo.Window
+	NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func()) *mygo.Window
 
 	// PanelVisible is true while the panel is open (any level).
 	PanelVisible() bool

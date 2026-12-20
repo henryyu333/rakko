@@ -240,6 +240,7 @@ func TestFixNativeCapsuleScreenshots(t *testing.T) {
 	reset()
 	onMain(func() {
 		startLiveJob(a)
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	fixCapsuleShot(t, a, "capsule-running")
@@ -280,6 +281,7 @@ func TestFixNativeFoldTrace(t *testing.T) {
 		fakeTrack(a, true)
 		a.dragging = true
 		a.peeking, a.peekProgress, a.peekFrom = true, 1, 1
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	time.Sleep(500 * time.Millisecond)
@@ -451,7 +453,7 @@ func TestSmokeSettledPanelBottomMarginPassesThrough(t *testing.T) {
 				below = mygo.NewWindow(mygo.WindowOptions{
 					Title: "Rakko bottom-edge click receiver", Width: 40, Height: 40,
 					Hidden: true, Frameless: true, DisableShadow: true, Panel: true, SkipTaskbar: true,
-					Content: ui.View(func(c *ui.Context) { ui.Text(c, "Receiver") }),
+					Content: ui.View(func() { ui.Text("Receiver") }),
 				})
 				platform.SetWindowFrame(below.NativeHandle(), belowPoint.X-20, belowPoint.Y-20, 40, 40)
 				below.ShowInactive()
@@ -460,7 +462,7 @@ func TestSmokeSettledPanelBottomMarginPassesThrough(t *testing.T) {
 				side = mygo.NewWindow(mygo.WindowOptions{
 					Title: "Rakko side-margin click receiver", Width: frame.Width - 16, Height: 30,
 					Hidden: true, Frameless: true, DisableShadow: true, Panel: true, SkipTaskbar: true,
-					Content: ui.View(func(c *ui.Context) { ui.Text(c, "Receiver") }),
+					Content: ui.View(func() { ui.Text("Receiver") }),
 				})
 				platform.SetWindowFrame(side.NativeHandle(), frame.X+8, midY-15, frame.Width-16, 30)
 				side.ShowInactive()
@@ -561,6 +563,7 @@ func TestSmokeEdgeOpenedDropZoneFollowsPointer(t *testing.T) {
 		}
 		withZone = a.win.Bounds().Height
 		point = mygo.Point{X: a.x + sheetW + 80, Y: a.y + a.panelH() + 40}
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	})
 	time.Sleep(80 * time.Millisecond)

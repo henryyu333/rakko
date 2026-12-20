@@ -335,6 +335,19 @@ func (m *Clock) TimerWingsUp() bool {
 	return m != nil && (m.phase == TimerRunning || m.phase == TimerPaused)
 }
 
+// TimerChipKey identifies the countdown chip's visible snapshot for a
+// retained band that only remounts a chip when its content really changes.
+func (m *Clock) TimerChipKey() string {
+	if m == nil || !m.TimerLive() {
+		return ""
+	}
+	now := m.Now()
+	if m.phase == TimerDone {
+		return fmt.Sprintf("%d|%v", m.phase, m.ringing)
+	}
+	return fmt.Sprintf("%d|%s", m.phase, clockTextCeil(m.timerRemainAt(now)))
+}
+
 // alarmUp is whether the unanswered alert owns the closed shell.
 func (m *Clock) AlarmUp() bool { return m != nil && m.phase == TimerDone }
 
@@ -392,6 +405,14 @@ func (m *Clock) watchElapsedAt(now time.Time) time.Duration {
 // watchLive is whether the band shows the stopwatch chip.
 func (m *Clock) WatchLive() bool {
 	return m != nil && (m.watchRun || m.watchElapsed > 0)
+}
+
+// WatchChipKey identifies the stopwatch chip's visible snapshot.
+func (m *Clock) WatchChipKey() string {
+	if m == nil || !m.WatchLive() {
+		return ""
+	}
+	return fmt.Sprintf("%v|%s", m.watchRun, clockText(m.watchElapsedAt(m.Now())))
 }
 
 // --- custom duration editor ---

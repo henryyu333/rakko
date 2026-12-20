@@ -98,9 +98,9 @@ func (f *Feature) compressMenu(m *ui.Menu, items []store.Item, busy bool) {
 	l := f.host.Loc()
 	m.Submenu(l.ItemCompressTo(), func(sm *ui.Menu) {
 		for _, tier := range fitTiers {
-			if sm.Item(l.ItemCompressUnder(tier.size)).Disabled(busy || !known || allUnder(fitLimit(tier.target))).Chosen() {
+			sm.Item(l.ItemCompressUnder(tier.size)).Disabled(busy || !known || allUnder(fitLimit(tier.target))).OnClick(func() {
 				f.Start(items, tier.target)
-			}
+			})
 		}
 	}).Disabled(busy || !known || allUnder(fitLimit(fitTiers[0].target)))
 }

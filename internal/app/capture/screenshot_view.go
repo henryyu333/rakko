@@ -9,6 +9,7 @@ import (
 	"math"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rakko/internal/geometry"
 	"rakko/internal/icons"
@@ -79,7 +80,7 @@ func (s *shotSession) drawVeil(p *ui.Painter, d *shotDisplay) {
 func (s *shotSession) drawSelection(p *ui.Painter, d *shotDisplay) {
 	local := shotLocalRect(s.sel, d.shotTarget)
 	r := ui.Rect{X: float32(local.X), Y: float32(local.Y), W: float32(local.Width), H: float32(local.Height)}
-	p.Stroke(r, theme.Accent, 0, 1.5)
+	p.Border(r, theme.Accent, 1.5, 0)
 	const hs = 4.5
 	for _, c := range [][2]float32{
 		{r.X, r.Y}, {r.X + r.W/2, r.Y}, {r.X + r.W, r.Y},
@@ -87,9 +88,9 @@ func (s *shotSession) drawSelection(p *ui.Painter, d *shotDisplay) {
 		{r.X, r.Y + r.H}, {r.X + r.W/2, r.Y + r.H}, {r.X + r.W, r.Y + r.H},
 	} {
 		box := ui.Rect{X: c[0] - hs, Y: c[1] - hs, W: 2 * hs, H: 2 * hs}
-		p.Shadow(box, hs, 0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.45))
-		p.Fill(box, ui.Hex("#FFFFFF"), hs)
-		p.Stroke(box, theme.Accent, hs, 1.5)
+		p.Shadow(box, hs, 0, 1, 4, 0, style.RGBA(0, 0, 0, 0.45))
+		p.Fill(box, style.Hex("#FFFFFF"), hs)
+		p.Border(box, theme.Accent, 1.5, hs)
 	}
 }
 
@@ -103,9 +104,9 @@ func (s *shotSession) drawSizeBadge(p *ui.Painter, d *shotDisplay) {
 	}
 	wpx := int(math.Round(float64(local.Width) * scale))
 	hpx := int(math.Round(float64(local.Height) * scale))
-	span := ui.Span{Text: fmt.Sprintf("%d × %d", wpx, hpx), Size: 11,
-		Color: ui.RGBA(255, 255, 255, 0.88)}
-	tw, th := p.MeasureText(0, span)
+	label := fmt.Sprintf("%d × %d", wpx, hpx)
+	layout := ui.ShapeText(label, style.FontSize(11), 0)
+	tw, th := layout.Width, layout.Height
 	bw := int(math.Ceil(float64(tw))) + 16
 	bh := 22
 	bars := []mygo.Rectangle{s.bar.rect}
@@ -120,10 +121,10 @@ func (s *shotSession) drawSizeBadge(p *ui.Painter, d *shotDisplay) {
 	localPill := shotLocalRect(r, d.shotTarget)
 	box := ui.Rect{X: float32(localPill.X), Y: float32(localPill.Y),
 		W: float32(localPill.Width), H: float32(localPill.Height)}
-	p.Shadow(box, 6, 0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.35))
-	p.Fill(box, ui.RGBA(18, 18, 20, 0.86), 6)
-	p.Stroke(box, ui.RGBA(255, 255, 255, 0.16), 6, 0.5)
-	p.RichText(box.X+(box.W-tw)/2, box.Y+(box.H-th)/2, 0, span)
+	p.Shadow(box, 6, 0, 4, 12, 0, style.RGBA(0, 0, 0, 0.35))
+	p.Fill(box, style.RGBA(18, 18, 20, 0.86), 6)
+	p.Border(box, style.RGBA(255, 255, 255, 0.16), 0.5, 6)
+	p.Text(layout, box.X+(box.W-tw)/2, box.Y+(box.H-th)/2, style.RGBA(255, 255, 255, 0.88))
 }
 
 // drawWindowHint outlines the window under the pointer.
@@ -131,7 +132,7 @@ func (s *shotSession) drawWindowHint(p *ui.Painter, d *shotDisplay) {
 	local := shotLocalRect(s.hover, d.shotTarget)
 	r := ui.Rect{X: float32(local.X), Y: float32(local.Y), W: float32(local.Width), H: float32(local.Height)}
 	p.Fill(r, theme.Accent.Alpha(0.06), 6)
-	p.Stroke(r, theme.Accent, 6, 2)
+	p.Border(r, theme.Accent, 2, 6)
 }
 
 // drawAnnotations paints every committed mark, the live one and the text
@@ -155,26 +156,32 @@ func (s *shotSession) drawAnnotations(p *ui.Painter, d *shotDisplay) {
 
 // buildBar builds the selection's toolbar as real elements over the frozen
 // canvas, so hover fills, tooltips and clicks are the app's own controls.
-func (s *shotSession) buildBar(c *ui.Context, d *shotDisplay) {
+func (s *shotSession) buildBar(d *shotDisplay) {
 	tb := s.bar
 	if tb.rect.Width == 0 {
 		return
 	}
-	s.buildBarStrip(c, "main", tb.shotBarStrip, d)
+	s.buildBarStrip("main", tb.shotBarStrip, d)
 	if tb.hasProps {
-		s.buildBarStrip(c, "props", tb.props, d)
+		s.buildBarStrip("props", tb.props, d)
 	}
 }
 
 // buildBarStrip builds one row's frame, its group dividers and its buttons.
-func (s *shotSession) buildBarStrip(c *ui.Context, group string, strip shotBarStrip, d *shotDisplay) {
+func (s *shotSession) buildBarStrip(group string, strip shotBarStrip, d *shotDisplay) {
 	ox, oy := d.Bounds.X, d.Bounds.Y
-	bg := ui.Box(c.Key("shotbar-"+group)).Absolute().
-		Left(float32(strip.rect.X-ox)).Top(float32(strip.rect.Y-oy)).
-		Width(float32(strip.rect.Width)).Height(float32(strip.rect.Height)).
-		Radius(11).Background(shotBarFill).Border(0.5, shotBarEdge).KeepFocus().
-		Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.52)).
-		InsetShadow(0, 0.5, 0, 0, ui.RGBA(255, 255, 255, 0.14))
+	bg := ui.Box().Key("shotbar-"+group).Style(
+		style.Position(style.Absolute),
+		style.Left(float32(strip.rect.X-ox)), style.Top(float32(strip.rect.Y-oy)),
+		style.Width(float32(strip.rect.Width)), style.Height(float32(strip.rect.Height)),
+		style.Radius(11), style.Background(shotBarFill),
+		style.BorderWidth(0.5), style.BorderColor(shotBarEdge),
+		style.Shadow(
+			style.BoxShadow{X: 0, Y: 10, Blur: 28, Spread: 0, Color: style.RGBA(0, 0, 0, 0.52)},
+			style.BoxShadow{X: 0, Y: 0.5, Blur: 0, Spread: 0, Color: style.RGBA(255, 255, 255, 0.14), Inset: true},
+		),
+	).KeepFocus()
+
 	// A Draw callback paints in window coordinates: r is where the bar is.
 	bg.Draw(func(p *ui.Painter, r ui.Rect) {
 		for _, gx := range strip.seps {
@@ -182,118 +189,123 @@ func (s *shotSession) buildBarStrip(c *ui.Context, group string, strip shotBarSt
 		}
 	})
 	for _, it := range strip.items {
-		s.buildBarButton(c, group, it, d)
+		s.buildBarButton(group, it, d)
 	}
 }
 
 // buildBarButton builds one toolbar control with its state: the selected
 // tool's accent, hover's fill, a disabled action's dimmed glyph, and the
 // tooltip with the control's name and shortcut.
-func (s *shotSession) buildBarButton(c *ui.Context, group string, it shotBarItem, d *shotDisplay) {
+func (s *shotSession) buildBarButton(group string, it shotBarItem, d *shotDisplay) {
 	key := fmt.Sprintf("shotbar-%s-%d-%d-%d", group, it.kind, it.tool, it.index)
-	b := ui.Box(c.Key(key)).Absolute().
-		Left(float32(it.rect.X-d.Bounds.X)).Top(float32(it.rect.Y-d.Bounds.Y)).
-		Size(float32(it.rect.Width), float32(it.rect.Height)).
-		Radius(7).Center().Cursor(ui.CursorPointer).KeepFocus().
-		Role(ui.RoleButton)
-	if name, keys := shotBarTip(c, it); name != "" {
-		tip := name
-		if keys != "" {
-			tip += " · " + keys
-		}
-		b.Tooltip(tip).Label(name)
+	attrs := []style.Attr{
+		style.Position(style.Absolute),
+		style.Left(float32(it.rect.X - d.Bounds.X)),
+		style.Top(float32(it.rect.Y - d.Bounds.Y)),
+		style.Width(float32(it.rect.Width)), style.Height(float32(it.rect.Height)),
+		style.Radius(7), style.Align(style.Center), style.Justify(style.Center),
+		style.Cursor(style.CursorPointer),
 	}
-	hovered := b.Hovered()
 	disabled := false
 	switch it.kind {
 	case shotBarTool:
 		active := s.tool == it.tool
-		switch {
-		case active:
-			b.Background(theme.Accent.Alpha(0.22))
-		case hovered:
-			b.Background(shotBarHot)
-		}
-		col := theme.Ink
 		if active {
-			col = theme.Accent
+			attrs = append(attrs, style.Background(theme.Accent.Alpha(0.22)), style.Hover(style.Background(theme.Accent.Alpha(0.22))))
+		} else {
+			attrs = append(attrs, style.Hover(style.Background(shotBarHot)))
 		}
-		b.Children(func() { ui.Icon(c, shotToolIcon(it.tool)).Size(17, 17).TextColor(col) })
 	case shotBarColor:
-		col := shotAnnotationColors[it.index]
-		b.Radius(shotButtonSize / 2)
-		if hovered {
-			b.Background(shotBarHot)
-		}
-		b.Children(func() {
-			if s.color == col {
-				// A 20pt inner ring hugs the 12pt dot; the ring belongs to
-				// the dot, not the 28pt hit area, so the selected swatch
-				// stays the same visual weight as its neighbours.
-				ring := ui.Box(c.Key(key+"-ring")).Size(20, 20).Radius(10).Center().
-					Border(1.5, ui.RGBA(255, 255, 255, 0.92))
-				ring.Children(func() {
-					ui.Box(c.Key(key+"-swatch")).Size(12, 12).Radius(6).Background(col)
-				})
-				return
-			}
-			ui.Box(c.Key(key+"-swatch")).Size(14, 14).Radius(7).Background(col)
-		})
+		attrs = append(attrs, style.Radius(shotButtonSize/2), style.Hover(style.Background(shotBarHot)))
 	case shotBarWidth:
 		w := shotAnnotationWidths[it.index]
-		switch {
-		case s.width == w:
-			b.Background(theme.Accent.Alpha(0.22))
-		case hovered:
-			b.Background(shotBarHot)
+		if s.width == w {
+			attrs = append(attrs, style.Background(theme.Accent.Alpha(0.22)), style.Hover(style.Background(theme.Accent.Alpha(0.22))))
+		} else {
+			attrs = append(attrs, style.Hover(style.Background(shotBarHot)))
 		}
-		d := float32(w)
-		b.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(ui.Rect{X: r.X + (r.W-d)/2, Y: r.Y + (r.H-d)/2, W: d, H: d}, theme.Ink, d/2)
-		})
 	case shotBarUndo, shotBarRedo:
 		can := s.hist.canUndo()
 		if it.kind == shotBarRedo {
 			can = s.hist.canRedo()
 		}
 		disabled = !can
-		b.Disabled(disabled)
-		if can && hovered {
-			b.Background(shotBarHot)
+		if can {
+			attrs = append(attrs, style.Hover(style.Background(shotBarHot)))
 		}
+	case shotBarOCR, shotBarPin, shotBarSave, shotBarCancel:
+		attrs = append(attrs, style.Hover(style.Background(shotBarHot)))
+	case shotBarCopy:
+		attrs = append(attrs, style.Background(theme.Accent))
+	}
+	b := ui.Box().Key(key).Style(attrs...).KeepFocus().Role(ui.RoleButton)
+	if name, keys := shotBarTip(it); name != "" {
+		tip := name
+		if keys != "" {
+			tip += " · " + keys
+		}
+		b.Tooltip(tip).Label(name)
+	}
+	if disabled {
+		b.Disabled(true)
+	}
+	switch it.kind {
+	case shotBarTool:
 		col := theme.Ink
-		if !can {
+		if s.tool == it.tool {
+			col = theme.Accent
+		}
+		b.Children(func() { ui.Icon(shotToolIcon(it.tool)).Style(style.Width(17), style.Height(17), style.TextColor(col)) })
+	case shotBarColor:
+		col := shotAnnotationColors[it.index]
+		b.Children(func() {
+			if s.color == col {
+				// A 20pt inner ring hugs the 12pt dot; the ring belongs to
+				// the dot, not the 28pt hit area, so the selected swatch
+				// stays the same visual weight as its neighbours.
+				ring := ui.Box().Key(key+"-ring").Style(style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.BorderWidth(1.5), style.BorderColor(style.RGBA(255, 255, 255, 0.92)))
+				ring.Children(func() {
+					ui.Box().Key(key+"-swatch").Style(style.Width(12), style.Height(12), style.Radius(6), style.Background(col))
+				})
+				return
+			}
+			ui.Box().Key(key+"-swatch").Style(style.Width(14), style.Height(14), style.Radius(7), style.Background(col))
+		})
+	case shotBarWidth:
+		w := float32(shotAnnotationWidths[it.index])
+		b.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-w)/2, W: w, H: w}, theme.Ink, w/2)
+		})
+	case shotBarUndo, shotBarRedo:
+		col := theme.Ink
+		if disabled {
 			col = theme.Ink3
 		}
 		icon := shotUndoSymbol
 		if it.kind == shotBarRedo {
 			icon = shotRedoSymbol
 		}
-		b.Children(func() { ui.Icon(c, icon).Size(17, 17).TextColor(col) })
+		b.Children(func() { ui.Icon(icon).Style(style.Width(17), style.Height(17), style.TextColor(col)) })
 	case shotBarOCR, shotBarPin, shotBarSave, shotBarCancel:
-		if hovered {
-			b.Background(shotBarHot)
-		}
 		icon := map[shotBarKind]*ui.SVG{
 			shotBarOCR: icons.OCR, shotBarPin: shotPinSymbol,
 			shotBarSave: shotSaveSymbol, shotBarCancel: shotCloseSymbol,
 		}[it.kind]
-		b.Children(func() { ui.Icon(c, icon).Size(17, 17).TextColor(theme.Ink) })
+		b.Children(func() { ui.Icon(icon).Style(style.Width(17), style.Height(17), style.TextColor(theme.Ink)) })
 	case shotBarCopy:
-		b.Radius(7).Background(theme.Accent)
-		label := l10n.Loc(c).ShotCopyButton()
+		label := l10n.Loc().ShotCopyButton()
 		b.Children(func() {
-			ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+			ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Hex("#FFFFFF")), style.SingleLine(true))
 		})
 	}
-	if !disabled && b.Clicked() {
-		s.actBar(it)
+	if !disabled {
+		b.OnClick(func() { s.actBar(it) })
 	}
 }
 
 // shotBarTip is a control's name and its shortcut, for the tooltip.
-func shotBarTip(c *ui.Context, it shotBarItem) (name, keys string) {
-	l := l10n.Loc(c)
+func shotBarTip(it shotBarItem) (name, keys string) {
+	l := l10n.Loc()
 	switch it.kind {
 	case shotBarTool:
 		switch it.tool {
@@ -384,9 +396,9 @@ func (s *shotSession) drawMagnifier(p *ui.Painter, d *shotDisplay) {
 	}
 	x, y := shotMagnifierAt(cx0, cy0, d.Bounds.Width, d.Bounds.Height, boxW, boxH, avoid)
 	r := ui.Rect{X: float32(x), Y: float32(y), W: boxW, H: boxH}
-	p.Shadow(r, 10, 0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.45))
-	p.Fill(r, ui.RGBA(16, 16, 18, 0.96), 10)
-	p.Stroke(r, shotBarEdge, 10, 0.5)
+	p.Shadow(r, 10, 0, 4, 16, 0, style.RGBA(0, 0, 0, 0.45))
+	p.Fill(r, style.RGBA(16, 16, 18, 0.96), 10)
+	p.Border(r, shotBarEdge, 0.5, 10)
 
 	// The part of the frozen picture around the pointer, scaled up.
 	cx, cy := c.X-d.Bounds.X, c.Y-d.Bounds.Y
@@ -396,7 +408,7 @@ func (s *shotSession) drawMagnifier(p *ui.Painter, d *shotDisplay) {
 	p.Clip(dst, 0, func() {
 		p.ImageRegion(d.bitmap, src, dst, ui.ImageOptions{})
 	})
-	p.Stroke(dst, ui.RGBA(255, 255, 255, 0.18), 0, 0.5)
+	p.Border(dst, style.RGBA(255, 255, 255, 0.18), 0.5, 0)
 	p.Line(dst.X+dst.W/2, dst.Y, dst.X+dst.W/2, dst.Y+dst.H, 1, theme.Accent)
 	p.Line(dst.X, dst.Y+dst.H/2, dst.X+dst.W, dst.Y+dst.H/2, 1, theme.Accent)
 
@@ -410,7 +422,8 @@ func (s *shotSession) drawMagnifier(p *ui.Painter, d *shotDisplay) {
 	if s.hasSel {
 		label = fmt.Sprintf("%d, %d · %d × %d", c.X, c.Y, w, h)
 	}
-	p.Text(r.X+pad, r.Y+imgH+4, label, 10.5, theme.Ink2)
+	layout := p.ShapeText(label, style.FontSize(10.5), 0)
+	p.Text(layout, r.X+pad, r.Y+imgH+4, theme.Ink2)
 }
 
 // shotToolIcon is the toolbar's glyph for a tool.

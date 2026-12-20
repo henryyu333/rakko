@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/aiusage"
@@ -268,10 +269,10 @@ func dragRail(t *testing.T, view *ui.Tester, label string, from, to float32) {
 		t.Fatalf("no %q rail on screen; texts %v", label, view.Texts())
 	}
 	cy := r.Y + r.H/2
-	view.Press(r.X+r.W*from, cy)
-	view.Move(r.X+r.W*(from+to)/2, cy)
-	view.Move(r.X+r.W*to, cy)
-	view.Release(r.X+r.W*to, cy)
+	view.PressButton(ui.Point{X: r.X + r.W*from, Y: cy}, 0, 1)
+	view.MoveTo(ui.Point{X: r.X + r.W*(from+to)/2, Y: cy})
+	view.MoveTo(ui.Point{X: r.X + r.W*to, Y: cy})
+	view.ReleaseButton(ui.Point{X: r.X + r.W*to, Y: cy}, 0)
 }
 
 // seekTarget parses the "seek <seconds>" the stub helper received.
@@ -368,7 +369,12 @@ func TestToolsMusicCardIsTheFullPlayer(t *testing.T) {
 func TestToolsMusicCardEditingKeepsThePlayer(t *testing.T) {
 	a, view, vol, _ := musicCardRakko(t)
 	p := a.toolsPage()
-	p.EditingMode = true
+	if err := view.Click(a.appLoc().ToolsEdit()); err != nil {
+		t.Fatalf("edit button: %v", err)
+	}
+	if !p.EditingMode {
+		t.Fatal("edit button did not enter editing")
+	}
 	view.Frame()
 	view.Frame()
 	for _, label := range []string{"播放进度", "音量", "上一首", "下一首"} {
@@ -406,7 +412,7 @@ func TestPinnedMusicCardShowsTheFullPlayer(t *testing.T) {
 		edge: pinFree, expanded: true,
 		frame: mygo.Rectangle{Width: pinCardW2, Height: pinCardH},
 	})
-	view := ui.NewTester(func(c *ui.Context) { it.view(c) }, pinCardW2, pinCardH)
+	view := newRealTester(func() { it.view() }, float32(pinCardW2), float32(pinCardH))
 	view.Frame()
 	view.Frame()
 	for _, label := range []string{"播放进度", "音量", "上一首", "暂停", "下一首"} {
@@ -488,7 +494,7 @@ func TestDropSnapshotClearsWhenPanelCloses(t *testing.T) {
 	defer st.Close()
 	a := &rakko{store: st, dataDir: t.TempDir(), settings: settings.Default()}
 	a.trayFeature().SetZoneForTest([]string{"/tmp/a.pdf"}, apptray.ClassPDFs, true)
-	_ = ui.NewTester(a.view, sheetW, panelTestH)
+	_ = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if len(a.trayFeature().DropFiles()) != 0 {
 		t.Fatalf("a closed panel kept %v", a.trayFeature().DropFiles())
 	}
@@ -498,9 +504,9 @@ func TestDropSnapshotClearsWhenPanelCloses(t *testing.T) {
 // so no two of them may draw the same glyph.
 func TestPageIconsDiffer(t *testing.T) {
 	render := func(icon *ui.SVG) []byte {
-		return ui.NewTester(func(c *ui.Context) {
-			ui.Column(c.Key("icon-col")).FillWidth().FillHeight().Center().Children(func() {
-				ui.Icon(c, icon).Size(20, 20).TextColor(ink)
+		return newRealTester(func() {
+			ui.Column().Key("icon-col").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(icon).Style(style.Width(20), style.Height(20), style.TextColor(ink))
 			})
 		}, 20, 20).Image().Pix
 	}
@@ -537,10 +543,10 @@ func TestCardRingLeadCentersGlyph(t *testing.T) {
 	a := &rakko{}
 	const size = 26
 	glyph := symbol(`<rect x="6" y="6" width="12" height="12"/>`)
-	view := ui.NewTester(func(c *ui.Context) {
-		card := ui.Box(c.Key("card")).Size(size, size)
-		a.playerFeature().Cards().RingLead(c, card, "ring", size, 0, apptools.Idle, glyph)
-	}, size, size)
+	view := newRealTester(func() {
+		card := ui.Box().Key("card").Style(style.Width(size), style.Height(size))
+		a.playerFeature().Cards().RingLead(card, "ring", size, 0, apptools.Idle, glyph)
+	}, float32(size), float32(size))
 	view.Frame()
 	view.Advance(300 * time.Millisecond)
 	view.Frame()
@@ -600,11 +606,11 @@ func TestPinnedCardIgnoresPanelDrag(t *testing.T) {
 		w := pinCardWidth(id, 1)
 		it := &pinItem{owner: a, cardID: id, span: 1, rows: 1, cardW: w, edge: pinFree, expanded: true,
 			frame: mygo.Rectangle{Width: w, Height: pinCardH}}
-		clean := ui.NewTester(it.view, w, pinCardH).Image()
+		clean := newRealTester(it.view, float32(w), float32(pinCardH)).Image()
 
 		a.dragging = true
 		a.trayFeature().SetZoneForTest([]string{"/tmp/a.pdf"}, apptray.ClassPDFs, true)
-		tr := ui.NewTester(it.view, w, pinCardH)
+		tr := newRealTester(it.view, float32(w), float32(pinCardH))
 		tr.Frame()
 		if tr.HasText("1 个 PDF") || tr.HasText("1 项") {
 			t.Fatalf("the pinned %s card shows the panel drag's count", id)
@@ -619,12 +625,19 @@ func TestPinnedCardIgnoresPanelDrag(t *testing.T) {
 // quota answers: the fixture is switched to the grid, so its own 1 × 1
 // card renders instead of the usage page.
 func usageCardFixture(t *testing.T, quotaLeft bool, codex, claude aiusage.Quota) *usageShellFixture {
+	return usageCardFixtureWith(t, quotaLeft, codex, claude, nil)
+}
+
+func usageCardFixtureWith(t *testing.T, quotaLeft bool, codex, claude aiusage.Quota, seed func(*rakko)) *usageShellFixture {
 	t.Helper()
 	fx := newUsageShellWith(t, true, func(d *appusage.Deps) {
 		d.LoadLast = func() []aiusage.Quota { return []aiusage.Quota{codex, claude} }
 	})
 	fx.a.settings.AIUsage.QuotaLeft = quotaLeft
-	fx.a.tab = pageTools
+	if seed != nil {
+		seed(fx.a)
+	}
+	fx.setTab(pageTools)
 	fx.view.Frame()
 	return fx
 }
@@ -634,12 +647,12 @@ func usageCardFixture(t *testing.T, quotaLeft bool, codex, claude aiusage.Quota)
 func usageCardBodyImage(t *testing.T, a *rakko) *image.RGBA {
 	t.Helper()
 	w, h := int(apptools.ColW(1)), apptools.CellH
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Size(float32(w), float32(h)).Background(ui.RGB(10, 10, 12)).Children(func() {
-			card := ui.Column(c).Size(float32(w), float32(h))
-			a.toolUsageBody(c, card, 1, apptools.SurfacePanel)
+	view := newRealTester(func() {
+		ui.Column().Style(style.Width(float32(w)), style.Height(float32(h)), style.Background(style.RGB(10, 10, 12))).Children(func() {
+			card := ui.Column().Style(style.Width(float32(w)), style.Height(float32(h)))
+			a.toolUsageBody(card, 1, apptools.SurfacePanel)
 		})
-	}, w, h)
+	}, float32(w), float32(h))
 	view.Frame()
 	return view.Image()
 }
@@ -679,10 +692,10 @@ func TestToolUsageCard1x1DrawsNoText(t *testing.T) {
 	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.Local)
 	fx := usageCardFixture(t, false,
 		okQuota(aiusage.ToolCodex, "Plus", now), okQuota(aiusage.ToolClaude, "Pro", now))
-	view := ui.NewTester(func(c *ui.Context) {
-		card := ui.Column(c).Size(apptools.ColW(1), float32(apptools.CellH))
-		fx.a.toolUsageBody(c, card, 1, apptools.SurfacePanel)
-	}, int(apptools.ColW(1)), apptools.CellH)
+	view := newRealTester(func() {
+		card := ui.Column().Style(style.Width(apptools.ColW(1)), style.Height(float32(apptools.CellH)))
+		fx.a.toolUsageBody(card, 1, apptools.SurfacePanel)
+	}, float32(int(apptools.ColW(1))), float32(apptools.CellH))
 	if texts := view.Texts(); len(texts) > 0 {
 		t.Fatalf("the 1 × 1 AI 用量 card must draw no text; texts=%v", texts)
 	}
@@ -738,7 +751,7 @@ func TestToolUsageCardHintFollowsQuotaLeft(t *testing.T) {
 		if !ok {
 			t.Fatalf("left=%v: the card has no box to hover", tc.left)
 		}
-		fx.view.Move(r.X+r.W/2, r.Y+r.H/2)
+		fx.view.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		fx.view.Advance(700 * time.Millisecond)
 		tips := 0
 		for _, s := range fx.view.Texts() {
@@ -762,8 +775,9 @@ func TestToolUsageWideCardShowsRemaining(t *testing.T) {
 	codex := windowUsed(okQuota(aiusage.ToolCodex, "Plus", now), 0, 20)
 	claude := windowUsed(okQuota(aiusage.ToolClaude, "Pro", now), 0, 50)
 	claude = windowUsed(claude, 1, 90) // weekly remaining 10%, tighter than the 5-hour 50%
-	fx := usageCardFixture(t, false, codex, claude)
-	fx.a.toolsLay = &layout.Layout{Version: layout.Version, Cards: []layout.Card{{ID: "usage", Span: 2, Rows: 1}}}
+	fx := usageCardFixtureWith(t, false, codex, claude, func(a *rakko) {
+		a.toolsLay = &layout.Layout{Version: layout.Version, Cards: []layout.Card{{ID: "usage", Span: 2, Rows: 1}}}
+	})
 	fx.view.Frame()
 	fx.view.Frame()
 	// The exact string belongs to the hero row's own label, not to the

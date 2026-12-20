@@ -146,6 +146,8 @@ func (f *Feature) cancelUpdateCheck() {
 // changes nothing the user sees: no window, no prompt, no silent
 // install — the version stays as the ordinary offer it announced.
 func (f *Feature) checkedUpdate(user bool, up *mygo.Update, err error) {
+	defer f.bumpUpdateView()
+	defer f.syncUpdateProgress()
 	f.updateChecking = false
 	f.updateCheckCancel = nil
 	dead := f.updateCheckDead
@@ -323,6 +325,7 @@ func (f *Feature) installUpdate(quiet bool) {
 	f.updateInstalling, f.updateProgress = true, 0
 	f.updateBytes, f.updateTotal = 0, 0
 	f.updateInstallQuiet = quiet
+	f.syncUpdateProgress()
 	// Settings' 检查更新 row greys out the moment an install owns the
 	// state; the progress callback repaints again as the bytes arrive.
 	f.host.RepaintPrefs()
@@ -347,6 +350,7 @@ func (f *Feature) installUpdate(quiet bool) {
 				if f.updateInstalling {
 					f.updateBytes, f.updateTotal = n, total
 					f.updateProgress = float64(n) / float64(total)
+					f.syncUpdateProgress()
 					if !f.updateInstallQuiet {
 						f.host.InvalidatePanel()
 					}
@@ -378,6 +382,8 @@ func (f *Feature) cancelUpdateInstall() {
 
 // installedUpdate records an install's outcome on the main thread.
 func (f *Feature) installedUpdate(up *mygo.Update, err error) {
+	defer f.bumpUpdateView()
+	defer f.syncUpdateProgress()
 	f.updateInstalling, f.updateProgress = false, 0
 	f.updateInstallCancel = nil
 	// No half-downloaded bytes survive any outcome: the settings row and
@@ -502,26 +508,33 @@ func (f *Feature) updateStatus() string {
 // setAutoCheckUpdates saves the autoCheckUpdates preference through the
 // single applySettings path and, when it was just turned on, checks at the
 // next monitor tick instead of waiting a day.
-func (f *Feature) setAutoCheckUpdates(on bool) {
+func (f *Feature) setAutoCheckUpdates(on bool) bool {
 	if f.host.Settings().AutoCheckUpdates == on {
-		return
+		return true
 	}
 	if !f.host.UpdateSettings(func(s *settings.Settings) { s.AutoCheckUpdates = on }) {
-		return
+		return false
 	}
 	if on {
 		f.updateNext = time.Now()
 	}
+	return true
 }
 
 // setUpdateAutoInstall saves the 以后自动下载并安装更新 preference through
 // the single applySettings path, from the found window's checkbox and the
 // Settings row alike.
-func (f *Feature) setUpdateAutoInstall(on bool) {
+func (f *Feature) setUpdateAutoInstall(on bool) bool {
 	if f.host.Settings().UpdateAutoInstall == on {
-		return
+		return true
 	}
-	f.host.UpdateSettings(func(s *settings.Settings) { s.UpdateAutoInstall = on })
+	if !f.host.UpdateSettings(func(s *settings.Settings) { s.UpdateAutoInstall = on }) {
+		return false
+	}
+	if v := f.updateViewState; v != nil {
+		v.auto.Set(on)
+	}
+	return true
 }
 
 // skipUpdateVersion is the found window's 跳过这个版本: the version is
@@ -626,9 +639,10 @@ func (f *Feature) updateWinSize(stage updateStage) (w, h int) {
 // arrives.
 func (f *Feature) updateSetStage(stage updateStage) {
 	if stage == updateStageFound && f.updateWinStage != updateStageFound {
-		f.updateNotes = ui.ScrollState{}
+		f.updateNotes = ui.NewScrollState()
 	}
 	f.updateWinStage = stage
+	f.bumpUpdateView()
 	if f.updateWin == nil {
 		return
 	}

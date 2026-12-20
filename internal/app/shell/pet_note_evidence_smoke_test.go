@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	appcompanion "rakko/internal/app/companion"
 	appprefs "rakko/internal/app/prefs"
@@ -220,7 +219,7 @@ func TestSmokePetDesktop(t *testing.T) {
 	var lines []string
 	if problem := onMainProblem(func() string {
 		_, frame, _ := a.companionFeature().PetFrameForTest()
-		view := ui.NewTester(a.companionFeature().ViewForTest, frame.Width, frame.Height)
+		view := newRealTester(a.companionFeature().ViewForTest, float32(frame.Width), float32(frame.Height))
 		view.Frame()
 		if err := view.RightClick("海獭"); err != nil {
 			return fmt.Sprintf("the otter's menu did not open: %v", err)

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/textfit"
@@ -139,7 +140,7 @@ func (f *feedback) up(now time.Time) bool {
 }
 
 // color is the status colour of what it says.
-func (f *feedback) color() ui.Color {
+func (f *feedback) color() s.Color {
 	switch {
 	case f.live:
 		return fbOrange
@@ -282,12 +283,12 @@ func (f *feedback) capsule(baseW, baseH float32) (w, h float32) {
 }
 
 // measure is the width the text needs at the capsule's 12pt semibold.
-func (f *feedback) measure(c *ui.Context) float32 {
+func (f *feedback) measure() float32 {
 	if f.text == "" {
 		return 0
 	}
-	w, _ := c.MeasureText(0, ui.Span{Text: f.text, Size: 12, Weight: 600})
-	return w
+	l := ui.ShapeText(f.text, s.Of(s.FontSize(12), s.FontWeight(600)), 0)
+	return l.Width
 }
 
 // measureFallback keeps the capsule sane before any frame has measured the
@@ -360,12 +361,10 @@ func (a *rakko) capsuleUp(now time.Time) bool {
 	return !a.visible && a.progress <= 0.01 && !a.peeking && !a.appsOn() &&
 		!(a.dragging && !a.ownDrag) && up
 }
-func (f *feedback) schedule(c *ui.Context, now time.Time) {
+func (f *feedback) schedule(now time.Time, wake func()) {
+	c := ui.Current()
 	if t := f.settle(now); !t.IsZero() {
-		c.After(max(t.Sub(now), 0) + 10*time.Millisecond)
-	}
-	if f.animating(now, c.Preferences().ReduceMotion) {
-		c.AnimationFrame()
+		c.After(max(t.Sub(now), 0)+10*time.Millisecond, wake)
 	}
 }
 

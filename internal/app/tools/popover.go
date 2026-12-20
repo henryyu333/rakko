@@ -5,6 +5,7 @@ package tools
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/l10n"
@@ -16,7 +17,7 @@ import (
 
 // sysmonPopoverOverlay draws the 300pt hover detail popover over the tools
 // page overlay layer so it is never cropped by the grid scroll viewport.
-func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
+func (p *Page) sysmonPopoverOverlay(live bool) {
 	a := p.host
 	if !live || p.EditingMode || p.Menu != nil || p.Press != nil || p.RS != nil {
 		p.SysmonPopOpen = false
@@ -71,7 +72,7 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 
 	var snap sysmon.Snapshot
 	var hist sysmon.History
-	l := l10n.Loc(c)
+	l := l10n.Loc()
 	focus := settings.SysMonMetricCPU
 	sortBy := settings.SysMonMetricCPU
 	if p.f != nil {
@@ -88,11 +89,22 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 	}
 	innerW := popW - 2*padH
 
-	pop := ui.Column(c.Key("sysmon-pop")).Absolute().Left(popX).Top(popY).Width(popW).
-		Radius(CardRadius).Background(surfaceRaise).Border(0.5, theme.PopoverEdge).
-		Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.55)).
-		Padding(padV, padH, padV, padH).Gap(gap)
-	_, _, popOver := pop.PointerPosition()
+	pop := ui.Column().Key("sysmon-pop").Style(style.Position(style.Absolute), style.Left(popX), style.Top(popY), style.Width(popW), style.Radius(CardRadius), style.Background(surfaceRaise), style.BorderWidth(0.5), style.BorderColor(theme.PopoverEdge), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: style.RGBA(0, 0, 0, 0.55)}), style.Padding(padV, padH, padV, padH), style.Gap(gap))
+	pop.OnHover(func(in bool) {
+		if in == p.SysmonPopHovered {
+			return
+		}
+		p.SysmonPopHovered = in
+		if in {
+			p.SysmonPopOpen = true
+		} else if !p.SysmonHoveredThisFrame {
+			p.SysmonPopOpen = false
+		}
+		if p.f != nil {
+			p.f.SysMon().SetPopoverOpen(p.SysmonPopOpen)
+		}
+		p.bumpTick()
+	})
 
 	pop.Children(func() {
 		// 1. Focus pills + active reading
@@ -142,8 +154,8 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 		if compact {
 			hdrH = 18
 		}
-		ui.Row(c.Key("pop-hdr")).FillWidth().Height(hdrH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c.Key("pop-tabs")).Gap(3).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("pop-hdr").Style(style.Width(style.Fill), style.Height(hdrH), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			ui.Row().Key("pop-tabs").Style(style.Gap(3), style.Align(style.Center)).Children(func() {
 				tabs := []struct {
 					id, label string
 				}{
@@ -153,38 +165,40 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 				}
 				for _, tab := range tabs {
 					active := focus == tab.id
-					btn := ui.ButtonBase(c.Key("pop-tab-"+tab.id)).Height(hdrH).Radius(6).
-						Padding(0, 7, 0, 7).Center().Label(tab.label)
+					btnAttrs := []style.Attr{style.Height(hdrH), style.Radius(6), style.Padding(0, 7, 0, 7), style.Align(style.Center), style.Justify(style.Center)}
 					fg := ink2
 					if active {
-						btn.Background(fill2)
+						btnAttrs = append(btnAttrs, style.Background(fill2))
 						fg = ink
-					} else if btn.Hovered() {
-						btn.Background(fill1)
-						fg = ink
+					} else {
+						btnAttrs = append(btnAttrs, style.Background(style.Transparent), style.Hover(style.Background(fill1)))
 					}
+					btn := ui.ButtonBase().Key("pop-tab-" + tab.id).Style(btnAttrs...).Label(tab.label)
 					btn.Children(func() {
-						textfit.FitText(c, tab.label, 10.5, 600, 68).TextColor(fg)
+						textfit.FitText(tab.label, 10.5, 600, 68).Style(style.TextColor(fg))
 					})
-					if btn.Clicked() && p.f != nil {
-						p.f.SysMon().SetFocusTab(tab.id)
+					if p.f != nil {
+						btn.OnClick(func() {
+							p.f.SysMon().SetFocusTab(tab.id)
+							p.notify()
+						})
 					}
 				}
 			})
-			SysMonFitText(c, heroStr, 13, 10, 600, "tnum", max(50, innerW-146)).TextColor(heroCol)
+			SysMonFitText(heroStr, 13, 10, 600, "tnum", max(50, innerW-146)).Style(style.TextColor(heroCol))
 		})
 
 		// 2. 60s area chart + axis
-		ui.Column(c.Key("pop-chart-grp")).FillWidth().Gap(2).Children(func() {
-			SysMonSparkline(c, "pop-chart", chartVals, chartMax, chartCol, true, 1.5).FillWidth().Height(chartH)
-			ui.Row(c.Key("pop-axis")).FillWidth().Height(11).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				textfit.FitText(c, l.SysMonWindowAgoSec(SysMonWindowSeconds(a.Settings())), 9.5, 0, 80).TextColor(ink3)
-				SysMonFitText(c, peakStr, 9.5, 8.5, 0, "tnum", innerW-76).TextColor(ink3)
+		ui.Column().Key("pop-chart-grp").Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+			SysMonSparkline("pop-chart", chartVals, chartMax, chartCol, true, 1.5).Style(style.Width(style.Fill), style.Height(chartH))
+			ui.Row().Key("pop-axis").Style(style.Width(style.Fill), style.Height(11), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				textfit.FitText(l.SysMonWindowAgoSec(SysMonWindowSeconds(a.Settings())), 9.5, 0, 80).Style(style.TextColor(ink3))
+				SysMonFitText(peakStr, 9.5, 8.5, 0, "tnum", innerW-76).Style(style.TextColor(ink3))
 			})
 		})
 
 		// 3. Memory 3-segment bar & breakdown
-		ui.Column(c.Key("pop-mem-grp")).FillWidth().Gap(2).Children(func() {
+		ui.Column().Key("pop-mem-grp").Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
 			memPair := "--"
 			memUsedStr := l.SysMonMemUsedLabel("--")
 			memCol := ink2
@@ -194,18 +208,18 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 				memUsedStr = l.SysMonMemUsedLabel(pctStr)
 				memCol = SysMonLoadColor(snap.MemPercent, ink2)
 			}
-			ui.Row(c.Key("mem-hdr")).FillWidth().Height(13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				SysMonFitText(c, l.SysMonMem()+" "+memPair, 10, 8.5, 600, "tnum", innerW-76).TextColor(ink2)
-				SysMonFitText(c, memUsedStr, 10, 8.5, 600, "tnum", 70).TextColor(memCol)
+			ui.Row().Key("mem-hdr").Style(style.Width(style.Fill), style.Height(13), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				SysMonFitText(l.SysMonMem()+" "+memPair, 10, 8.5, 600, "tnum", innerW-76).Style(style.TextColor(ink2))
+				SysMonFitText(memUsedStr, 10, 8.5, 600, "tnum", 70).Style(style.TextColor(memCol))
 			})
-			ui.Box(c.Key("mem-seg")).FillWidth().Height(4).Radius(2).Background(fill2).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box().Key("mem-seg").Style(style.Width(style.Fill), style.Height(4), style.Radius(2), style.Background(fill2)).Draw(func(p *ui.Painter, r ui.Rect) {
 				if !snap.MemReady || snap.MemTotal == 0 {
 					return
 				}
 				tot := float32(snap.MemTotal)
 				seg := []struct {
 					val uint64
-					col ui.Color
+					col style.Color
 				}{
 					{snap.MemApp, ink.Alpha(0.86)},
 					{snap.MemWired, ink.Alpha(0.48)},
@@ -238,13 +252,13 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 				l.SysMonMemBreakdown(appStr, wiredStr, compStr),
 				l.SysMonMemBreakdownWin(appStr, wiredStr, compStr),
 			)
-			ui.Row(c.Key("mem-sub")).FillWidth().Height(11).AlignItems(ui.Center).Children(func() {
-				SysMonFitText(c, breakdown, 9.5, 8, 0, "tnum", innerW).TextColor(ink3)
+			ui.Row().Key("mem-sub").Style(style.Width(style.Fill), style.Height(11), style.Align(style.Center)).Children(func() {
+				SysMonFitText(breakdown, 9.5, 8, 0, "tnum", innerW).Style(style.TextColor(ink3))
 			})
 		})
 
 		// 4. Disk + optional Battery
-		ui.Row(c.Key("pop-disk")).FillWidth().Height(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Row().Key("pop-disk").Style(style.Width(style.Fill), style.Height(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			diskDetail := l.SysMonDiskDetail("--", "--", "--")
 			if snap.DiskReady {
 				diskDetail = l.SysMonDiskDetail(
@@ -257,19 +271,19 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 			if snap.Battery.Present {
 				battAvail = 52
 			}
-			SysMonFitText(c, diskDetail, 9.5, 8, 0, "tnum", innerW-battAvail-6).TextColor(ink2)
+			SysMonFitText(diskDetail, 9.5, 8, 0, "tnum", innerW-battAvail-6).Style(style.TextColor(ink2))
 			if snap.Battery.Present {
-				SysMonBatteryBadge(c, "sm-pop-batt", snap.Battery, l, 9.5, 8, 600, battAvail, ink2)
+				SysMonBatteryBadge("sm-pop-batt", snap.Battery, l, 9.5, 8, 600, battAvail, ink2)
 			}
 		})
 
 		// 5. Optional Top 3 processes (hidden in 1-row compact mode or when disabled in Settings)
 		if showProcs {
-			ui.Column(c.Key("pop-procs")).FillWidth().Gap(1).Children(func() {
-				ui.Box(c.Key("div")).FillWidth().Height(1).Background(fill1).Margin(1, 0, 3, 0)
-				ui.Row(c.Key("procs-hdr")).FillWidth().Height(15).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					textfit.FitText(c, l.SysMonTopProcs(), 10, 600, 120).TextColor(ink2)
-					ui.Row(c.Key("sort-tabs")).Gap(3).AlignItems(ui.Center).Children(func() {
+			ui.Column().Key("pop-procs").Style(style.Width(style.Fill), style.Gap(1)).Children(func() {
+				ui.Box().Key("div").Style(style.Width(style.Fill), style.Height(1), style.Background(fill1), style.Margin(1, 0, 3, 0))
+				ui.Row().Key("procs-hdr").Style(style.Width(style.Fill), style.Height(15), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+					textfit.FitText(l.SysMonTopProcs(), 10, 600, 120).Style(style.TextColor(ink2))
+					ui.Row().Key("sort-tabs").Style(style.Gap(3), style.Align(style.Center)).Children(func() {
 						for _, st := range []struct {
 							id, label string
 						}{
@@ -277,20 +291,21 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 							{settings.SysMonMetricMem, l.SysMonMem()},
 						} {
 							active := sortBy == st.id
-							btn := ui.ButtonBase(c.Key("sort-"+st.id)).Height(15).Radius(4).
-								Padding(0, 5, 0, 5).Center().Label(l.SysMonTopProcs() + " · " + st.label)
+							btnAttrs := []style.Attr{style.Height(15), style.Radius(4), style.Padding(0, 5, 0, 5), style.Align(style.Center), style.Justify(style.Center)}
 							fg := ink3
 							if active {
-								btn.Background(fill2)
+								btnAttrs = append(btnAttrs, style.Background(fill2))
 								fg = ink
-							} else if btn.Hovered() {
-								fg = ink2
 							}
+							btn := ui.ButtonBase().Key("sort-" + st.id).Style(btnAttrs...).Label(l.SysMonTopProcs() + " · " + st.label)
 							btn.Children(func() {
-								textfit.FitText(c, st.label, 9.5, 600, 48).TextColor(fg)
+								textfit.FitText(st.label, 9.5, 600, 48).Style(style.TextColor(fg))
 							})
-							if btn.Clicked() && p.f != nil {
-								p.f.SysMon().SetProcSort(st.id)
+							if p.f != nil {
+								btn.OnClick(func() {
+									p.f.SysMon().SetProcSort(st.id)
+									p.notify()
+								})
 							}
 						}
 					})
@@ -300,14 +315,13 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 					procs = snap.TopMem
 				}
 				for i := range 3 {
-					ui.Row(c.Key(fmt.Sprintf("pr-%d", i))).FillWidth().Height(13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Children(func() {
+					ui.Row().Key(fmt.Sprintf("pr-%d", i)).Style(style.Width(style.Fill), style.Height(13), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
 						if i < len(procs) {
 							pr := procs[i]
-							ui.Text(c, pr.Name).SingleLine().Ellipsis("…").FontSize(10).
-								TextColor(ink).Grow(1).MinWidth(0)
-							SysMonFitText(c, FormatProcMetric(pr, sortBy), 10, 8.5, 500, "tnum", 52).TextColor(ink2)
+							ui.Text(pr.Name).Style(style.SingleLine(true), style.Ellipsis("…"), style.FontSize(10), style.TextColor(ink), style.Grow(1), style.MinWidth(0))
+							SysMonFitText(FormatProcMetric(pr, sortBy), 10, 8.5, 500, "tnum", 52).Style(style.TextColor(ink2))
 						} else if i == 0 {
-							ui.Text(c, "--").SingleLine().FontSize(10).TextColor(ink3)
+							ui.Text("--").Style(style.SingleLine(true), style.FontSize(10), style.TextColor(ink3))
 						}
 					})
 				}
@@ -315,12 +329,11 @@ func (p *Page) sysmonPopoverOverlay(c *ui.Context, live bool) {
 		}
 	})
 
-	if tentative && !popOver {
-		p.SysmonPopHovered = false
-		p.SysmonPopOpen = false
+	_ = tentative
+	if p.SysmonPopOpen || p.SysmonHoveredThisFrame {
+		p.SysmonPopOpen = true
 	} else {
-		p.SysmonPopHovered = popOver
-		p.SysmonPopOpen = p.SysmonHoveredThisFrame || popOver
+		p.SysmonPopHovered = false
 	}
 	if p.f != nil {
 		p.f.SysMon().SetPopoverOpen(p.SysmonPopOpen)

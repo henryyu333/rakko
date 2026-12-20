@@ -7,16 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/transfer"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appprefs "rakko/internal/app/prefs"
 	apptray "rakko/internal/app/tray"
 	"rakko/internal/icons"
 	"rakko/internal/l10n"
-	"rakko/internal/paint"
-	"rakko/internal/platform"
 	"rakko/internal/selection"
 	"rakko/internal/store"
 	"rakko/internal/textfit"
@@ -77,14 +74,14 @@ var panelTheme = func() *ui.Theme {
 	t.AccentPressed = accent.Alpha(0.65)
 	t.Selection = accent.Alpha(0.35)
 	t.Focus = accent.Alpha(0.6)
-	t.Background = ui.Transparent
+	t.Background = s.Transparent
 	// Tooltips (the ear icons' names) take Inverse/InverseText, which
 	// otherwise fall back to Text on Background — ink on transparent, a
 	// blank white tip. A raised dark chip reads on the black panel.
-	t.Inverse = ui.Hex("#2C2C2E")
+	t.Inverse = s.Hex("#2C2C2E")
 	t.InverseText = ink
 	t.FontSize = 13
-	t.Scrollbar = ui.RGBA(255, 255, 255, 0.20)
+	t.Scrollbar = s.RGBA(255, 255, 255, 0.20)
 	t.ScrollbarWidth = 3
 	return t
 }()
@@ -97,33 +94,38 @@ var panelTheme = func() *ui.Theme {
 // width must fit the box the layout gave the element, so a label can no
 // longer pass by ending in an ellipsis. key may be nil; it is the
 // element's c.Key identity. Production pays one nil check.
-func panelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element {
+func panelLabel(key any, text string, size float32, weight int) ui.Element {
 	var t ui.Element
 	if key != nil {
-		t = ui.Text(c.Key(key), text)
+		t = ui.Text(text).Key(key)
 	} else {
-		t = ui.Text(c, text)
+		t = ui.Text(text)
 	}
-	t.SingleLine().FontSize(size)
+	attrs := []s.Attr{s.SingleLine(true), s.FontSize(size)}
 	if weight != 0 {
-		t.FontWeight(weight)
+		attrs = append(attrs, s.FontWeight(weight))
 	}
+	t.Style(attrs...)
 	if textfit.Issue != nil {
-		// Bounds is the previous frame's box: the width this text was laid
-		// out in. Zero means the element was not drawn yet.
-		if b := t.Bounds(); b.W > 0 {
-			w, h := c.MeasureText(0, ui.Span{Text: text, Size: size, Weight: weight})
-			textfit.RememberLineHeight(text, h)
+		el := t
+		ui.AfterFrame(func() {
+			b := el.Bounds()
+			if b.W <= 0 {
+				return
+			}
+			c := ui.Current()
+			l := c.ShapeText(text, s.Of(s.FontSize(size), s.FontWeight(s.Weight(weight))), 0)
+			textfit.RememberLineHeight(text, l.Height)
 			noteBox(text, b)
-			if w > b.W+0.5 {
+			if l.Width > b.W+0.5 {
 				textfit.Issue(fmt.Sprintf("%q needs %.1fpt, box is %.1fpt (size %g): the label is cut",
-					text, w, b.W, size))
+					text, l.Width, b.W, size))
 			}
-			if b.H > h*1.5 {
+			if b.H > l.Height*1.5 {
 				textfit.Issue(fmt.Sprintf("%q is %.1fpt tall for a %.1fpt line (size %g): the label wrapped",
-					text, b.H, h, size))
+					text, b.H, l.Height, size))
 			}
-		}
+		})
 	}
 	return t
 }
@@ -337,912 +339,6 @@ func (a *rakko) focusDropNow() int {
 	return int(math.Round(float64(a.focusDropOnScreen()) * float64(a.fx.focusK)))
 }
 
-// view 画三种状态：空闲（完全不可见）、探头（悬停播放器、下拉箭头或拖拽
-// 提示）、展开（纯黑面板从刘海里长出来）。单元测试里 a.win 为 nil，
-// 直接按完整展开态渲染。
-func (a *rakko) view(c *ui.Context) {
-	a.buildingView = true
-	// Grouping the index's hits is the one read several times in a pass:
-	// the sheet's target height, the view and the frame geometry all ask
-	// for the same rows.
-	a.homeRowsOK = false
-	blank := a.blankFrame
-	a.blankFrame = false
-	var glassFrame platform.NotchGlassFrame
-	if a.usesNativeNotchGlass() && !a.glassAttached {
-		a.glassAttached = platform.InstallNotchGlass(a.winH)
-		if !a.glassAttached {
-			a.nativeNotchGlass = false
-		}
-	}
-	if a.glassAttached && !a.usesNativeNotchGlass() {
-		platform.UpdateNotchGlass(a.winH, nil)
-		a.glassAttached = false
-		a.prepareNotchGlass = false
-		a.fx.resultsGlassPrepared = false
-	}
-	if a.glassAttached {
-		defer func() {
-			if blank {
-				glassFrame = platform.NotchGlassFrame{}
-			}
-			platform.UpdateNotchGlass(a.winH, &glassFrame)
-		}()
-	}
-	if !blank {
-		// Content is on the canvas again: a resize must ask for a new
-		// blank frame first.
-		a.blankReady = false
-	}
-	// idleDrawn records whether this frame left the island's resting
-	// capsule as the window's canvas: the one picture mygo would stretch
-	// into a new native frame (issue #5). Blank frames keep the previous
-	// answer — they covered that same canvas.
-	idleDrawn := false
-	defer func() {
-		a.buildingView = false
-		if a.seam().FrameTrace != nil && a.win != nil {
-			w, h := c.Size()
-			a.seam().FrameTrace(w, h, a.win.Bounds(), blank)
-		}
-		if a.seam().BlankFrameTrace != nil {
-			a.seam().BlankFrameTrace(blank)
-		}
-		if !blank {
-			a.idleIslandDrawn = idleDrawn
-		}
-		if blank && a.win != nil {
-			// The blank frame has been built; let the pass commit, then
-			// apply the resize that waited for it. Update runs on the next
-			// main-loop pass and rebuilds the content afterwards.
-			a.blankReady = true
-			if a.blankQueued {
-				a.blankQueued = false
-				a.win.Update(func() {
-					if a.win != nil && !a.win.IsDestroyed() {
-						a.syncWindowFrame()
-					}
-				})
-			}
-		}
-		if a.win != nil {
-			a.syncMainIdleCapsuleVisibility(blank)
-		}
-	}()
-	if !a.seam().MenuOpen(a) {
-		a.trayFeature().ClearMenuHold()
-	}
-	// A page that got switched off (or a stale id) must not stay current:
-	// fold back to the tray before anything reads a.tab.
-	a.normalizeTab()
-	// The tools page's box is read by the shell before the page is drawn.
-	// Load its arrangement first so the first open is sized from the
-	// layout the user really has, not the defaults.
-	if a.visible && a.currentLevel() == 2 && a.tab == pageTools {
-		_ = a.toolsLayout()
-	}
-	// The close fade has run its course: retire the view state now so the
-	// next opening starts fresh.
-	if !a.visible && !a.closeAt.IsZero() && c.Now().Sub(a.closeAt) >= closeFade {
-		a.finishClose()
-	}
-	// Selection may change while building this frame.
-	defer a.syncCopyKey()
-	if c.Shortcut(0, ui.KeyEscape) {
-		a.escape()
-	}
-	// 剪贴板标签的粘贴：⏎ 粘贴选中项，⌘1..⌘9 粘贴当前显示顺序的第 1..9 项。
-	// 只在面板开着、且停在这一页时注册，别的页、收起的面板和其他应用都收不到。
-	c.OnShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-	if a.visible && a.tab == pageClipboard {
-		// 焦点在搜索框时回车由输入框的 OnTextKey 处理（输入框先拿到方向键和
-		// 回车），焦点在别处时在这里兜底。⌘1..⌘9 输入框不注册，按键一律
-		// 路由到这里。Esc 无此需要：输入框不消费它，窗口顶部注册的 Shortcut
-		// 已经覆盖所有焦点位置。
-		if c.Shortcut(0, ui.KeyEnter) {
-			a.pasteClipSelection()
-		}
-		for i, key := range clipShortcutKeys {
-			n := i + 1
-			c.OnShortcut(ui.Cmd, key, func() { a.pasteClipIndex(n) })
-		}
-	}
-	// 托盘页选中一张图片时，⌘C 复制图片数据（文件项保持原有行为）。
-	if a.visible && a.tab == pageTray {
-		c.OnShortcut(ui.Cmd, ui.KeyC, a.copyTrayImage)
-	}
-	c.SetTheme(panelTheme)
-	// 常驻窗口是 Transparent 的：mygo 根元素默认画满主题背景，必须改成
-	// 全透明，否则整个窗口会一直盖着一块主题色灰板。
-	c.Root().Background(ui.Transparent)
-	if blank {
-		// A transparent frame before a native resize: mygo stretches the
-		// canvas that was presented when the surface changes size, so it
-		// must hold nothing (see syncWindowFrame). Keep building the whole
-		// frame — the springs and the content fade advance on it — and
-		// paint it away at the root.
-		c.Root().Opacity(0)
-	}
-	now := c.Now()
-	// What a closed panel has to say grows out of the notch (feedback.go);
-	// the text is measured before the shell is sized around it.
-	// 悬停或外来拖拽占用探头形状期间，胶囊根本没画出来：计时随让位整体
-	// 滑动（含没画过的新提示——它的时钟本来就从第一帧算起），回来后按
-	// 剩余时间继续，绝不会被静默吃掉。
-	if f := &a.fb; f.text != "" && !f.live {
-		yielded := !a.visible && a.progress <= 0.01 && (a.peeking || a.appsOn() || (a.dragging && !a.ownDrag))
-		switch {
-		case yielded && f.pausedAt.IsZero():
-			f.pausedAt = now
-		case yielded:
-			d := now.Sub(f.pausedAt)
-			f.until, f.shownAt, f.pausedAt = f.until.Add(d), f.shownAt.Add(d), now
-		case !f.pausedAt.IsZero():
-			d := now.Sub(f.pausedAt)
-			f.until, f.shownAt = f.until.Add(d), f.shownAt.Add(d)
-			f.pausedAt = time.Time{}
-		}
-	}
-	a.fb.follow(a, now)
-	if f := &a.fb; f.text != "" && f.pillW == 0 {
-		f.pillW = f.measure(c)
-	}
-	capsule := a.capsuleUp(now)
-	if capsule {
-		a.fb.schedule(c, now)
-	}
-	// The realtime queue advances here too, so a notice grows the shell on
-	// its own and folds it back when its hold ends. The countdown's alert
-	// holds the queue back: those notices wait behind it.
-	_, liveUp := a.liveNow(now, a.liveAllow() && !a.clockAlarmFree())
-	if liveUp {
-		c.After(max(a.live.until.Sub(now), 0) + 10*time.Millisecond)
-	}
-	alarmUp := a.clockAlarmUp(now)
-	openTarget, peekTarget := float32(0), float32(0)
-	if a.visible {
-		openTarget = 1
-	}
-	sysmonUp := a.sysmonWingsUp()
-	if a.peeking || a.appsOn() || capsule || liveUp || alarmUp || sysmonUp {
-		peekTarget = 1
-	}
-	// Keep one native drop target across all states. The transparent root does
-	// not paint the theme background; clipping contains every animation frame.
-	zone := ui.Column(c.Key("panel-root")).Fill().AlignItems(ui.Center).Clip()
-	nativeGlass := a.usesNativeNotchGlass()
-	if nativeGlass {
-		glassFrame.Effect = float64(a.settings.LiquidGlass.SelectedEffect())
-	}
-	nativePanelShell := nativeGlass && !a.snap.panel && !a.snap.drawn
-	prepareGlass := nativePanelShell && a.visible && !blank && a.prepareNotchGlass
-	if prepareGlass {
-		// Give the fixed-size glass a frame to lay out while still covered.
-		a.prepareNotchGlass = false
-		c.After(time.Millisecond)
-	}
-	// Draw springs at display cadence. Their last drawn values also drive
-	// native frame size and mouse pass-through.
-	openK, peekK, contentK := a.progress, a.peekProgress, float32(1)
-	if a.win == nil && !a.peeking && !(a.peekProgress > 0.01 && a.sysmonWingsUp()) {
-		openK = 1
-	}
-	sizeAnim := peekSpring
-	if a.win != nil {
-		openAnim := panelOpenSpring
-		if nativePanelShell {
-			// The reveal fits inside the fully open glass, so it cannot bounce beyond it.
-			openAnim.Spring.Bounce = 0
-		}
-		peekAnim := peekSpring
-		if openTarget == 0 {
-			openAnim = closeSpring
-			// 展开中途关闭不得带着展开速度继续往外长：反向时重置为很小的
-			// 向内初速度（临界阻尼下初速度 ≤ 0 保证壳尺寸单调变小）。
-			openAnim.Spring.Velocity = -0.5
-		} else if a.fx.openK < 1 && zone.Velocity("open") < 0 {
-			// 收起中途重新打开也不得带着收起速度继续往回缩。
-			zone.Jump("open", a.fx.openK)
-			openAnim.Spring.Velocity = 0.5
-		}
-		switch {
-		case capsule:
-			// The capsule grows with the panel's own spring. A capsule that
-			// is needed again ends any fold-back in flight.
-			peekAnim, sizeAnim = openSpring, openSpring
-			a.fb.retracting = false
-		case peekTarget == 0 && (a.fb.drawn || a.fb.retracting):
-			// The capsule leaves on a spring that never overshoots, for the
-			// whole fold — not only the fold's first frame.
-			peekAnim = retractSpring
-			a.fb.retracting = true
-		}
-		if peekTarget == 0 {
-			peekAnim.Spring.Velocity = -0.5 // 收起反向同样不带外冲速度
-		}
-		if prepareGlass {
-			openK = zone.Jump("open", 0)
-		} else if reduceMotion(c) {
-			// Reduce Motion: the shell takes its size at once and only the
-			// content fades — no spring, no overshoot, no travel.
-			openK = zone.Jump("open", openTarget)
-		} else {
-			openK = zone.AnimateTo("open", openTarget, openAnim)
-		}
-		switch {
-		case a.visible:
-			// While the panel is opening, openK drives the shell alone:
-			// freeze peek at its last drawn value so a second spring
-			// cannot fight openK or reverse the shell on reopen.
-			peekK = zone.Jump("peek", a.fx.peekK)
-		case reduceMotion(c):
-			// Reduce Motion never springs the shell: the peek form is
-			// taken at once and only its content fades.
-			peekK = zone.Jump("peek", peekTarget)
-		default:
-			peekK = zone.AnimateTo("peek", peekTarget, peekAnim)
-		}
-		// The content follows its own channel, not openK: it springs in a
-		// beat after the shell (contentSpring's 30ms delay), scales from
-		// 0.88 and un-blurs as it fades in. While the panel is not expanded
-		// the value rests at 0 — a Jump, not a spring — so every opening,
-		// fresh or out of a close in flight, starts the content from
-		// nothing instead of a stale fraction.
-		if a.visible && !prepareGlass {
-			contentK = zone.AnimateTo("content", 1, contentSpring)
-		} else {
-			contentK = zone.Jump("content", 0)
-		}
-		// AnimateTo first accounts for the time passed since the last frame
-		// along the OLD target: a close issued mid-flight would otherwise
-		// draw one more outward frame before turning. While closing, the
-		// drawn interpolation may only shrink.
-		if openTarget == 0 && openK > a.fx.openK {
-			openK = a.fx.openK
-		}
-		if peekTarget == 0 && peekK > a.fx.peekK {
-			peekK = a.fx.peekK
-		}
-		// A spring heading back to zero may overshoot its target; the shell
-		// never shrinks past the hardware notch it grows from. The rest snap
-		// stays under a point, so the fold visibly finishes instead of
-		// jumping the last points.
-		openK, peekK = max(openK, 0), max(peekK, 0)
-		if nativePanelShell {
-			openK = min(openK, 1)
-		}
-		if openK < 0.002 {
-			openK = 0
-		}
-		if peekK < 0.002 {
-			peekK = 0
-		}
-		if a.peeking || peekK == 0 {
-			a.fb.retracting = false
-		}
-	}
-	// The search drop runs on its own channel: the shell's top eases down
-	// onto the row below the menu bar while the window holds the keyboard,
-	// and back up when it lets go — never in one frame (issue #6). The frame
-	// envelope keeps the settled row for the whole session (openFrameIn), so
-	// this only moves what is drawn and hit-tested.
-	focusTarget := float32(0)
-	if a.focusMode && a.island {
-		focusTarget = 1
-	}
-	switch {
-	case a.win == nil || reduceMotion(c):
-		a.fx.focusK = zone.Jump("focus-drop", focusTarget)
-	case blank && focusTarget > 0 && a.fx.focusK <= 0.002 && openK <= 0.002:
-		// The transparent frame an opening resize waits for holds no
-		// canvas anyone sees (the resting capsule's picture draws over it),
-		// yet an AnimateTo here starts the drop's clock: the first frame
-		// that is drawn then landed already a few points into the ease —
-		// 5pt at 60Hz — and jumped off the capsule it grew out of. Keep the
-		// shell on its own row here and let the ease start on the first
-		// frame that is actually shown.
-		a.fx.focusK = zone.Jump("focus-drop", 0)
-	default:
-		a.fx.focusK = min(max(zone.AnimateTo("focus-drop", focusTarget, focusDropAnim), 0), 1)
-	}
-	// 真实窗口的彻底空闲态：刘海样式什么都不画，常驻窗口完全不可见；
-	// 灵动岛空闲时一直画那颗 120 × 30 的胶囊，让用户知道往哪儿移鼠标。
-	// 阈值与上面的静止吸附一致（亚点级），收起最后一段平滑落位、看不出跳变。
-	idle := a.win != nil && !a.visible && a.progress <= 0.01 && openK <= 0.002 && !a.peeking && !a.appsOn() && peekK <= 0.002
-	// Rakko's own drag-out never lands back on the rakko: the drop would
-	// add a second item pointing at the same file. Without a target the
-	// drag ends as if cancelled — nothing is added, the panel stays open
-	// and 拖出后从托盘移除 does not fire.
-	accepts := !a.ownDrag
-	var offer transfer.Offer
-	var over bool
-	if accepts {
-		offer, over = ui.DataDragOver(zone, apptray.DropOptions)
-	}
-	if apptray.FilesFromOffer && a.win != nil && over && !a.dragging && !a.ownDrag {
-		if active, serial := a.seam().DragState(); active {
-			if serial != a.dragSerial {
-				a.dragSerial = serial
-				a.dragOpenTools = a.visible && a.tab == pageTools
-				a.suppressed, a.inBand = false, false
-				a.trayFeature().ResetHoverOffer(serial)
-			}
-			a.dragging, a.pointerDrag = true, true
-		}
-	}
-	a.trayFeature().NoteHoverOffer(over, offer)
-	if idle {
-		// 空闲态收到内容只入库不展开：刘海样式那时窗口本就不显示，也无从
-		// 接受拖放。灵动岛的空闲胶囊一直可见，照常画下去。
-		// The mesh is the anchor: nothing else is drawn, and the frame the
-		// next state starts from is its own box.
-		a.fx.w, a.fx.h = a.anchorSize()
-		a.fx.peekW, a.fx.peekH = 0, 0
-		a.fx.peek, a.fx.openMoving, a.fx.sizeMoving, a.fb.drawn = false, false, false, false
-		a.fx.openK, a.fx.peekK = 0, 0
-		// A resting capsule is back on its own row: no keyboard, no drop.
-		a.fx.focusK = 0
-		a.snap.drawn = false // the fold out of the snap box is over
-		a.fb.clearExpired(now, true)
-		if a.island {
-			zone.Label(l10n.Loc(c).PanelExpand())
-			// The resting capsule carries no app-switch button: the
-			// switcher's entry is in the panel's navigation only.
-			// This canvas is the resting capsule; a resize now would flash
-			// its old canvas stretched (issue #5, see syncWindowFrame).
-			idleDrawn = true
-		} else {
-			a.syncMousePassThrough()
-			if accepts {
-				if drop, ok := ui.DropData(zone, apptray.DropOptions); ok {
-					a.trayFeature().AcceptDrop(drop.Data)
-				}
-			}
-			// The notch style draws nothing when idle: the canvas is
-			// already blank, so a resize may land on it directly. macOS
-			// relies on its hardware housing, and Windows leaves the top
-			// edge clear until hover or a live activity appears.
-			blank = true
-			return
-		}
-	}
-	peeked := a.peeking || peekK > 0.01
-	// A closing panel keeps the view it had for the content's 120 ms fade;
-	// finishClose retires that state once the fade is over. Headless test
-	// views always draw the expanded state.
-	closeK := float32(0)
-	switch {
-	case a.win == nil:
-		// Headless test surfaces draw the content unless a peek is being
-		// inspected.
-		if a.visible || (!a.peeking && !(a.peekProgress > 0.01 && a.sysmonWingsUp())) {
-			closeK = 1
-		}
-	case a.visible:
-		closeK = 1
-	case !a.closeAt.IsZero():
-		if e := now.Sub(a.closeAt); e < closeFade {
-			// The fade starts where the content was drawn: an opening cut
-			// short dims from its own opacity instead of flashing to full.
-			closeK = a.closeFrom * (1 - float32(e)/float32(closeFade))
-		}
-	}
-	expanded := closeK > 0
-	a.fx.revealK = 0
-	closing := !a.visible && openK > 0
-	// The drop zone's file snapshot runs before anything is laid out so
-	// the panel already shows the zone on the frame it appears.
-	if a.visible {
-		a.trayFeature().Snap(over)
-		// A file drag over the island opens the sheet on the tray page: the
-		// drop zone lives there, and the island cannot show it.
-		if a.trayFeature().ZoneOn() && len(a.trayFeature().DropFiles()) > 0 && a.currentLevel() == 1 {
-			if a.prefsFeature().OnboardingPending() {
-				// The guide keeps the panel: the zone opens on its page,
-				// not the tray the drag would otherwise land on.
-				a.tabFrom, a.tab = pageOnboarding, pageOnboarding
-			} else {
-				a.tabFrom, a.tab = pageTray, pageTray
-			}
-			a.setLevel(2)
-		}
-	} else {
-		// The panel draws no cells while it is closed, so nothing holds
-		// the drag's picture: a set left here would dim the tools page the
-		// next time it opens.
-		a.trayFeature().ResetZone()
-	}
-	// The two levels: levelK springs between the island (0) and the sheet
-	// (1). A fresh opening at the sheet is a jump — the open spring alone
-	// takes the notch to the sheet, so no island shape flashes on the way.
-	levelTarget := float32(0)
-	if a.currentLevel() == 2 {
-		levelTarget = 1
-	}
-	levelK := levelTarget
-	if a.win != nil {
-		freshOpen := a.fx.openK == 0 && a.fx.levelK == 0 && levelTarget == 1
-		if a.jumpLevel || freshOpen {
-			levelK = zone.Jump("level", levelTarget)
-			a.jumpLevel = false
-		} else {
-			if reduceMotion(c) {
-				levelK = zone.Jump("level", levelTarget)
-			} else {
-				levelK = zone.AnimateTo("level", levelTarget, levelSpring)
-			}
-		}
-	}
-	levelK = min(max(levelK, 0), 1)
-	a.fx.levelK = levelK
-	// The hover shape springs between its forms (chevron, drop pill,
-	// wings, capsule) when it changes while shown, e.g. a drag starting.
-	// A fold is subtract-only: while the peek closes (peekTarget 0), the
-	// shape freezes at what is actually drawn — re-aiming at the live
-	// peekSize() answer would grow the folding shell toward a track's
-	// wings before it could shrink.
-	peekW, peekH := a.peekSize()
-	if a.win != nil {
-		if expanded {
-			// Opening uses one fixed peek shape so its morph cannot fight
-			// openK. Closing instead follows the current track/drag state.
-			if a.fx.peekK > 0 && a.fx.peekW > 0 && a.fx.peekH > 0 {
-				peekW, peekH = a.fx.peekW, a.fx.peekH
-			}
-			peekW = zone.Jump("peek-w", peekW)
-			peekH = zone.Jump("peek-h", peekH)
-		} else {
-			switch {
-			case closing:
-				// Panel fold: the peek shape follows the live track/drag
-				// state on the way down.
-				peekW = zone.AnimateTo("peek-w", peekW, closeSpring)
-				peekH = zone.AnimateTo("peek-h", peekH, closeSpring)
-			case peekTarget == 0 && a.fx.peekW > 0 && a.fx.peekH > 0:
-				// Peek folding to the notch is subtract-only: pin the
-				// drawn shape. Jump, not AnimateTo — AnimateTo keeps an
-				// outward velocity and grew the shell past its drawn
-				// size when the pointer left mid-morph.
-				peekW = zone.Jump("peek-w", a.fx.peekW)
-				peekH = zone.Jump("peek-h", a.fx.peekH)
-			case a.dragging && !a.ownDrag && !a.dropHot && (a.fx.peekW > peekW || a.fx.peekH > peekH):
-				// An incoming drag outside the drop band owns the hint
-				// shape. A fold remnant pinned mid-morph (e.g. the hover
-				// wings still growing when the drag began) rides the
-				// re-rising shell past the menu bar for the whole
-				// morph — the "notch flashes" bug. The drag's shape
-				// never morphs, so snap the channels: the drawn shell
-				// may only shrink from here.
-				peekW = zone.Jump("peek-w", peekW)
-				peekH = zone.Jump("peek-h", peekH)
-			case reduceMotion(c):
-				// Reduce Motion: the hover shape takes its new size at
-				// once; only its content fades (peekView draws it by
-				// peekK, which is a jump in this mode).
-				peekW = zone.Jump("peek-w", peekW)
-				peekH = zone.Jump("peek-h", peekH)
-			case a.fx.peekK <= 0.002 && !a.fx.peek:
-				// Nothing of the peek shape is on screen yet (the shell is
-				// still the capsule): take the shape whole and let peekK
-				// carry the morph out of the capsule on one spring. Springing
-				// the shape and the reveal together made the shell's height
-				// dip while its width grew — the old chevron's body relaxing
-				// to the wings' on the way out — and the width grew a point
-				// at a time under the envelope's feet.
-				peekW = zone.Jump("peek-w", peekW)
-				peekH = zone.Jump("peek-h", peekH)
-			default:
-				peekW = zone.AnimateTo("peek-w", peekW, sizeAnim)
-				peekH = zone.AnimateTo("peek-h", peekH, sizeAnim)
-			}
-		}
-	}
-	a.fx.peekW, a.fx.peekH = peekW, peekH
-	a.fx.sizeMoving = a.win != nil && (!zone.Settled("peek-w") || !zone.Settled("peek-h"))
-	// The search bar's width, the results sheet under it and the page
-	// capsule spring on their own channels; the shell reads the bar's
-	// drawn width (shellSize), the frame and the hit test the sheet's.
-	homeTarget, resultsTarget, navTarget := a.homeBoxW(), a.resultsTargetH(), float32(0)
-	hasQuery := strings.TrimSpace(a.homeQuery) != ""
-	nativeResults := nativeGlass && expanded && hasQuery && !blank
-	prepareResultsGlass := nativeResults && resultsTarget > 0 && !a.fx.resultsGlassPrepared
-	if prepareResultsGlass {
-		// Lay out the target-size backdrop while the result rows are still covered.
-		c.After(time.Millisecond)
-	}
-	if a.visible && !prepareGlass && !(a.snap.panel || a.snap.drawn) && !a.prefsFeature().OnboardingPending() {
-		navTarget = 1
-	}
-	homeWd, resultsH, navK := homeTarget, resultsTarget, navTarget
-	if a.win != nil {
-		if reduceMotion(c) || !expanded || a.fx.homeW == 0 {
-			homeWd = zone.Jump("home-w", homeTarget)
-		} else {
-			homeWd = zone.AnimateTo("home-w", homeTarget, levelSpring)
-		}
-		jumpBelow := reduceMotion(c) || a.fx.openK == 0
-		if jumpBelow {
-			// Just opening (the last frame was still folded): the channels
-			// start at their targets instead of a spring a hidden window
-			// froze mid-flight leaking into this open.
-			navK = zone.Jump("nav", navTarget)
-		} else {
-			navK = zone.AnimateTo("nav", navTarget, contentSpring)
-		}
-		switch {
-		case prepareResultsGlass:
-			resultsH = zone.Jump("results-h", 0)
-		case jumpBelow:
-			resultsH = zone.Jump("results-h", resultsTarget)
-		default:
-			resultsH = zone.AnimateTo("results-h", resultsTarget, levelSpring)
-		}
-		resultsH, navK = max(resultsH, 0), min(max(navK, 0), 1)
-		if !a.visible {
-			// A closing panel takes its hung shapes in with its content.
-			navK = min(navK, closeK)
-		}
-	}
-	a.fx.resultsGlassPrepared = nativeResults && (resultsTarget > 0 || resultsH > 0.5)
-	a.fx.homeW, a.fx.resultsH, a.fx.navK = homeWd, resultsH, navK
-	// A page's own box can change under an open shell: the tools page
-	// grows with its cards and the home page widens to its lyrics. The
-	// size follows on the level's 300 ms curve (design §2), so the shell
-	// opens from the notch around that page and never jumps while the
-	// user adds or removes a card.
-	pageW, pageH := a.pageShellW(), a.pageShellH()
-	if a.win == nil || reduceMotion(c) || !expanded || !a.visible ||
-		openK == 0 || a.fx.pageW <= 0 || a.fx.pageH <= 0 {
-		pageW = zone.Jump("page-w", pageW)
-		pageH = zone.Jump("page-h", pageH)
-	} else {
-		pageW = zone.AnimateTo("page-w", pageW, levelSpring)
-		pageH = zone.AnimateTo("page-h", pageH, levelSpring)
-	}
-	a.fx.pageW, a.fx.pageH = pageW, pageH
-	// 刘海壳尺寸在三态间插值：硬件刘海 ←→ 探头胶囊 ←→ 搜索条 ←→ 页面
-	// （shellSize 是几何的唯一来源）。
-	shellW, shellH := a.shellSizeAt(openK, levelK, peekK, peekW, peekH, pageW, pageH)
-	shellW, shellH = max(shellW, 0), max(shellH, 0)
-	// The frame follows the drawn shell while the springs are in flight (see
-	// desiredFrame): the opening overshoots, and a shape morph can be larger
-	// than the shape it heads for.
-	a.fx.w, a.fx.h = shellW, shellH
-	a.fx.openK, a.fx.peekK = openK, peekK
-	a.fx.openMoving = a.win != nil && (!zone.Settled("open") || !zone.Settled("level") ||
-		!zone.Settled("home-w") || !zone.Settled("results-h") || !zone.Settled("nav") ||
-		!zone.Settled("page-w") || !zone.Settled("page-h"))
-	// The surface keeps the wide envelope for the whole time the panel is
-	// open, not only while its springs run (targetFrame decides when it may
-	// drop). Returning to the shell's exact box at rest looks harmless, but
-	// the next keystroke or result batch grows the window again — and a
-	// resize under drawn content presents the last canvas stretched into
-	// the new frame for a display frame (mygo v0.8.3 presents a resized
-	// frame's old canvas until its transaction commits). That was the
-	// single-frame block and the shrunken/grown panel in the user's
-	// recordings. A settled open panel's transparent margin still passes the
-	// pointer through: the gate accepts presses only on the drawn shell
-	// (overlayAcceptsMouse), so the exact box is not needed there.
-	a.fx.peek = !expanded && peeked && !closing
-	// A closed peek morph draws inside one window: take its envelope on the
-	// frame the morph starts and keep it until the shell is back on the
-	// capsule. desiredFrame never follows the drawn shell for it, so the
-	// springs below no longer resize the surface frame by frame.
-	a.holdClosedPeek()
-	// A panel drag released on the other side of the island slides there on
-	// the panel's own spring; the box, its frame and its hit shape all read
-	// the same value in this frame.
-	a.panelFlipStep(zone)
-	// A failed job shakes the capsule, and only the capsule; the drawn
-	// offset goes into fx before the frame and the mouse gate read it, so
-	// both follow the shape in the same frame it is drawn.
-	var shake float32
-	if capsule {
-		shake = a.fb.shake(now, c.Preferences().ReduceMotion)
-	}
-	a.fx.shakeX = shake
-	a.syncMousePassThrough()
-	// 窗口贴在屏幕 Y=0（展开=面板全幅，其余=刘海顶边窄条，见
-	// syncWindowFrame）：壳水平居中、顶端贴齐窗口顶边，探头才能从硬件
-	// 刘海里长出来，而不是浮在菜单栏下方。窗口宽度含两侧耳角（earR），
-	// 这里画出的耳角任何一帧都不会被裁。
-	// A panel that grows upward eases its bottom edge from the island's
-	// own onto the panel's placed one while the shell springs open, so the
-	// drawn box starts at the island and rises onto the panel's box.
-	top := a.shellTopLocal(shellH, openK)
-	corner := float32(homeRadius) + float32(sheetRadius-homeRadius)*levelK
-	if a.snap.panel || a.snap.drawn {
-		corner = snapGhostR * 2 // 24: the design's snap panel corners
-	}
-	// The approval card has its own measured shell: 9 pt ears and a 22 pt
-	// bottom radius (A21's real rendering), not the panel's 12.
-	askUp := a.live.shown && a.live.cur.kind == liveAgentAsk && !a.capsuleUp(time.Now()) && !a.appsOn()
-	if askUp {
-		corner = 22
-	}
-	shift := float32(a.shellCentreX(openK) - a.stripCenter())
-	// The expanded panel uses native glass in either shape. The idle capsule,
-	// notices and drop hints still paint their own compact shapes.
-	nativeShell := nativePanelShell && (expanded || closing) && openK > 0.015
-	canvasWidth, _ := c.Size()
-	if nativePanelShell && (a.visible || nativeShell) {
-		width, height := a.shellSizeAt(1, levelK, peekK, peekW, peekH, pageW, pageH)
-		materialTop := top
-		if a.island {
-			glassFrame.IslandRadius = float64(corner)
-			width, height = max(width, shellW), max(height, shellH)
-			if a.shellUp() {
-				// Keep the reveal inside its backing material as it grows up.
-				materialTop = top + shellH - height
-			}
-		}
-		glassFrame.ShellMaterial = nativeGlassPane(ui.Rect{X: (canvasWidth-width)/2 + shift + a.appSwitchOffset() + shake,
-			Y: materialTop, W: width, H: height}, 1)
-		if a.currentLevel() == 1 {
-			glassFrame.Search = 1
-		}
-	}
-	if nativeShell {
-		glassFrame.Shell = nativeGlassPane(ui.Rect{X: (canvasWidth-shellW)/2 + shift + a.appSwitchOffset() + shake,
-			Y: top, W: shellW, H: shellH}, 1)
-		if !a.island {
-			glassFrame.NotchHeight = float64(a.notchH)
-		}
-		glassFrame.Progress = float64(min(max(openK, 0), 1))
-	}
-	zone.Draw(func(p *ui.Painter, r ui.Rect) {
-		if nativeShell {
-			return
-		}
-		x0 := (r.W-shellW)/2 + shift + a.appSwitchOffset()
-		x1 := x0 + shellW
-		y0 := top
-		y1 := top + shellH
-		var path ui.Path
-		if a.island {
-			// 四角全圆的胶囊：空闲 15、两翼/提示条半圆、面板 22 → 24。
-			islandPath(&path, x0+shake, y0, x1+shake, y1, min(shellH/2, corner))
-			p.FillPath(&path, surface)
-			if (expanded || openK > 0.3) && !a.reduceTrans {
-				radius := min(shellH/2, corner)
-				paint.GlassPane(p, ui.Rect{X: x0 + shake, Y: y0, W: shellW, H: shellH}, radius, [4]float32{radius, radius, radius, radius})
-			}
-			return
-		}
-		ear := float32(earR)
-		if askUp {
-			ear = 9
-		}
-		// 底部圆角：探头胶囊半圆 → 一级 22 → 二级 24。
-		botR := min(shellH/2, corner)
-		path.MoveTo(x0-ear+shake, y0)
-		path.QuadTo(x0+shake, y0, x0+shake, y0+ear)
-		// The shell's own outline draws the bottom edge and corners: the
-		// glass inside it stops short of this edge, so the only visible
-		// line along the bottom is this one.
-		glassy := expanded || openK > 0.3
-		path.LineTo(x0+shake, y1-botR)
-		path.QuadTo(x0+shake, y1, x0+shake+botR, y1)
-		path.LineTo(x1-botR+shake, y1)
-		path.QuadTo(x1+shake, y1, x1+shake, y1-botR)
-		path.LineTo(x1+shake, y0+ear)
-		path.QuadTo(x1+shake, y0, x1+ear+shake, y0)
-		path.Close()
-		a.panelFill(p, &path, ui.Rect{X: x0 + shake, Y: y0, W: shellW, H: shellH}, botR, glassy)
-	})
-	zone.Children(func() {
-		if !expanded {
-			if closing || !peeked {
-				// 收起途中只有壳缩回刘海，不画内容。
-				return
-			}
-			a.peekView(c, shellW, shellH, openK, peekK, shake, over, peekTarget == 0)
-			return
-		}
-		// The panel is laid out once, at its final size, and uncovered by
-		// the growing shell: the band and the page switch sit in one
-		// frame, so a level change never reflows them and the band is
-		// never drawn twice. levelK only sizes the shell; the search bar
-		// and a page share one transition timeline (see pageBody), clipped
-		// by the shell as it grows or shrinks.
-		// An upward panel is pinned to the shell's bottom edge instead: its
-		// content block is bottom-aligned there and as tall as the level's
-		// own box (the bar's 76, the sheet's 250), so the settled bar
-		// keeps its row under the shell's top edge instead of
-		// leaving it above the island, and the growing shell uncovers the
-		// block from the bottom edge upward. That edge is the island's
-		// while the panel has room below it, and the panel's clamped bottom
-		// when the work area lifts the panel off the island.
-		botR := min(shellH/2, corner)
-		clip := ui.Column(c.Key("panel-clip")).Width(shellW).Height(shellH).Clip().
-			AlignItems(ui.Center).Margin(top, 0, 0, 0)
-		if a.island {
-			clip.Radius(botR)
-		} else {
-			clip.Radius(0, 0, botR, botR)
-		}
-		// A panel clamped away from the island's axis moves with its shell;
-		// the transform keeps the layout, the painting and the hit test in
-		// one place.
-		clip.Translate(shift, 0)
-		reduce := c.Preferences().ReduceMotion
-		// Opening continues from the opacity the content was drawn at — a
-		// reopen before the close fade ended keeps the page visible
-		// instead of blinking it out to fade in again.
-		reveal := a.contentFrom + (1-a.contentFrom)*contentK
-		if !a.visible && closeK > 0 {
-			reveal = closeK
-		}
-		a.fx.revealK = reveal
-		scale := float32(1)
-		if a.visible && !reduce {
-			scale = 0.96 + 0.04*reveal
-		}
-		up := a.shellUp()
-		contentH := a.pageShellH()
-		if up {
-			contentH = a.panelContentH(levelK)
-		}
-		clip.Children(func() {
-			outer := ui.Column(c.Key("panel-frame")).Absolute().Left(0).Right(0).
-				Height(contentH).AlignItems(ui.Center).Opacity(reveal)
-			if up {
-				// The block's bottom edge stays on the shell's; whatever
-				// the shell has not uncovered yet is cropped at its top.
-				outer = outer.Bottom(0)
-			} else {
-				outer = outer.Top(0)
-			}
-			outer.Children(func() {
-				if a.snap.panel || a.snap.drawn {
-					// The arrangement panel is its own box inside the same
-					// shell; it never draws the page frame.
-					ui.Column(c.Key("panel")).Width(snapW).Height(snapH).Children(func() { a.snapView(c) })
-					return
-				}
-				// The search bar and a page share the shell: each fades
-				// with the level's progress while the shell's size springs
-				// between them, and only the one in front takes the pointer.
-				if homeOp := 1 - levelK; homeOp > 0.001 {
-					home := ui.Column(c.Key("home-wrap")).Absolute().Top(0).Left(0).Right(0).
-						AlignItems(ui.Center).Opacity(homeOp)
-					if homeOp < 0.5 {
-						home.IgnoreInput(true)
-					}
-					home.Children(func() { a.homeBar(c, homeWd) })
-				}
-				if levelK <= 0.001 {
-					return
-				}
-				inner := ui.Column(c.Key("panel")).Width(a.pageShellW()).Height(a.pageShellH()).Opacity(levelK)
-				if levelK < 0.5 {
-					inner.IgnoreInput(true)
-				}
-				if up {
-					// The block keeps its own fixed layout inside the
-					// level's box: the shell crops it, so nothing inside
-					// shrinks to fit the shorter box.
-					inner = inner.Shrink(0)
-				}
-				if !reduce && scale != 1 {
-					originY := float32(0)
-					if up {
-						// Unfold from the island edge: the block's bottom
-						// edge, contentH into the fixed layout.
-						originY = contentH / a.pageShellH()
-					}
-					inner.TransformOrigin(0.5, originY).Scale(scale, scale)
-				}
-				inner.Children(func() {
-					a.bandRow(c)
-					a.tabBody(c, over)
-					if o, ok := a.currentPage().(pageOverlay); ok {
-						o.overlay(c, true)
-					}
-				})
-			})
-		})
-		// The results sheet and the page capsule hang under the shell on
-		// its axis; their boxes follow the drawn shell in the same frame.
-		results, nav := a.belowBoxes(shellW, shellH, resultsH)
-		if nativeGlass {
-			left := (canvasWidth-shellW)/2 + shift
-			if nativeResults && (resultsTarget > 0 || results.H > 0.5) {
-				box := results
-				box.X += left
-				box.Y += top
-				material := ui.Rect{X: box.X + (box.W-homeTarget)/2, Y: box.Y, W: homeTarget, H: resultsTarget}
-				glassFrame.ResultsMaterial = nativeGlassPane(material, 1)
-				if results.H > 0.5 {
-					glassFrame.Results = nativeGlassPane(box, reveal*resultsFade(results.H))
-				}
-			}
-			if navK > 0.01 {
-				box := nav
-				box.X += left
-				box.Y += top
-				glassFrame.Navigation = nativeGlassPane(box, navK)
-			}
-		}
-		hang := ui.Column(c.Key("hang")).Absolute().Top(top).Left(0).Right(0).AlignItems(ui.Center).PassThrough()
-		hang.Children(func() {
-			box := ui.Box(c.Key("hang-box")).Width(shellW).Height(nav.Y + nav.H).PassThrough()
-			box.Translate(shift, 0)
-			box.Children(func() {
-				// No query, no sheet: while its height spring is still
-				// retracting (or a frozen value leaked into an open) the
-				// pane has nothing to show, so not even its base paints.
-				if results.H > 0.5 && hasQuery {
-					a.resultsView(c, results, reveal)
-				}
-				if navK > 0.01 {
-					a.navView(c, nav, navK)
-				}
-			})
-		})
-	})
-	// What this frame drew decides the next one's retraction spring and
-	// whether the capsule's pill takes clicks. Once the folded-back shell
-	// has fully retracted, the expired text is dropped for good.
-	a.fb.drawn = capsule && !expanded && !closing && peeked
-	a.fb.clearExpired(now, peekK == 0 && !capsule)
-	if !accepts {
-		return
-	}
-	if drop, ok := ui.DropData(zone, apptray.DropOptions); ok {
-		a.trayFeature().MarkDropConsumed()
-		if !a.HomeTakesNoDrop() {
-			a.trayFeature().AcceptDrop(drop.Data)
-		}
-		if !a.visible {
-			a.show(false)
-		}
-	}
-}
-
-// bandRow is the 32pt black row at the top of a page, flush with the menu
-// bar: the page buttons live in the capsule under the panel (navView), so
-// the band carries only the running jobs' chips in its right ear, beside
-// the camera housing.
-func (a *rakko) bandRow(c *ui.Context) {
-	row := ui.Row(c.Key("band")).Height(bandH).FillWidth().
-		Padding(0, sheetPadX, 0, sheetPadX).AlignItems(ui.Center)
-	// The band's blank stretches drag the panel; its controls keep their
-	// own presses. Their boxes are kept from this frame for the next one.
-	a.bandBegin(row.Bounds())
-	row.Children(func() {
-		acts := a.liveActivities()
-		// A 180pt notch leaves each ear about 112pt. Two clock capsules do
-		// not fit in one ear (their readings would ellipsize), so the
-		// countdown moves to the left ear beside the camera housing.
-		leftIdx, _ := a.clockBandSplit(acts)
-		left := ui.Row(c.Key("band-left")).Grow(1).MinWidth(0).Gap(1).AlignItems(ui.Center)
-		left.Children(func() {
-			switch {
-			case leftIdx >= 0:
-				a.bandAdd(acts[leftIdx].chip(c))
-			case a.tab == pageHome && a.playerWidget() != nil && a.playerWidget().HasTrack():
-				ui.Text(c, homeClockText(l10n.TLoc(c), c.Now())).SingleLine().FontSize(13).FontWeight(600).
-					FontFeatures("tnum").TextColor(ink2)
-				c.After(nextMinute(c.Now()))
-			}
-		})
-		if a.notchW > 0 && !a.island {
-			// The camera housing splits the band only when the shell is the
-			// notch shape; the island floats below it with no gap to cut.
-			ui.Box(c.Key("band-housing")).Width(float32(a.notchW + 2*6)).Shrink(0)
-		}
-		ui.Row(c.Key("band-right")).Grow(1).MinWidth(0).Gap(1).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-			for i, act := range acts {
-				if i == leftIdx {
-					continue
-				}
-				a.bandAdd(act.chip(c))
-			}
-		})
-	})
-}
-
 // tabPages are the page icons the band draws: five at most, in the
 // registry's order. A navless page (the 每周简报) never takes a seat and a
 // non-navless current page is always among them.
@@ -1279,203 +375,19 @@ func (a *rakko) tabPages() []panelPage {
 // pageLabel is the page icon's tooltip and accessible name in the
 // language of c's window; a page that names itself only through label
 // (no pageText) keeps its own wording.
-func pageLabel(c *ui.Context, p panelPage) string {
+func pageLabel(p panelPage) string {
 	if t, ok := p.(pageText); ok {
-		return t.labelIn(l10n.Loc(c))
+		return t.labelIn(l10n.Loc())
 	}
 	return p.label()
 }
 
 // pageTitle is the back row's page name in the language of c's window.
-func pageTitle(c *ui.Context, p panelPage) string {
+func pageTitle(p panelPage) string {
 	if t, ok := p.(pageText); ok {
-		return t.titleIn(l10n.Loc(c))
+		return t.titleIn(l10n.Loc())
 	}
 	return p.title()
-}
-
-// tabBody holds the page under the band. A drag's drop zone and the
-// screen-recording card replace the page whole — they are live gestures;
-// everything else switches through the page transition (see pageBody).
-func (a *rakko) tabBody(c *ui.Context, over bool) {
-	ui.Column(c.Key("sheet-body")).Width(a.pageShellW()).Height(a.pageShellH()-bandH).
-		Padding(0, sheetPadX, sheetPadBottom, sheetPadX).Children(func() {
-		switch {
-		case a.trayFeature().ZoneOn() && len(a.trayFeature().DropFiles()) > 0:
-			a.dropFrame(c, a.trayFeature().DropFiles(), a.trayFeature().DropClass())
-		case a.ocrSheetUp():
-			a.sheetFrame(c, func() { a.dropBar(c, l10n.Loc(c).DropOcrTitle(), "", "") },
-				func() { a.capture.SheetStage(c) })
-		case a.trayFeature().AwaitingHoverOffer(c.Now()):
-			// Hold off painting the tray page briefly while Windows OLE
-			// DragEnter delivers transfer.Offer.Files after edge-open.
-			c.After(max(a.trayFeature().HoverWaitUntil().Sub(c.Now()), time.Millisecond))
-		default:
-			a.pageBody(c, over)
-		}
-		a.toastLayer(c, over)
-	})
-}
-
-// pageBody is the page switch under the band: one block per page, the page
-// being left fading out while the arriving one fades in and settles from
-// its icon's side (see pageMotion and switchOpacities). Page to page, a
-// switch runs one timeline, and a page is never drawn by two layouts at
-// once. The band stays put, so a switch never reflows it.
-func (a *rakko) pageBody(c *ui.Context, over bool) {
-	if a.seam().OnPageSwitch != nil {
-		a.seam().OnPageSwitch(a)
-	}
-	t, dir := a.pageMotion(c.Now())
-	if c.Preferences().ReduceMotion {
-		dir = 0 // 减少动态效果：只淡入淡出，不位移
-	}
-	outK, inK := switchOpacities(t)
-	// A switch that interrupts another continues the picture on screen: the
-	// page being left starts at the opacity and the settle offset it had
-	// reached (startPageSwitch records them), not at full brightness in its
-	// final spot.
-	outAlpha := a.tabOutK * outK
-	outLeft := a.tabOutShift * (1 - min(t/tabOutShare, 1))
-	var out panelPage
-	if t < 1 && a.tabFrom != a.tab {
-		// The page being left is a picture: it takes no pointer and never
-		// the keyboard.
-		if p := a.page(a.tabFrom); p != nil && p.enabled() {
-			out = p
-		}
-	}
-	box := ui.Column(c.Key("page-switch")).Width(pageBoxW(a.currentPage())).Height(pageBodyHeight(a.currentPage()))
-	box.Children(func() {
-		if !(a.snap.panel || a.snap.drawn) {
-			a.warmPage(c)
-		}
-		if out != nil && outAlpha > 0.001 {
-			old := ui.Column(c.Key("frame-out")).Absolute().Top(0).Left(outLeft).
-				Width(pageBoxW(out)).Height(pageBodyHeight(out)).IgnoreInput(true).AccessHidden(true).Opacity(outAlpha)
-			old.Children(func() { a.pageBlock(c, out, over, false, outAlpha, outLeft) })
-		}
-		// The arrival offset is a layout offset, not a paint transform: a
-		// transformed subtree marks every clip inside it as moving, and the
-		// GPU builder then rasterises a fresh clip mask for each scrolled
-		// box every frame (measured 30-48ms frames). Positioned by layout,
-		// the same 8pt settle costs nothing.
-		op := inK
-		if t < tabInShare {
-			// The page still hidden behind the fade is drawn, very faintly,
-			// so its glyphs and pictures reach the GPU while the frames are
-			// cheap instead of all at once on the frame it becomes visible.
-			op = max(op, pageWarmOpacity*(1-t/tabInShare))
-		}
-		cur := a.currentPage()
-		shift := tabShift * dir * (1 - inK)
-		frame := ui.Column(c.Key("frame")).Absolute().Top(0).Left(shift).
-			Width(pageBoxW(cur)).Height(pageBodyHeight(cur)).Opacity(op)
-		frame.Children(func() { a.pageBlock(c, cur, over, true, op, shift) })
-		if t < tabInShare {
-			// Neither page is a target in a switch's first phase: the old
-			// one is only a picture and the new one is still invisible
-			// (pageWarmOpacity). A plain box with no handler takes the hit
-			// chain, so nothing behind it — the fading pages included — can
-			// copy, drag, open a menu or move a slider.
-			ui.Box(c.Key("page-shield")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		}
-	})
-	if t < 1 {
-		c.AnimationFrame()
-	}
-}
-
-// pageBlock draws one page at its own natural height inside the shared
-// switch region: its 22pt action row, 4pt gap and 416 × 174 content box.
-// Each block is laid out at its final size; the shell's height clips it.
-func (a *rakko) pageBlock(c *ui.Context, p panelPage, over, live bool, opacity, left float32) {
-	if a.seam().OnPageBlock != nil {
-		a.seam().OnPageBlock(a, p.id(), live, opacity, left)
-	}
-	w := pageBoxW(p)
-	ui.Column(c.Key("block")).Width(w).Height(pageBodyHeight(p)).Children(func() {
-		if pageBleeds(p) {
-			// A full bleed page owns the whole area: no action row, no
-			// shared content box.
-			ui.Column(c.Key("page-content")).Width(w).Height(pageBodyHeight(p)).Clip().Children(func() {
-				p.body(c, over, live)
-			})
-			return
-		}
-		a.pageActions(c, p)
-		ui.Box(c.Key("page-gap")).Height(pageActionsGap)
-		ui.Column(c.Key("page-content")).Width(w).Height(pageContentHeight(p)).Clip().Children(func() {
-			p.body(c, over, live)
-		})
-	})
-}
-
-// pageActions is the 22pt row above the page content: whatever the page
-// puts at its right edge (the clipboard's search box, the tray's selection
-// hint and clear, the tools page's pencil, the usage page's refresh). It is
-// part of the page's own block, so it fades with the page — a switch never
-// pops the controls ahead of the content or makes them vanish before it.
-func (a *rakko) pageActions(c *ui.Context, p panelPage) {
-	row := ui.Row(c.Key("page-actions-row")).Height(pageActionH).FillWidth().Gap(4).
-		AlignItems(ui.Center).Justify(ui.End)
-	row.Children(func() {
-		now := ui.Row(c.Key("page-actions")).Height(pageActionH).Gap(4).AlignItems(ui.Center)
-		now.Children(func() {
-			for _, e := range p.actions(c) {
-				_ = e
-			}
-		})
-	})
-}
-
-// warmPage draws the page queued for warming (see rakko.warmPage) at an
-// opacity nobody can see: building it here, while the panel rests, pays
-// its first text layout, thumbnail texture and glyph atlas upload before
-// the user switches to it. It lives inside the page switch.
-func (a *rakko) warmPage(c *ui.Context) {
-	id := a.warming
-	if id == "" || a.tabPhase(c.Now()) < 1 {
-		return
-	}
-	if a.warmed == nil {
-		a.warmed = map[pageID]bool{}
-	}
-	if id == a.tab {
-		// The user switched to it first: drawing it for real warms it.
-		a.warmed[id], a.warming = true, ""
-		a.warmDone()
-		return
-	}
-	p := a.page(id)
-	if p == nil || !p.enabled() {
-		a.warming = ""
-		a.warmDone()
-		return
-	}
-	// The same box the page's own content draws in: below its action row
-	// and gap, so the hidden page's rows sit exactly where the real ones
-	// will and a pointer over it still reaches the page above.
-	top, h := float32(pageActionH+pageActionsGap), pageContentHeight(p)
-	if pageBleeds(p) {
-		top, h = 0, pageBodyHeight(p)
-	}
-	hidden := ui.Column(c.Key("warm-" + string(id))).Absolute().Left(0).
-		Top(top).Width(pageBoxW(p)).Height(h).
-		IgnoreInput(true).AccessHidden(true).Opacity(pageWarmOpacity)
-	hidden.Children(func() { p.body(c, false, false) })
-	a.warmed[id] = true
-	a.warming = ""
-	a.warmDone()
-}
-
-// warmDone asks for the frame that drops the warm layer it just drew: the
-// layer lives in the last built scene (and its hit tree) until a repaint,
-// and nothing else may repaint a resting panel.
-func (a *rakko) warmDone() {
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 // nextWarmPage queues one page that was never drawn, for the next frame's
@@ -1504,6 +416,7 @@ func (a *rakko) nextWarmPage(now time.Time) {
 			continue
 		}
 		a.warming = p.id()
+		a.invalidatePanelView()
 		a.win.Invalidate()
 		return
 	}
@@ -1512,12 +425,12 @@ func (a *rakko) nextWarmPage(now time.Time) {
 // sheetFrame stacks a page's own top row, the gap and its content box —
 // the current page's, so a transient zone on the tools page fills the
 // panel width the page asked for.
-func (a *rakko) sheetFrame(c *ui.Context, back, body func()) {
+func (a *rakko) sheetFrame(back, body func()) {
 	p := a.currentPage()
-	ui.Column(c.Key("page-frame")).FillWidth().Grow(1).MinHeight(0).Children(func() {
+	ui.Column().Key("page-frame").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 		back()
-		ui.Box(c.Key("page-gap")).Height(pageActionsGap)
-		ui.Column(c.Key("page-content")).Width(pageBoxW(p)).Height(pageContentHeight(p)).Clip().Children(body)
+		ui.Box().Key("page-gap").Style(s.Height(pageActionsGap))
+		ui.Column().Key("page-content").Style(s.Width(pageBoxW(p)), s.Height(pageContentHeight(p)), s.Overflow(s.Clip)).Children(body)
 	})
 }
 
@@ -1529,25 +442,38 @@ func (a *rakko) homeTakesNoDrop() bool {
 
 // dropFrame is the page frame during a file drag: 投放 and its count in
 // the back row, the release hint on the right, the zone in the content.
-func (a *rakko) dropFrame(c *ui.Context, paths []string, class apptray.DropClass) {
-	l := l10n.Loc(c)
-	a.sheetFrame(c, func() {
-		a.dropBar(c, l.DropTitle(), apptray.DropCountTextIn(l, len(paths), class), "")
-	}, func() {
-		a.trayFeature().DropStage(c, paths, class)
+func (a *rakko) dropFrame(paths []string, class apptray.DropClass) {
+	a.sheetFrame(a.dropZoneBar, func() {
+		a.trayFeature().DropStage(paths, class)
+	})
+}
+
+// dropZoneBar is dropFrame's back row: the count follows the live drop
+// set and class in place, without remounting the zone or its drop target.
+func (a *rakko) dropZoneBar() {
+	l := l10n.Loc()
+	ui.Row().Key("back-row").Style(s.Height(pageActionH), s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+		panelLabel(nil, l.DropTitle(), 11.5, 600).Style(s.TextColor(ink))
+		ui.Text(func() string {
+			_ = a.panelEpoch.Get()
+			_ = a.trayFeature().DropContentRev()
+			live := l10n.Loc()
+			return apptray.DropCountTextIn(live, len(a.trayFeature().DropFiles()), a.trayFeature().DropClass())
+		}).Style(s.SingleLine(true), s.FontSize(10), s.FontWeight(600), s.TextColor(ink3))
+		ui.Box().Style(s.Grow(1))
 	})
 }
 
 // dropBar is a plain back row for the transient drop zone and OCR card.
-func (a *rakko) dropBar(c *ui.Context, name, count, hint string) {
-	ui.Row(c.Key("back-row")).Height(pageActionH).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-		panelLabel(c, nil, name, 11.5, 600).TextColor(ink)
+func (a *rakko) dropBar(name, count, hint string) {
+	ui.Row().Key("back-row").Style(s.Height(pageActionH), s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+		panelLabel(nil, name, 11.5, 600).Style(s.TextColor(ink))
 		if count != "" {
-			panelLabel(c, nil, count, 10, 600).TextColor(ink3)
+			panelLabel(nil, count, 10, 600).Style(s.TextColor(ink3))
 		}
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		if hint != "" {
-			panelLabel(c, nil, hint, 10.5, 600).TextColor(ink3)
+			panelLabel(nil, hint, 10.5, 600).Style(s.TextColor(ink3))
 		}
 	})
 }
@@ -1622,18 +548,10 @@ func (a *rakko) liveActivities() []liveActivity {
 }
 
 // iconButton is one 22pt circular icon button in the band.
-func (a *rakko) iconButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(bandBtn, bandBtn).Radius(bandBtn / 2).Center().Label(label).Tooltip(label)
-	if b.Hovered() {
-		b.Background(fill2)
-	}
+func (a *rakko) iconButton(key string, icon *ui.SVG, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(s.Width(bandBtn), s.Height(bandBtn), s.Radius(bandBtn/2), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(fill2))).Label(label).Tooltip(label)
 	b.Children(func() {
-		g := ui.Icon(c, icon).Size(13, 13)
-		if b.Hovered() {
-			g.TextColor(ink)
-		} else {
-			g.TextColor(ink2)
-		}
+		ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(ink2), s.Hover(s.TextColor(ink)))
 	})
 	return b
 }
@@ -1663,45 +581,48 @@ func (a *rakko) clearable(list []store.Item, id pageID) []store.Item {
 // mouse. Esc clears the search first, then closes the panel outright: the
 // ⌃⌥V flow opens straight on the sheet, so there is no island state to back
 // out to (see rakko.escape).
-func (a *rakko) searchField(c *ui.Context, live bool) ui.Element {
-	placeholder := l10n.Loc(c).PanelSearch()
-	wrap := ui.Row(c.Key("clip-search")).Width(clipSearchW).Height(clipSearchH).Padding(0, 8, 0, 8).Gap(5).
-		AlignItems(ui.Center).Radius(7).Background(fill1)
+func (a *rakko) searchField(live bool) ui.Element {
+	placeholder := l10n.Loc().PanelSearch()
+	wrap := ui.Row().Key("clip-search").Style(s.Dynamic(func() s.Attr {
+		_ = a.panelEpoch.Get()
+		attrs := []s.Attr{s.Width(clipSearchW), s.Height(clipSearchH), s.Padding(0, 8, 0, 8), s.Gap(5), s.Align(s.Center), s.Radius(7), s.Background(fill1)}
+		if live && a.focusMode {
+			attrs = append(attrs, s.BorderWidth(1), s.BorderColor(accent.Alpha(0.55)), s.Background(s.RGBA(255, 255, 255, 0.075)))
+		} else {
+			attrs = append(attrs, s.BorderWidth(0))
+		}
+		return s.Of(attrs...)
+	}))
 	if !live {
-		// The outgoing page's box is a picture of the field: an input here
-		// would compete for the keyboard and the global keys.
 		wrap.Children(func() {
-			ui.Icon(c, searchSymbol).Size(11, 11).TextColor(ink3)
-			if a.search != "" {
-				ui.Text(c, a.search).SingleLine().FontSize(11).TextColor(ink)
-			} else {
-				panelLabel(c, nil, placeholder, 11, 0).TextColor(ink3)
-			}
+			ui.Icon(searchSymbol).Style(s.Width(11), s.Height(11), s.TextColor(ink3))
+			ui.Text(func() string {
+				_ = a.panelEpoch.Get()
+				if a.search != "" {
+					return a.search
+				}
+				return placeholder
+			}).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(func() s.Color {
+				if a.search != "" {
+					return ink
+				}
+				return ink3
+			}()))
 		})
 		return wrap
 	}
-	var query ui.Element
-	var focused, cleared bool
+	refocus := a.clipSearchRefocus
+	a.clipSearchRefocus = false
+	searchSig := a.clipSearchSig
+	var query *ui.TextInputElement
 	wrap.Children(func() {
-		ui.Icon(c, searchSymbol).Size(11, 11).TextColor(ink3)
-		in := ui.TextInputBase(c.Key("clip-query"), &a.search).Grow(1).MinWidth(0).
-			Placeholder(placeholder).Label(placeholder).FontSize(11).TextColor(ink)
-		query = in
-		if a.focusMode {
-			in.Focus()
-		}
-		focused = in.Focused() || a.focusMode
-		// 焦点在搜索框期间归还全局 Esc/空格：全局热键会在按键到达窗口
-		// 前吃掉它们（空格就打不进查询里）；焦点一离开就收回，
-		// 空格恢复快速预览。
-		if a.win != nil {
-			if in.Focused() {
-				a.releaseKeys()
-			} else if a.visible && !a.focusMode {
-				a.holdKeys()
-			}
-		}
-		in.OnTextKey(func(k ui.TextKey) bool {
+		ui.Icon(searchSymbol).Style(s.Width(11), s.Height(11), s.TextColor(ink3))
+		query = ui.TextInputBase(searchSig)
+		query.Placeholder(placeholder)
+		query.OnChange(func() {
+			a.setClipSearch(searchSig.Peek())
+		})
+		query.OnTextKey(func(k ui.TextKey) bool {
 			switch k.Key {
 			case ui.KeyUp:
 				a.moveClipSelection(-1)
@@ -1716,103 +637,70 @@ func (a *rakko) searchField(c *ui.Context, live bool) ui.Element {
 			}
 			return true
 		})
-		if a.search != "" {
-			b := ui.ButtonBase(c.Key("clip-clear")).Size(15, 15).Radius(8).Center().Shrink(0).
-				Label(l10n.Loc(c).ClipClearSearch()).
-				Background(ui.RGBA(255, 255, 255, 0.14))
-			col := ink2
-			if b.Hovered() {
-				b.Background(ui.RGBA(255, 255, 255, 0.24))
-				col = ui.Hex("#FFFFFF")
-			}
-			b.Children(func() { ui.Icon(c.Key("x"), closeSymbol).Size(9, 9).TextColor(col) })
-			if b.Clicked() {
-				cleared = true
-			}
+		query.Key("clip-query").Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(ink), s.CaretColor(accent)).Label(placeholder)
+		if refocus {
+			query.AutoFocus()
 		}
-	})
-	if focused {
-		// A focused field wears a thin accent edge and a slightly lighter
-		// fill, so the keyboard's destination is visible at a glance.
-		wrap.Border(1, accent.Alpha(0.55)).Background(ui.RGBA(255, 255, 255, 0.075))
-	}
-	if cleared {
-		a.search = ""
-		query.Focus()
+		// The field follows the focus mode even when it was already mounted
+		// before the keyboard was handed over (the clipboard hotkey switches
+		// tab first and only then takes the keyboard).
+		ui.Watch(func() bool {
+			_ = a.panelEpoch.Get()
+			return a.focusMode
+		}, func(on, _ bool) {
+			if on && query != nil && a.currentPage().id() == pageClipboard {
+				query.AutoFocus()
+			}
+		})
 		if a.win != nil {
-			a.win.Invalidate()
+			if a.focusMode {
+				a.releaseKeys()
+			} else if a.visible {
+				a.holdKeys()
+			}
 		}
-	}
+		ui.Show(func() bool {
+			return searchSig.Get() != ""
+		}, func() {
+			b := ui.ButtonBase().Key("clip-clear").Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(s.RGBA(255, 255, 255, 0.14)), s.Hover(s.Background(s.RGBA(255, 255, 255, 0.24)))).Label(l10n.Loc().ClipClearSearch())
+			b.Children(func() {
+				ui.Icon(closeSymbol).Key("x").Style(s.Width(9), s.Height(9), s.TextColor(ink2), s.Hover(s.TextColor(s.Hex("#FFFFFF"))))
+			})
+			b.OnClick(func() {
+				a.setClipSearch("")
+				if query != nil {
+					query.Focus()
+				}
+			})
+		})
+	})
 	return wrap
 }
 
 // emptyState is what a page shows when it has no rows: a centered ink3
 // icon, a medium ink2 title and an ink3 note line. The page picks the
 // contents; this draws the shared layout.
-func (a *rakko) emptyState(c *ui.Context, icon *ui.SVG, title, hint string) ui.Element {
-	return ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
+func (a *rakko) emptyState(icon *ui.SVG, title, hint string) ui.Element {
+	return ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 		// The glyph sits on a 44pt plate of the app's card material, so an
 		// empty page reads as a quiet surface rather than a bare line icon.
-		plate := ui.Row(c.Key("empty-plate")).Size(44, 44).Radius(13).Center().
-			Background(fill1).Border(0.5, ui.RGBA(255, 255, 255, 0.08)).
-			InsetShadow(0, 0.5, 0, 0, ui.RGBA(255, 255, 255, 0.12))
+		plate := ui.Row().Key("empty-plate").Style(s.Width(44), s.Height(44), s.Radius(13), s.Align(s.Center), s.Justify(s.Center), s.Background(fill1), s.BorderWidth(0.5), s.BorderColor(s.RGBA(255, 255, 255, 0.08)), s.Shadow(s.BoxShadow{X: 0, Y: 0.5, Blur: 0, Spread: 0, Color: s.RGBA(255, 255, 255, 0.12), Inset: true}))
 		plate.Children(func() {
-			ui.Icon(c, icon).Size(20, 20).TextColor(ink2)
+			ui.Icon(icon).Style(s.Width(20), s.Height(20), s.TextColor(ink2))
 		})
-		panelLabel(c, nil, title, 12.5, 500).TextColor(ink2)
+		panelLabel(nil, title, 12.5, 500).Style(s.TextColor(ink2))
 		if hint != "" {
-			panelLabel(c, nil, hint, 11, 0).TextAlign(ui.Center).TextColor(ink3)
+			panelLabel(nil, hint, 11, 0).Style(s.TextAlign(s.Center), s.TextColor(ink3))
 		}
 	})
 }
 
-// toastLayer stacks the panel's transient pills bottom-center: transient
-// status (已复制/已放入/错误), the persistent update notice, the clipboard
-// search hints and the drop hint while a drag hovers. PassThrough keeps
-// the pills out of the pointer's way except for their own buttons.
-func (a *rakko) toastLayer(c *ui.Context, over bool) {
-	stack := ui.Column(c.Key("toasts")).Absolute().Left(16).Right(16).Bottom(10).
-		AlignItems(ui.Center).Gap(6).PassThrough()
-	stack.Children(func() {
-		l := l10n.Loc(c)
-		if a.status != "" {
-			a.statusToast(c)
-		}
-		if a.updateF != nil {
-			if note := a.updateF.Status(); note != "" {
-				a.updatePill(c, note)
-			}
-		}
-		if a.fileops != nil {
-			a.fileops.RenameUndoPill(c)
-		}
-		// The drop zone carries its own release hint in the back row;
-		// the 松开放入 capsule stays hidden while it is up (or while
-		// waiting for an edge-opened Windows drag's initial Offer).
-		if (over || (a.dragging && !a.ownDrag)) && !a.trayFeature().ZoneOn() && !a.trayFeature().AwaitingHoverOffer(c.Now()) &&
-			a.tab != pageTools && !a.HomeTakesNoDrop() {
-			a.pill(c, "drop", l.DropRelease(), false)
-		}
-	})
-}
-
-// pill is one bottom-center capsule: 11pt ink2 on fill2, 22pt tall.
-func (a *rakko) pill(c *ui.Context, key, text string, isErr bool) {
-	p := ui.Row(c.Key("pill-"+key)).Height(22).Padding(0, 12, 0, 12).Radius(11).
-		AlignItems(ui.Center).Gap(6).Background(fill2).IgnoreInput(true)
-	p.Children(func() {
-		if isErr {
-			ui.Box(c).Size(6, 6).Radius(3).Background(danger)
-		}
-		panelLabel(c, nil, text, 11, 0).TextColor(ink2)
-	})
-}
-
-// statusToast renders a.status as a fading pill: an explicit statusUntil
-// wins; a status without one (notices, errors) fades toastLife of seen
-// time — the same clock dismissReadFeedback reads, so panel-closed time
-// never eats a deadline-free toast. report()ed errors carry a red dot.
-func (a *rakko) statusToast(c *ui.Context) {
+// statusVisible reports whether the panel's status pill has time left now.
+func (a *rakko) statusVisible() bool {
+	if a.status == "" {
+		return false
+	}
+	c := ui.Current()
 	now := c.Now()
 	seen := a.statusSeen
 	if !a.statusSeenAt.IsZero() {
@@ -1822,28 +710,62 @@ func (a *rakko) statusToast(c *ui.Context) {
 	if until.IsZero() {
 		until = now.Add(toastLife - seen)
 	}
-	remaining := until.Sub(now)
-	if remaining <= 0 {
-		// The monitor tick clears the text; this frame already shows
-		// nothing rather than a stale pill.
-		return
+	return until.Sub(now) > 0
+}
+
+// statusRemaining is how long the pill has left; negative once expired.
+func (a *rakko) statusRemaining(now time.Time) time.Duration {
+	seen := a.statusSeen
+	if !a.statusSeenAt.IsZero() {
+		seen += now.Sub(a.statusSeenAt)
 	}
-	p := ui.Row(c.Key("pill-status")).Height(22).Padding(0, 12, 0, 12).Radius(11).
-		AlignItems(ui.Center).Gap(6).Background(fill2).IgnoreInput(true)
-	// 末段淡出：胶囊本身是透明 pill，不抢指针（IgnoreInput 连子元素一起）。
-	k := p.AnimateTo("statusFade", float32(1), ui.Animation{Duration: toastFade})
-	if remaining < toastFade {
-		k = p.AnimateTo("statusFade", float32(0), ui.Animation{Duration: toastFade})
+	until := a.statusUntil
+	if until.IsZero() {
+		until = now.Add(toastLife - seen)
 	}
-	p.Opacity(k)
-	p.Children(func() {
-		if a.statusKind == statusErr {
-			ui.Box(c).Size(6, 6).Radius(3).Background(danger)
+	return until.Sub(now)
+}
+
+// buildStatusToast is the retained status pill: its text and dot follow the
+// shell state, its last fragment fades, and its expiry wakes the shell once.
+func (a *rakko) buildStatusToast(geom *ui.Memo[panelGeom]) {
+	p := ui.Row().Key("pill-status").Style(s.Height(22), s.Padding(0, 12, 0, 12), s.Radius(11), s.Align(s.Center), s.Gap(6), s.Background(fill2)).IgnoreInput(true)
+	p.Style(ui.LiveOpacity(func() float32 {
+		c := ui.Current()
+		rem := a.statusRemaining(c.Now())
+		if rem <= 0 {
+			return 0
 		}
-		panelLabel(c, nil, a.status, 11, 0).TextColor(ink)
+		if rem < toastFade {
+			return float32(rem) / float32(toastFade)
+		}
+		return 1
+	}))
+	p.Children(func() {
+		ui.DynamicOn(func() bool {
+			_ = a.panelEpoch.Get()
+			return a.statusKind == statusErr
+		}, func(isErr bool) {
+			if isErr {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(danger))
+			}
+		})
+		ui.Text(func() string {
+			_ = a.panelEpoch.Get()
+			return a.status
+		}).Style(s.SingleLine(true), s.FontSize(11), s.TextColor(ink))
 	})
-	// 让引擎在过期时刻再起一帧，tick 趁机清掉状态。
-	c.After(remaining + 30*time.Millisecond)
+}
+
+// pill is one bottom-center capsule: 11pt ink2 on fill2, 22pt tall.
+func (a *rakko) pill(key, text string, isErr bool) {
+	p := ui.Row().Key("pill-"+key).Style(s.Height(22), s.Padding(0, 12, 0, 12), s.Radius(11), s.Align(s.Center), s.Gap(6), s.Background(fill2)).IgnoreInput(true)
+	p.Children(func() {
+		if isErr {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(danger))
+		}
+		panelLabel(nil, text, 11, 0).Style(s.TextColor(ink2))
+	})
 }
 
 // peekView draws the pill under the hardware notch while hovering: the
@@ -1853,7 +775,8 @@ func (a *rakko) statusToast(c *ui.Context) {
 // wings, the pill's content is laid out at its final size and uncovered
 // by the growing shell; the glyphs sit in the band below the hardware
 // notch, where the screen has pixels.
-func (a *rakko) peekView(c *ui.Context, shellW, shellH, openK, peekK, shake float32, over, folding bool) {
+func (a *rakko) peekView(shellW, shellH, openK, peekK, shake float32, over, folding bool) {
+	c := ui.Current()
 	now := c.Now()
 	if a.fb.retracting && !a.peeking && !(a.dragging && !a.ownDrag) {
 		// The shell is still folding back from the capsule: only the frame
@@ -1936,77 +859,70 @@ func (a *rakko) peekView(c *ui.Context, shellW, shellH, openK, peekK, shake floa
 	}
 	switch kind {
 	case peekCapsule:
-		a.capsuleView(c, shellW, shellH, openK, peekK, shake, now)
+		a.capsuleView(shellW, shellH, openK, peekK, shake, now)
 		return
 	case peekLiveWings:
 		if !liveOK {
 			return // the event ended: the fold shows only the shrinking shell
 		}
 		pw, ph := a.liveShape(liveEv)
-		clip := ui.Column(c.Key("live-clip")).Width(shellW).Height(shellH).Clip().AlignItems(ui.Center).
-			Margin(float32(a.sheetTop()), 0, 0, 0)
-		clip.Children(func() { a.liveView(c, pw, ph, peekK, liveEv) })
+		clip := ui.Column().Key("live-clip").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0))
+		clip.Children(func() { a.liveView(pw, ph, peekK, liveEv) })
 		return
 	case peekLiveCapsule:
 		if !liveOK {
 			return
 		}
-		a.liveView(c, shellW, shellH, peekK, liveEv)
+		a.liveView(shellW, shellH, peekK, liveEv)
 		return
 	case peekAlarm:
 		if !a.clockAlarmUp(now) {
 			return
 		}
 		pw, ph := a.timerAlarmSize()
-		clip := ui.Column(c.Key("alarm-clip")).Width(shellW).Height(shellH).Clip().AlignItems(ui.Center).
-			Margin(float32(a.sheetTop()), 0, 0, 0)
-		clip.Children(func() { a.timerAlarmView(c, pw, ph, peekK) })
+		clip := ui.Column().Key("alarm-clip").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0))
+		clip.Children(func() { a.timerAlarmView(pw, ph, peekK) })
 		return
 	case peekTimerWings:
 		if !a.timerWingsShown() {
 			return
 		}
 		pw, ph := a.timerWingsSize()
-		clip := ui.Column(c.Key("timer-clip")).Width(shellW).Height(shellH).Clip().AlignItems(ui.Center).
-			Margin(float32(a.sheetTop()), 0, 0, 0)
-		clip.Children(func() { a.timerWings(c, pw, ph, peekK) })
+		clip := ui.Column().Key("timer-clip").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0))
+		clip.Children(func() { a.timerWings(pw, ph, peekK) })
 		return
 	case peekSysmonWings:
 		if !a.sysmonWingsUp() {
 			return
 		}
 		pw, ph := a.sysmonWingsSize()
-		clip := ui.Column(c.Key("sysmon-clip")).Width(shellW).Height(shellH).Clip().AlignItems(ui.Center).
-			Margin(float32(a.sheetTop()), 0, 0, 0)
-		clip.Children(func() { a.sysmonWings(c, pw, ph, peekK) })
+		clip := ui.Column().Key("sysmon-clip").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0))
+		clip.Children(func() { a.sysmonWings(pw, ph, peekK) })
 		return
 	case peekDownload:
 		if !a.downloadWingsUp() {
 			return
 		}
 		pw, ph := a.downloadShape()
-		clip := ui.Column(c.Key("dl-clip")).Width(shellW).Height(shellH).Clip().AlignItems(ui.Center).
-			Margin(float32(a.sheetTop()), 0, 0, 0)
-		clip.Children(func() { a.downloadWings(c, pw, ph, peekK, a.downloadsWidget().Progress()) })
+		clip := ui.Column().Key("dl-clip").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0))
+		clip.Children(func() { a.downloadWings(pw, ph, peekK, a.downloadsWidget().Progress()) })
 		return
 	case peekApps:
 		pw, ph := a.appSwitch().Size()
-		clip := ui.Column(c.Key("apps-clip")).Width(shellW).Height(shellH).Clip().AlignItems(ui.Center).
-			Margin(float32(a.sheetTop()), 0, 0, 0).Translate(a.appSwitchOffset(), 0)
-		clip.Children(func() { a.appSwitch().Draw(c, pw, ph, peekK) })
+		clip := ui.Column().Key("apps-clip").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0), s.Translate(a.appSwitchOffset(), 0))
+		clip.Children(func() { a.appSwitch().Draw(pw, ph, peekK) })
 		// The popover lives outside the shell's clip: it hangs under the
 		// wings (or above them on an island near the work area's bottom).
-		a.appSwitch().Popover(c, ph)
+		a.appSwitch().Popover(ph)
 		return
 	case peekWings:
 		if a.playerWidget() != nil {
 			pw, ph := a.wingsSize()
 			// The shell hangs from sheetTop inside the window (the island
 			// floats below the top edge); its content starts there too.
-			clip := ui.Column(c.Key("peek-clip")).Width(shellW).Height(shellH).Clip().AlignItems(ui.Center).
-				Margin(float32(a.sheetTop()), 0, 0, 0)
+			clip := ui.Column().Key("peek-clip").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0))
 			drew := false
-			clip.Children(func() { drew = a.playerWidget().PeekWings(c, pw, ph, peekK) })
+			clip.Children(func() { drew = a.playerWidget().PeekWings(pw, ph, peekK) })
 			if drew {
 				return
 			}
@@ -2036,34 +952,33 @@ func (a *rakko) peekView(c *ui.Context, shellW, shellH, openK, peekK, shake floa
 	}
 	// 内容从壳顶内侧开始：刘海样式空出刘海那一条，灵动岛空出胶囊本身
 	// 的高度，文字落在它下面长出的那一截。
-	l := l10n.Loc(c)
-	pill := ui.Column(c.Key("peek")).Width(shellW).Height(shellH).Clip().
-		AlignItems(ui.Center).Label(l.PanelExpand()).Margin(float32(a.sheetTop()), 0, 0, 0)
+	l := l10n.Loc()
+	pill := ui.Column().Key("peek").Style(s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0)).Label(l.PanelExpand())
 	pill.Children(func() {
-		ui.Column(c.Key("peek-body")).Width(pw).Height(ph).Opacity(min(max(peekK, 0), 1)).Children(func() {
-			ui.Box(c.Key("peek-notch")).Height(notchH)
-			band := ui.Row(c.Key("peek-band")).FillWidth().Grow(1).Justify(ui.Center).AlignItems(ui.Center).Gap(6)
+		ui.Column().Key("peek-body").Style(s.Width(pw), s.Height(ph), s.Opacity(min(max(peekK, 0), 1))).Children(func() {
+			ui.Box().Key("peek-notch").Style(s.Height(notchH))
+			band := ui.Row().Key("peek-band").Style(s.Width(s.Fill), s.Grow(1), s.Justify(s.Center), s.Align(s.Center), s.Gap(6))
 			band.Children(func() {
 				if kind == peekDrop {
-					ui.Icon(c, rakkoSymbol).Size(14, 14).TextColor(ink)
-					panelLabel(c, nil, l.DropRelease(), 12, 600).TextColor(ink)
+					ui.Icon(rakkoSymbol).Style(s.Width(14), s.Height(14), s.TextColor(ink))
+					panelLabel(nil, l.DropRelease(), 12, 600).Style(s.TextColor(ink))
 				} else if kind == peekReturn {
-					ui.Icon(c, rakkoSymbol).Size(14, 14).TextColor(ink)
-					panelLabel(c, nil, l.DropReturn(), 12, 600).TextColor(ink)
+					ui.Icon(rakkoSymbol).Style(s.Width(14), s.Height(14), s.TextColor(ink))
+					panelLabel(nil, l.DropReturn(), 12, 600).Style(s.TextColor(ink))
 				} else if kind == peekPetStow {
-					ui.Icon(c, rakkoSymbol).Size(14, 14).TextColor(ink)
-					panelLabel(c, nil, l10n.OSText(l.DropStowPet(), l.DropStowPetWin()), 12, 600).TextColor(ink)
+					ui.Icon(rakkoSymbol).Style(s.Width(14), s.Height(14), s.TextColor(ink))
+					panelLabel(nil, l10n.OSText(l.DropStowPet(), l.DropStowPetWin()), 12, 600).Style(s.TextColor(ink))
 				} else {
-					ui.Icon(c, chevronDownSym).Size(12, 12).TextColor(ink2)
+					ui.Icon(chevronDownSym).Style(s.Width(12), s.Height(12), s.TextColor(ink2))
 				}
 			})
 			// 收起态探头胶囊只有下箭头：整块胶囊的点击仍是展开搜索。
 			// 应用切换的入口只剩展开面板的导航胶囊。
 		})
 	})
-	if pill.Clicked() {
+	pill.OnClick(func() {
 		a.show(false)
-	}
+	})
 }
 
 // capsuleView draws the completion capsule: the 16pt status dot over the
@@ -2072,56 +987,56 @@ func (a *rakko) peekView(c *ui.Context, shellW, shellH, openK, peekK, shake floa
 // paints a second shape, a border, or a glow; the status colour stays
 // inside the shell as the dot, which breathes while a job runs. The
 // content is clipped to the shell while it grows.
-func (a *rakko) capsuleView(c *ui.Context, shellW, shellH, _ /* openK */, peekK, shake float32, now time.Time) {
-	f := &a.fb
+func (a *rakko) capsuleView(shellW, shellH, _ /* openK */, peekK, shake float32, now time.Time) {
+	c := ui.Current(
 	// The first drawn frame starts the capsule's clock: a status posted while
 	// the panel was still closing is held for its full span from here.
+	)
+	f := &a.fb
+
 	f.arm(now)
 
 	cw, ch := a.capsuleSize()
 	col := f.color()
 	textW := cw - fbDot - fbGap - 2*fbPadX
-	box := ui.Column(c.Key("fb-capsule")).Width(shellW).Height(shellH).AlignItems(ui.Center).
-		Margin(float32(a.sheetTop()), 0, 0, 0).Label(l10n.Loc(c).PanelExpandText(f.text))
+	boxAttrs := []s.Attr{s.Width(shellW), s.Height(shellH), s.Align(s.Center), s.Margin(float32(a.sheetTop()), 0, 0, 0)}
 	if shake != 0 {
-		box.Translate(shake, 0)
+		boxAttrs = append(boxAttrs, s.Translate(shake, 0))
 	}
+	box := ui.Column().Key("fb-capsule").Style(boxAttrs...).Label(l10n.Loc().PanelExpandText(f.text))
 	box.Children(func() {
 		// Everything inside the capsule is clipped to the shell actually
 		// drawn this frame: the sliver grows out of the notch and uncovers
 		// the words the same way the panel's shell uncovers its content.
-		clip := ui.Column(c.Key("fb-clip")).Absolute().Top(0).Left(0).
-			Width(shellW).Height(shellH).Clip().Justify(ui.End).AlignItems(ui.Center).PassThrough()
+		clip := ui.Column().Key("fb-clip").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(shellW), s.Height(shellH), s.Overflow(s.Clip), s.Justify(s.End), s.Align(s.Center)).PassThrough(true)
 		clip.Children(func() {
 			// 刘海的提示条长在刘海下沿那 22pt 的带里；灵动岛是一颗 36
 			// 高的完整胶囊，文字垂直居中。
-			rowH, justify := float32(fbBody), ui.End
+			rowH, justify := float32(fbBody), s.End
 			if a.island {
-				rowH, justify = ch, ui.Center
+				rowH, justify = ch, s.Center
 			}
-			body := ui.Column(c.Key("fb-body")).Width(cw).Height(ch).Justify(justify).
-				Opacity(min(max(peekK, 0), 1))
+			body := ui.Column().Key("fb-body").Style(s.Width(cw), s.Height(ch), s.Justify(justify), s.Opacity(min(max(peekK, 0), 1)))
 			body.Children(func() {
-				ui.Row(c.Key("fb-msg")).Height(rowH).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(fbGap).Children(func() {
-					dot := ui.Row(c.Key("fb-dot")).Size(fbDot, fbDot).Radius(fbDot / 2).Background(col).Center()
+				ui.Row().Key("fb-msg").Style(s.Height(rowH), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(fbGap)).Children(func() {
+					dot := ui.Row().Key("fb-dot").Style(s.Width(fbDot), s.Height(fbDot), s.Radius(fbDot/2), s.Background(col), s.Align(s.Center), s.Justify(s.Center))
 					if f.live {
 						// A running job has no verdict yet: the dot
 						// breathes instead of a light the hardware
 						// would never show.
-						dot.Opacity(f.accent(now, c.Preferences().ReduceMotion))
+						dot.Style(ui.LiveOpacity(f.accent(now, ui.Untrack(func() bool { return c.Preferences().ReduceMotion }))))
 					}
 					if g := f.glyph(); g != "" {
-						dot.Children(func() { ui.Text(c, g).FontSize(10).FontWeight(800).TextColor(surface) })
+						dot.Children(func() { ui.Text(g).Style(s.FontSize(10), s.FontWeight(800), s.TextColor(surface)) })
 					}
-					ui.Text(c.Key("fb-text"), f.text).SingleLine().FontSize(12).FontWeight(600).
-						TextColor(ink).MaxWidth(textW)
+					ui.Text(f.text).Key("fb-text").Style(s.SingleLine(true), s.FontSize(12), s.FontWeight(600), s.TextColor(ink), s.MaxWidth(textW))
 				})
 			})
 		})
 	})
-	if box.Clicked() {
+	box.OnClick(func() {
 		a.show(false)
-	}
+	})
 }
 
 // openPage is a page icon's click (or a card's 全部): the panel shows that
@@ -2219,6 +1134,8 @@ func (a *rakko) setLevelPage(level int, id pageID) {
 	}
 	a.trayFeature().ClearReveal()
 	a.selection.KeepExisting(a.visibleItems())
+	a.notifySelection()
+	a.syncClipSelection()
 	a.syncWindowFrame()
 	// The level's box is the shell's target shape, and the frame jumps to
 	// it now. A still pointer inside the sheet (but outside the island it
@@ -2233,6 +1150,7 @@ func (a *rakko) setLevelPage(level int, id pageID) {
 	if level == 2 && next == pageTools && a.sysmonWidget() != nil {
 		a.sysmonWidget().Wake(time.Now())
 	}
+	a.invalidatePanelView()
 }
 
 // visibleItems is the item list the expanded panel shows and acts on: the
@@ -2336,6 +1254,8 @@ func (a *rakko) setTab(id pageID) {
 	cur := a.currentPage().id()
 	if cur == id {
 		a.tab = id // a.tab was stale; nothing to fade from
+		a.syncClipSelection()
+		a.invalidatePanelView()
 		return
 	}
 	// A taller page (the 每周简报) can need the other side of the island.
@@ -2371,6 +1291,8 @@ func (a *rakko) setTab(id pageID) {
 	}
 	a.trayFeature().ClearReveal()
 	a.selection.KeepExisting(a.visibleItems())
+	a.notifySelection()
+	a.syncClipSelection()
 	if flipCheck {
 		if to := a.panelPlacement(); to.Up != flipFrom.Up {
 			a.startPanelFlip(flipFrom, to)
@@ -2388,12 +1310,38 @@ func (a *rakko) setTab(id pageID) {
 	if id == pageTools && a.sysmonWidget() != nil {
 		a.sysmonWidget().Wake(time.Now())
 	}
+	a.invalidatePanelView()
 }
 
 // clipShortcutKeys are the digits ⌘1..⌘9 paste by, in the order the panel
 // numbers its rows.
 var clipShortcutKeys = []ui.Key{
 	ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9,
+}
+
+// notifySelection tells the tray feature's mounted rows that the shared
+// selection changed, so their selected ring and paste hint repaint.
+func (a *rakko) notifySelection() {
+	if a.trayF != nil {
+		a.trayF.NotifySelectionChanged()
+	}
+}
+
+// syncClipSelection keeps the clipboard picker on a row it shows: while a
+// non-empty search filters the page, a selection outside the matches moves
+// to the first match so ⏎ pastes it. Clearing the search leaves the
+// selection where it was.
+func (a *rakko) syncClipSelection() bool {
+	if a.tab != pageClipboard || a.search == "" {
+		return false
+	}
+	list := a.clipboardItems()
+	if len(list) == 0 || selection.Index(list, a.selection.Anchor()) >= 0 {
+		return false
+	}
+	a.selection.Only(list[0].ID)
+	a.notifySelection()
+	return true
 }
 
 // moveClipSelection moves the clipboard tab's selection by delta rows
@@ -2411,7 +1359,9 @@ func (a *rakko) moveClipSelection(delta int) {
 		next = len(items) - 1
 	}
 	a.selection.Only(items[next].ID)
+	a.notifySelection()
 	a.trayFeature().Reveal(items[next].ID)
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}

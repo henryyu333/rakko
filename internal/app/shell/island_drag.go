@@ -3,6 +3,7 @@ package shell
 import (
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -58,6 +59,7 @@ type panelFlip struct {
 	k      float32
 	from   int
 	to     int
+	at     time.Time
 }
 
 // islandHoverH is how tall the closed island can draw: the idle capsule
@@ -239,20 +241,31 @@ func (a *rakko) bandBegin(box ui.Rect) {
 	}
 }
 
-// bandAdd keeps one control's box for the press test, relative to the
-// band's own top-left — the shell's when the panel rests. The box is the
-// previous frame's, which is the frame the pointer was over.
-func (a *rakko) bandAdd(e ui.Element) {
-	r := e.Bounds()
-	if r.W <= 0 || r.H <= 0 {
+// bandMeasure records the laid-out band box and its controls after a
+// frame, relative to the band's own top-left for the press test.
+func (a *rakko) bandMeasure(box ui.Rect, hits []ui.Element) {
+	if box.W <= 0 || box.H <= 0 {
 		return
 	}
-	a.bandHits = append(a.bandHits, mygo.Rectangle{
-		X:      int(math.Round(float64(r.X))) - a.bandBox.X,
-		Y:      int(math.Round(float64(r.Y))) - a.bandBox.Y,
-		Width:  int(math.Round(float64(r.W))),
-		Height: int(math.Round(float64(r.H))),
-	})
+	a.bandBox = mygo.Rectangle{
+		X:      int(math.Round(float64(box.X))),
+		Y:      int(math.Round(float64(box.Y))),
+		Width:  int(math.Round(float64(box.W))),
+		Height: int(math.Round(float64(box.H))),
+	}
+	a.bandHits = a.bandHits[:0]
+	for _, e := range hits {
+		r := e.Bounds()
+		if r.W <= 0 || r.H <= 0 {
+			continue
+		}
+		a.bandHits = append(a.bandHits, mygo.Rectangle{
+			X:      int(math.Round(float64(r.X))) - a.bandBox.X,
+			Y:      int(math.Round(float64(r.Y))) - a.bandBox.Y,
+			Width:  int(math.Round(float64(r.W))),
+			Height: int(math.Round(float64(r.H))),
+		})
+	}
 }
 
 // startPanelFlip sends the panel to the side its new place calls for, from
@@ -264,6 +277,7 @@ func (a *rakko) startPanelFlip(from, to panelPlacement) {
 		return
 	}
 	a.flip = panelFlip{active: true, start: true, from: from.Y, to: to.Y}
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -277,24 +291,42 @@ func (a *rakko) finishPanelFlip() { a.flip = panelFlip{} }
 // reads. Reduce Motion takes the new side at once, as every other spring
 // does. The flight ends when the spring has settled.
 func (a *rakko) panelFlipStep(zone ui.Element) {
+	_ = zone
 	if !a.flip.active {
 		return
 	}
-	if a.flip.start {
-		zone.Jump("flip", 0)
-		a.flip.start = false
+	c := ui.Current()
+	if c == nil {
+		return
 	}
-	k := min(max(zone.AnimateTo("flip", 1, panelOpenSpring), 0), 1)
+	if a.flip.start || a.flip.at.IsZero() {
+		a.flip.start = false
+		a.flip.at = c.Now()
+	}
+	elapsed := c.Now().Sub(a.flip.at)
+	const dur = 300 * time.Millisecond
+	p := min(max(float32(elapsed)/float32(dur), 0), 1)
+	if c.Preferences().ReduceMotion {
+		p = 1
+	}
+	inv := 1 - p
+	k := 1 - inv*inv*inv
 	a.flip.k = k
-	if k >= 1 || zone.Settled("flip") {
-		a.flip = panelFlip{}
+	if p >= 1 {
+		a.finishPanelFlip()
 		// The side change lands on the exact box; take the envelope of the
 		// side it landed on now, so the next keystroke or page change does
 		// not resize the drawn panel again.
 		if a.visible && !a.dragging && !a.pointerDrag && !a.islandDrag {
 			a.beginSurfaceHold()
 		}
+		return
 	}
+	c.After(16*time.Millisecond, func() {
+		if a.flip.active {
+			a.invalidatePanelView()
+		}
+	})
 }
 
 // beginIslandPress arms a press on the closed island: the panel opens on the

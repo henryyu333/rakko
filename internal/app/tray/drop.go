@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -83,14 +84,11 @@ type dropZoneState struct {
 	frozen   bool      // the release happened (or the board rewrote): the shown set is final
 	on       bool      // the zone drew this frame
 
-	// The catch a release on the 放入托盘 row earns: when it began, the
-	// point in the row it began at (negative when the drag left none), and
-	// whether each animated value got its starting place yet.
-	catchAt    time.Time
-	catchX     int
-	catchY     int
-	riseSeeded bool
-	flySeeded  bool
+	// The catch a release on the 放入托盘 row earns: when it began and the
+	// last pointer point seen over the row (zero when none was seen).
+	catchAt            time.Time
+	catchX, catchY     int
+	pointerX, pointerY float32
 }
 
 // CatchOn reports whether the otter still holds what it caught: the zone
@@ -109,11 +107,30 @@ func (f *Feature) DropFiles() []string { return f.drop.files }
 // DropClass is the set's classification.
 func (f *Feature) DropClass() DropClass { return f.drop.class }
 
+// DropContentRev is a revision signal the drop zone's local parts bind to:
+// it moves whenever the live path sequence, class or presence changes.
+func (f *Feature) DropContentRev() int {
+	if f.dropRev == nil {
+		f.dropRev = ui.NewSignal(0)
+	}
+	return f.dropRev.Get()
+}
+
+func (f *Feature) publishDropContent() {
+	if f.dropRev != nil {
+		f.dropRev.Set(f.dropRev.Peek() + 1)
+	}
+}
+
 // ResetZone drops the drag's picture, keeping the serial and the classify
 // generation so an in-flight worker cannot overwrite a newer drag.
 func (f *Feature) ResetZone() {
 	d := &f.drop
+	had := d.on || len(d.files) > 0 || d.class != 0 || d.loaded || d.frozen || d.done
 	*d = dropZoneState{serial: d.serial, classSeq: d.classSeq + 1}
+	if had {
+		f.publishDropContent()
+	}
 }
 
 // dropHoldGrace is how long the zone outlives the dragging flag so the
@@ -314,6 +331,7 @@ func (f *Feature) StartDropClassify(paths []string) {
 	d.classSeq++
 	seq := d.classSeq
 	d.class = f.classifyDropByExt(paths)
+	f.publishDropContent()
 	if len(paths) == 0 {
 		return
 	}
@@ -325,10 +343,14 @@ func (f *Feature) StartDropClassify(paths []string) {
 }
 
 func (f *Feature) finishDropClassify(seq uint64, class DropClass) {
-	if f.host.Quitting() || f.drop.classSeq != seq {
+	if f.host.Quitting() || f.drop.classSeq != seq || f.drop.frozen || f.drop.done {
+		return
+	}
+	if f.drop.class == class {
 		return
 	}
 	f.drop.class = class
+	f.publishDropContent()
 }
 
 // DropActionsForIn is the cell table in the language of l, left to right,
@@ -440,13 +462,21 @@ func (f *Feature) Snap(over bool) []string {
 	if f.host.HomeTakesNoDrop() {
 		// The home page is 此刻, not a target: a file dragged over it gets
 		// no zone and no drop, and any picture an earlier page left goes.
+		had := d.on || len(d.files) > 0 || d.class != 0 || d.loaded || d.frozen || d.done
 		*d = dropZoneState{serial: d.serial, classSeq: d.classSeq + 1}
+		if had {
+			f.publishDropContent()
+		}
 		return nil
 	}
 	if f.host.OwnDrag() {
 		// Rakko's own drag-out writes the pasteboard too. It is not an
 		// incoming drag, and a set an earlier drop left must not linger.
+		had := d.on || len(d.files) > 0 || d.class != 0 || d.loaded || d.frozen || d.done
 		*d = dropZoneState{serial: d.serial, classSeq: d.classSeq + 1}
+		if had {
+			f.publishDropContent()
+		}
 		return nil
 	}
 	// The catch outlives the drop: the otter holds the file, then sinks
@@ -477,15 +507,23 @@ func (f *Feature) Snap(over bool) []string {
 	// same files until the drop lands (done) or the hold expires.
 	if d.frozen {
 		if d.done || len(d.files) == 0 || (d.until.IsZero() || time.Now().After(d.until)) {
+			had := d.on || len(d.files) > 0 || d.class != 0 || d.loaded
 			d.frozen = false
 			*d = dropZoneState{classSeq: d.classSeq + 1}
+			if had {
+				f.publishDropContent()
+			}
 			return nil
 		}
 		if f.host.HasWindow() {
 			p := f.seams.CursorPoint()
 			if !geometry.Contains(p, f.host.PanelDropRect()) {
+				had := d.on || len(d.files) > 0 || d.class != 0 || d.loaded
 				d.frozen = false
 				*d = dropZoneState{classSeq: d.classSeq + 1}
+				if had {
+					f.publishDropContent()
+				}
 				return nil // released outside the panel: nothing to deliver
 			}
 		}
@@ -505,8 +543,12 @@ func (f *Feature) Snap(over bool) []string {
 			// The drag left the panel: no cells are under it, so the held
 			// set must not keep painting the tools page. Re-entering reads
 			// the board again below.
+			had := d.on || len(d.files) > 0 || d.class != 0 || d.loaded
 			d.files, d.class, d.loaded = nil, 0, false
 			d.classSeq++
+			if had {
+				f.publishDropContent()
+			}
 			return nil
 		}
 		// Once the zone has files its picture is the snapshot the user aims
@@ -537,7 +579,11 @@ func (f *Feature) Snap(over bool) []string {
 		// The drop was consumed: nothing is left to deliver, so the set
 		// does not outlive its own drop (a held set would keep the tools
 		// page looking like a drag the user already finished).
+		had := d.on || len(d.files) > 0 || d.class != 0 || d.loaded
 		*d = dropZoneState{serial: d.serial, classSeq: d.classSeq + 1}
+		if had {
+			f.publishDropContent()
+		}
 		return nil
 	}
 	if len(d.files) == 0 {
@@ -592,15 +638,42 @@ func (f *Feature) dragFilesChange() int64 {
 	return 0
 }
 
+// dropActionsKey compares the live action inputs by class and path order.
+type dropActionsKey struct {
+	class DropClass
+	paths string
+}
+
+func dropActionsKeyFor(paths []string, class DropClass) dropActionsKey {
+	return dropActionsKey{class: class, paths: strings.Join(paths, "\x00")}
+}
+
 // DropStage draws the content during a file drag: the 放入托盘 row, then
-// the action cells, inside the fixed 396 × 174 box (154 of it used).
-func (f *Feature) DropStage(c *ui.Context, paths []string, class DropClass) {
-	zone := ui.Column(c.Key("drop-zone")).FillWidth().Grow(1).MinHeight(float32(DropZoneNeedH())).Gap(dropZoneGap)
-	zone.Children(func() {
-		f.dropTrayCell(c, paths)
-		if actions := DropActionsForIn(l10n.Loc(c), paths, class); len(actions) > 0 {
-			f.dropActionRow(c, actions)
+// the action cells, inside the fixed 396 × 174 box (154 of it used). The
+// tray row and its drop target stay mounted; the action row follows the
+// live path sequence and classification locally.
+func (f *Feature) DropStage(paths []string, class DropClass) {
+	initialPaths, initialClass := paths, class
+	live := func() ([]string, DropClass) {
+		p, c := f.DropFiles(), f.DropClass()
+		if len(p) == 0 {
+			return initialPaths, initialClass
 		}
+		return p, c
+	}
+	zone := ui.Column().Key("drop-zone").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(float32(DropZoneNeedH())), s.Gap(dropZoneGap))
+	zone.Children(func() {
+		f.dropTrayCell(paths)
+		ui.DynamicOn(func() dropActionsKey {
+			_ = f.DropContentRev()
+			p, c := live()
+			return dropActionsKeyFor(p, c)
+		}, func(dropActionsKey) {
+			p, c := live()
+			if actions := DropActionsForIn(l10n.Loc(), p, c); len(actions) > 0 {
+				f.dropActionRow(actions)
+			}
+		})
 	})
 }
 
@@ -611,73 +684,109 @@ func (f *Feature) DropStage(c *ui.Context, paths []string, class DropClass) {
 // artwork is installed, the otter takes the thumbnails' place: it waits
 // under the row's bottom edge and rises from it, the row clipping the rest
 // away (see dropcatch.go).
-func (f *Feature) dropTrayCell(c *ui.Context, paths []string) {
+func (f *Feature) dropTrayCell(paths []string) {
+	st := f.newDropViewState()
+	f.dropThumbsView = st.thumbs
+	ui.OnCleanup(func() {
+		if st.cancelFly != nil {
+			st.cancelFly()
+		}
+		if st.cancelPhase != nil {
+			st.cancelPhase()
+		}
+	})
+	hot := ui.NewSignal(false)
 	otter := f.dropOtterBase() != nil
-	row := ui.Row(c.Key("drop-tray")).Height(dropTrayH).FillWidth().Radius(14).
-		Padding(0, 16, 0, 16).Gap(12).AlignItems(ui.Center).Label(l10n.Loc(c).DropPutInTray())
+	attrs := []s.Attr{
+		s.Height(dropTrayH), s.Width(s.Fill), s.Radius(14), s.Gap(12), s.Align(s.Center),
+		s.Background(func() s.Color {
+			if hot.Get() {
+				return accent16
+			}
+			return fill1
+		}),
+		s.BorderWidth(func() float32 {
+			if hot.Get() {
+				return 1.5
+			}
+			return 1
+		}),
+		s.BorderColor(func() s.Color {
+			if hot.Get() {
+				return accent.Alpha(0.9)
+			}
+			return s.RGBA(255, 255, 255, 0.08)
+		}),
+	}
 	if otter {
-		row.Padding(0, dropOtterSlot, 0, 16).Clip()
-	}
-	_, hot := ui.DataDragOver(row, FileDropOptions)
-	if hot {
-		row.Background(accent16).Border(1.5, accent.Alpha(0.9))
+		attrs = append(attrs, s.Padding(0, dropOtterSlot, 0, 16), s.Overflow(s.Clip))
 	} else {
-		row.Background(fill1).Border(1, ui.RGBA(255, 255, 255, 0.08))
+		attrs = append(attrs, s.Padding(0, 16, 0, 16))
 	}
+	row := ui.Row().Key("drop-tray").Style(attrs...).Label(l10n.Loc().DropPutInTray())
+	row.OnPointerMove(func(x, y float32) {
+		f.drop.pointerX, f.drop.pointerY = x, y
+	})
+	row.OnDataDrop(FileDropOptions, func(drop transfer.Drop) {
+		hot.Set(false)
+		f.drop.done = true
+		if otter {
+			f.startDropCatch(st)
+		}
+		f.host.Receive(drop.Data)
+	})
+	row.OnDataDragOver(func(_ transfer.Offer, in bool) {
+		hot.Set(in)
+	})
 	row.Children(func() {
-		ui.Row(c).Size(34, 34).Radius(10).Background(fill2).Center().Children(func() {
-			ui.Icon(c, icons.TrayNav).Size(18, 18).TextColor(ink)
+		ui.Row().Style(s.Width(34), s.Height(34), s.Radius(10), s.Background(fill2), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(icons.TrayNav).Style(s.Width(18), s.Height(18), s.TextColor(ink))
 		})
-		ui.Column(c).Gap(2).Children(func() {
-			f.host.PanelLabel(c, nil, l10n.Loc(c).DropPutInTray(), 13, 600).TextColor(ink)
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			f.host.PanelLabel(nil, l10n.Loc().DropPutInTray(), 13, 600).Style(s.TextColor(ink))
 		})
-		ui.Box(c).Grow(1)
+		ui.Box().Style(s.Grow(1))
 		if otter {
 			// No stack beside the otter; the catch's flight still shows
 			// the first thumbnail, so keep the cache warm for it.
 			f.dropThumbs(paths)
+			f.dropOtter(hot, st)
+			f.dropCatchFile(paths, st)
 		} else {
-			f.dropThumbStack(c, paths)
-		}
-		if otter {
-			f.dropOtter(c, hot)
-			f.dropCatchFile(c, paths)
-			if !f.drop.catchAt.IsZero() {
-				dropCatchAsk(c, c.Now().Sub(f.drop.catchAt))
-			}
+			f.dropThumbStack(paths, st)
 		}
 	})
-	if drop, ok := ui.DropData(row, FileDropOptions); ok {
-		f.drop.done = true
-		if otter {
-			f.startDropCatch(row)
-		}
-		f.host.Receive(drop.Data)
-	}
 }
 
 // dropThumbStack draws up to dropMaxThumb overlapped thumbnails at the
 // tray row's right edge, newest on top. A path with no decoded picture
 // yet paints a tinted square; the stack fills in as decodes land.
-func (f *Feature) dropThumbStack(c *ui.Context, paths []string) {
+func (f *Feature) dropThumbStack(paths []string, st *dropViewState) {
 	show := paths[:min(len(paths), dropMaxThumb)]
-	bitmaps := f.dropThumbs(show)
-	ui.Row(c.Key("drop-stack")).AlignItems(ui.Center).Children(func() {
+	f.dropThumbs(show)
+	ui.Row().Key("drop-stack").Style(s.Align(s.Center)).Children(func() {
 		for i, p := range show {
-			cell := ui.Row(c.Key(p)).Size(26, 26).Radius(6).Center().Clip().
-				Border(1.5, surface)
+			p := p
+			attrs := []s.Attr{s.Width(26), s.Height(26), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), s.BorderWidth(1.5), s.BorderColor(surface)}
 			if i > 0 {
-				cell.Margin(0, 0, 0, -8) // overlap like the design's stack
+				attrs = append(attrs, s.Margin(0, 0, 0, -8)) // overlap like the design's stack
 			}
-			if b := bitmaps[i]; b != nil {
-				cell.Children(func() {
-					ui.Image(c.Key("bmp"), b).Size(26, 26).Fit(ui.Cover)
+			cell := ui.Row().Key(p).Style(attrs...)
+			cell.Children(func() {
+				ui.Show(func() bool {
+					st.thumbs.Get()
+					return f.dropThumbCache[p] != nil
+				}, func() {
+					ui.Image(func() ui.ImageSource {
+						st.thumbs.Get()
+						return f.dropThumbCache[p]
+					}).Fit(ui.Cover).Key("bmp").Style(s.Width(26), s.Height(26))
+				}, func() {
+					ui.Box().Style(s.Width(26), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.Background(fill3)).Children(func() {
+						ui.Icon(icons.File).Style(s.Width(13), s.Height(13), s.TextColor(ink2))
+					})
 				})
-			} else {
-				cell.Background(fill3).Children(func() {
-					ui.Icon(c, icons.File).Size(13, 13).TextColor(ink2)
-				})
-			}
+			})
 		}
 	})
 }
@@ -685,14 +794,14 @@ func (f *Feature) dropThumbStack(c *ui.Context, paths []string) {
 // dropActionRow lays out the action cells in one row of at most four
 // equal columns, matching the design's grid; a shorter rule leaves the
 // empty slots blank rather than stretching the cells wider.
-func (f *Feature) dropActionRow(c *ui.Context, actions []DropAction) {
+func (f *Feature) dropActionRow(actions []DropAction) {
 	busy := f.host.ConversionBusy()
-	ui.Row(c.Key("drop-acts")).FillWidth().Gap(dropZoneGap).Children(func() {
+	ui.Row().Key("drop-acts").Style(s.Width(s.Fill), s.Gap(dropZoneGap)).Children(func() {
 		for _, act := range actions {
-			f.dropActionCell(c, act, busy)
+			f.dropActionCell(act, busy)
 		}
 		for range dropMaxCells - len(actions) {
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 		}
 	})
 }
@@ -705,38 +814,57 @@ func (f *Feature) dropActionRow(c *ui.Context, actions []DropAction) {
 // running conversion greys the whole row: disabled, a cell's target is
 // skipped by the drop router and the release falls through to the window
 // as 放入托盘 — 「一次只跑一个任务」, same as the item menu.
-func (f *Feature) dropActionCell(c *ui.Context, act DropAction, busy bool) {
-	cell := ui.Column(c.Key("drop-act-" + act.ID)).Height(dropActionH).Grow(1).MinWidth(0).
-		Radius(14).Center().Gap(6).Label(act.Label)
-	_, hot := ui.DataDragOver(cell, FileDropOptions)
-	if hot && !busy {
-		cell.Background(accent16).Border(1.5, accent.Alpha(0.9))
+func (f *Feature) dropActionCell(act DropAction, busy bool) {
+	hot := ui.NewSignal(false)
+	cell := ui.Column().Key("drop-act-"+act.ID).Style(
+		s.Height(dropActionH), s.Grow(1), s.MinWidth(0), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
+		s.Background(func() s.Color {
+			if hot.Get() && !busy {
+				return accent16
+			}
+			return fill1
+		}),
+		s.BorderWidth(func() float32 {
+			if hot.Get() && !busy {
+				return 1.5
+			}
+			return 0
+		}),
+		s.BorderColor(accent.Alpha(0.9)),
+	).Label(act.Label)
+	if f.host.HasWindow() {
+		scale := ui.Spring(func() float32 {
+			if hot.Get() && !busy {
+				return 1.03
+			}
+			return 1
+		}, ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.15})
+		cell.Style(s.Scale(func() float32 { return scale.Get() }))
 	} else {
-		cell.Background(fill1)
-	}
-	if f.host.HasWindow() && !c.Preferences().ReduceMotion {
-		target := float32(1)
-		if hot && !busy {
-			target = 1.03
-		}
-		scale := cell.AnimateTo("hot", target, ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.15}})
-		cell.Scale(scale, scale)
-	} else if hot && !busy {
-		cell.Scale(1.03, 1.03)
+		cell.Style(s.Scale(func() float32 {
+			if hot.Get() && !busy {
+				return 1.03
+			}
+			return 1
+		}))
 	}
 	cell.Children(func() {
-		ui.Icon(c, act.Icon).Size(20, 20).TextColor(ink)
-		f.host.PanelLabel(c, nil, act.Label, 12, 600).TextColor(ink)
+		ui.Icon(act.Icon).Style(s.Width(20), s.Height(20), s.TextColor(ink))
+		f.host.PanelLabel(nil, act.Label, 12, 600).Style(s.TextColor(ink))
 		if act.Sub != "" {
-			f.host.PanelLabel(c, nil, act.Sub, 10, 0).TextColor(ink3)
+			f.host.PanelLabel(nil, act.Sub, 10, 0).Style(s.TextColor(ink3))
 		}
 	})
 	if busy {
-		cell.Disabled(true).Opacity(0.38)
+		cell.Disabled(true).Style(s.Opacity(0.38))
 	}
-	if drop, ok := ui.DropData(cell, FileDropOptions); ok {
+	cell.OnDataDrop(FileDropOptions, func(drop transfer.Drop) {
+		hot.Set(false)
 		f.RunDropAction(act, drop.Data)
-	}
+	})
+	cell.OnDataDragOver(func(_ transfer.Offer, in bool) {
+		hot.Set(in)
+	})
 }
 
 // RunDropAction executes the cell the files were released on. The set it
@@ -870,6 +998,9 @@ func (f *Feature) finishDropThumb(path string, bmp *ui.Bitmap, seq int) {
 		}
 	}
 	f.dropThumbCache[path] = bmp
+	if v := f.dropThumbsView; v != nil {
+		v.Set(v.Peek() + 1)
+	}
 }
 
 // Received reports whether the edge-opened panel already took content.

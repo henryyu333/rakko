@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
@@ -120,19 +121,21 @@ func (h *fixtureHost) LiveDownloaded(paths []string, _ time.Time) {
 	h.live = append(h.live, "downloads")
 }
 
-func (h *fixtureHost) PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element {
+func (h *fixtureHost) PanelLabel(key any, text string, size float32, weight int) ui.Element {
 	var t ui.Element
 	if key != nil {
-		t = ui.Text(c.Key(key), text)
+		t = ui.Text(text).Key(key)
 	} else {
-		t = ui.Text(c, text)
+		t = ui.Text(text)
 	}
-	t.SingleLine().FontSize(size)
+	attrs := []style.Attr{style.SingleLine(true), style.FontSize(size)}
 	if weight != 0 {
-		t.FontWeight(weight)
+		attrs = append(attrs, style.FontWeight(weight))
 	}
+	t.Style(attrs...)
 	return t
 }
+
 func (h *fixtureHost) AppName(bundle string) string   { return bundle }
 func (h *fixtureHost) ClipAppIcon(string) *ui.Bitmap  { return nil }
 func (h *fixtureHost) Dragging() bool                 { return false }

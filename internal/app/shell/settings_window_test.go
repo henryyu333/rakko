@@ -117,7 +117,7 @@ func newSettingsRakko(t *testing.T) (*rakko, *ui.Tester) {
 		appNames: map[string]string{},
 	}
 	flushToolsLayoutOnCleanup(t, a)
-	return a, ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	return a, newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 }
 
 func TestSettingsOrangeDot(t *testing.T) {
@@ -127,7 +127,7 @@ func TestSettingsOrangeDot(t *testing.T) {
 
 	// Missing permissions show an orange dot on the Permissions tab icon.
 	st.fda, st.ax, st.screen = true, true, false
-	v := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	v := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	v.SetScale(2)
 	v.Frame()
 	v.Frame()
@@ -153,6 +153,7 @@ func TestSettingsOrangeDot(t *testing.T) {
 		t.Fatal("missing permission did not paint orange dot on Permissions island icon")
 	}
 	st.screen = true
+	a.prefsFeature().Repaint()
 	v.Frame()
 	v.Frame()
 	if hasOrange(v.Image(), permTab) {
@@ -189,7 +190,7 @@ func clickVisible(t *testing.T, view *ui.Tester, label string) {
 			}
 			return
 		}
-		view.Scroll(appprefs.DefaultWidth/2, appprefs.DefaultHeight/2, 0, 120)
+		view.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: appprefs.DefaultHeight / 2}, 0, 120)
 	}
 	t.Fatalf("%q never scrolled into view", label)
 }
@@ -247,7 +248,7 @@ func TestAIUsageQuotaRowsLeadWithToolMarks(t *testing.T) {
 		}
 	})
 	a := fx.a
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	view.Frame()
 	openSettingsPage(t, view, "AI")
 	a.prefsFeature().SetScrollForTest(0)
@@ -434,7 +435,7 @@ func TestSettingsViewBrokenDisablesEditing(t *testing.T) {
 		appNames: map[string]string{},
 	}
 	a.settings.ExcludedApps = []string{"com.example.One"}
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	if !view.HasText("settings.json 无法读取") {
 		t.Fatalf("broken banner missing; texts=%v", view.Texts())
 	}
@@ -456,7 +457,7 @@ func TestSettingsViewExcludedAppRemoval(t *testing.T) {
 	stubSettingsSeams(t, false, nil, nil)
 	a, view := newSettingsRakko(t)
 	a.settings.ExcludedApps = []string{"com.example.One", "com.example.Two"}
-	view = ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view = newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	openSettingsPage(t, view, "剪贴板")
 	wantTwo := a.appName("com.example.Two")
 	wantOne := a.appName("com.example.One")

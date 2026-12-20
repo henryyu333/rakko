@@ -9,7 +9,6 @@ package companion
 import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/companion"
 	"rakko/internal/settings"
@@ -52,7 +51,7 @@ type Host interface {
 
 	// NewOverlayWindow creates the transparent floating window the otter
 	// lives in.
-	NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func(*ui.Context)) *mygo.Window
+	NewOverlayWindow(title string, frame mygo.Rectangle, opacity float64, view func()) *mygo.Window
 
 	// CompanionStore is the loaded companionship record, nil before
 	// startup loads it.

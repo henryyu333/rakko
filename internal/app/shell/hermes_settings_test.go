@@ -81,7 +81,7 @@ func TestHermesSettingsScreenshot(t *testing.T) {
 	installHermes(t, home)
 	a.usage.SetAgentNotify(true)
 	a.usage.SetApproval(true)
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	view.Frame()
 	openSettingsPage(t, view, "AI")
 	view.SetScale(2)
@@ -97,7 +97,7 @@ func TestHermesSettingsScreenshot(t *testing.T) {
 				r.Y >= 0 && r.Y+r.H <= appprefs.DefaultHeight {
 				break
 			}
-			view.Scroll(appprefs.DefaultWidth/2, appprefs.DefaultHeight/2, 0, 120)
+			view.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: appprefs.DefaultHeight / 2}, 0, 120)
 			view.Frame()
 		}
 		view.Frame()
@@ -111,7 +111,7 @@ func TestHermesSettingsScreenshot(t *testing.T) {
 		}
 		file.Close()
 		// Scroll past the completion row to the approval row.
-		view.Scroll(appprefs.DefaultWidth/2, appprefs.DefaultHeight/2, 0, 320)
+		view.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: appprefs.DefaultHeight / 2}, 0, 320)
 		view.Frame()
 	}
 }

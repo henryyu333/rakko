@@ -7,7 +7,6 @@ package appswitch
 
 import (
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
 	"rakko/internal/settings"
@@ -18,6 +17,7 @@ type Feature struct {
 	host  Host
 	seams Seams
 	apps  appSwitcher
+	view  *appViewState
 }
 
 // New is the feature with the real OS seams.
@@ -57,15 +57,16 @@ func (f *Feature) Escape() {
 	default:
 		f.endAppSwitch()
 	}
+	f.syncView()
 	f.host.InvalidatePanel()
 }
 
 // Draw paints the wings inside the peek shell; shellW/shellH are the drawn
 // shell this frame and k the peek reveal.
-func (f *Feature) Draw(c *ui.Context, shellW, shellH, k float32) { f.appsView(c, shellW, shellH, k) }
+func (f *Feature) Draw(shellW, shellH, k float32) { f.appsView(shellW, shellH, k) }
 
 // Popover paints the 更多 / 编辑常用应用 pane hung under the shell.
-func (f *Feature) Popover(c *ui.Context, shellH float32) { f.appsPopView(c, shellH) }
+func (f *Feature) Popover(shellH float32) { f.appsPopView(shellH) }
 
 // Size is the wings' peek shape.
 func (f *Feature) Size() (w, h float32) { return f.appsSize() }
@@ -83,8 +84,7 @@ func (f *Feature) OverPop(p mygo.Point) bool { return f.overAppsPop(p) }
 // SettingsChanged marks the rows and the manage list stale after the shell
 // saved a new settings copy.
 func (f *Feature) SettingsChanged() {
-	f.apps.rowsDirty = true
-	f.apps.manageDirty = true
+	f.refreshAppsDerived()
 }
 
 // PopRect is the open pane's screen box, the outside-press test's record.
@@ -127,6 +127,7 @@ func (f *Feature) SetFixtureForTest(x Fixture) {
 	f.apps.installed = x.Installed
 	f.apps.on, f.apps.more, f.apps.manage = x.On, x.More, x.Manage
 	f.apps.shownSlots = [2]int{-1, -1}
+	f.syncView()
 	f.refreshAppsDerived()
 	f.apps.manageDirty = true
 }
@@ -140,6 +141,8 @@ func (f *Feature) Refresh() { f.refreshAppList() }
 func (f *Feature) SetStateForTest(on, more, manage bool, sel int) {
 	f.apps.on, f.apps.more, f.apps.manage = on, more, manage
 	f.apps.sel = sel
+	f.syncView()
+	f.bumpRows()
 }
 
 // Geometry is the wings' placement for the current display: how many seats

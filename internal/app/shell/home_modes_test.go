@@ -37,7 +37,7 @@ func modeRakko(t *testing.T) (*rakko, *ui.Tester) {
 		{Path: "/Users/x/Documents/find.txt", Name: "find.txt"},
 	}, true)
 	h := float32(bandH+homeBarH) + resultsGap + resultsMaxH + navGap + navH + 8
-	v := ui.NewTester(a.view, homeTypingW, int(h))
+	v := newRealTester(a.view, float32(homeTypingW), float32(int(h)))
 	v.SetLocale("zh-Hans")
 	v.Frame()
 	v.Frame()
@@ -270,7 +270,7 @@ func TestHomeModeCapsuleVisibleOnlyOffAll(t *testing.T) {
 		t.Fatalf("全部 painted a mode capsule: %v", v.Texts())
 	}
 
-	a.homeScope = platform.ScopeApps
+	a.setHomeScope(platform.ScopeApps)
 	v.Frame()
 	if !shows(v, l.SearchModeApps()) {
 		t.Fatalf("应用 has no capsule: %v", v.Texts())
@@ -290,7 +290,7 @@ func TestHomeModeCapsuleVisibleOnlyOffAll(t *testing.T) {
 		t.Fatalf("the Tab hint stayed with a term: %v", v.Texts())
 	}
 
-	a.homeScope = platform.ScopeFiles
+	a.setHomeScope(platform.ScopeFiles)
 	a.homeQuery = ""
 	a.homeQueryChanged()
 	v.Frame()
@@ -304,7 +304,7 @@ func TestHomeModeCapsuleVisibleOnlyOffAll(t *testing.T) {
 func TestHomeModeCapsuleCyclesOnClick(t *testing.T) {
 	a, v := modeRakko(t)
 	l := a.appLoc()
-	a.homeScope = platform.ScopeApps
+	a.setHomeScope(platform.ScopeApps)
 	a.homeQuery = ""
 	a.homeQueryChanged()
 	v.Frame()

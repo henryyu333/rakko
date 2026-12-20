@@ -8,8 +8,6 @@ import (
 	"math"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // TestShellBottomEdgeShowsNoRim: the glass material lights a hairline on
@@ -38,7 +36,7 @@ func TestShellBottomEdgeShowsNoRim(t *testing.T) {
 			a.progress, a.animationFrom = 1, 1
 			a.animationStart = time.Time{}
 			f := a.desiredFrame()
-			view := ui.NewTester(a.view, f.Width, f.Height)
+			view := newRealTester(a.view, float32(f.Width), float32(f.Height))
 			view.SetScale(2)
 			view.Frame()
 			img := view.Image()

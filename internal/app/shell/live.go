@@ -212,6 +212,7 @@ func (a *rakko) pushLive(ev liveEvent, hold time.Duration, now time.Time) {
 		// beginClosedPeekBlank).
 		a.beginClosedPeekBlank()
 	}
+	a.invalidatePanelView()
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -320,6 +321,7 @@ func (a *rakko) clearLive() {
 		}
 	}
 	a.live = q
+	a.invalidatePanelView()
 }
 
 // offScreenLive tells the hidden card its feature that the shell is no
@@ -460,8 +462,11 @@ func (a *rakko) liveEnrich(token string, levels []batteryLevel) {
 			changed = true
 		}
 	}
-	if changed && a.win != nil {
-		a.win.Invalidate()
+	if changed {
+		a.invalidatePanelView()
+		if a.win != nil {
+			a.win.Invalidate()
+		}
 	}
 }
 

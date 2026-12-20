@@ -7,6 +7,7 @@ package shell
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appnote "rakko/internal/app/note"
@@ -107,7 +108,7 @@ func (a *rakko) noteLabel(l locales.Messages) string {
 // and the name; the wide form — 2 × 1 in the grid, every pinned card — is
 // the heading row and up to three lines of preview, starting at the
 // skeleton's 34pt line under the header.
-func (a *rakko) noteBody(c *ui.Context, card ui.Element, span int, surf apptools.Surface) {
+func (a *rakko) noteBody(card ui.Element, span int, surf apptools.Surface) {
 	card.Children(func() {
 		def := a.toolCardDefFor("note")
 		wide := span > 1 || surf == apptools.SurfaceDesktop
@@ -120,27 +121,25 @@ func (a *rakko) noteBody(c *ui.Context, card ui.Element, span int, surf apptools
 			lines = note.Preview(n.Text(), appnote.PreviewLines)
 		}
 		if !wide {
-			glyph := a.playerFeature().Cards().GlyphLead(c, card, "note-lead", def.Icon, 20, 20, ink2)
-			glyph.Absolute().Left(apptools.CardPad).Top(apptools.CardPad)
-			textfit.FitText(c, def.Title(l10n.Loc(c)), 12, 600, apptools.ColW(1)-2*apptools.CardPad).TextColor(ink).
-				Absolute().Left(apptools.CardPad).Bottom(apptools.CardPad)
+			glyph := a.playerFeature().Cards().GlyphLead(card, "note-lead", def.Icon, 20, 20, ink2)
+			glyph.Style(s.Position(s.Absolute), s.Left(apptools.CardPad), s.Top(apptools.CardPad))
+			textfit.FitText(def.Title(l10n.Loc()), 12, 600, apptools.ColW(1)-2*apptools.CardPad).Style(s.TextColor(ink), s.Position(s.Absolute), s.Left(apptools.CardPad), s.Bottom(apptools.CardPad))
 			return
 		}
 		w := cardW(layout.Card{ID: "note", Span: span}, surf)
-		top := ui.Row(c.Key("note-head")).Absolute().Left(apptools.CardPad).Right(apptools.CardPad).
-			Top(apptools.CardPad).Height(18).AlignItems(ui.Center).Gap(6)
+		top := ui.Row().Key("note-head").Style(s.Position(s.Absolute), s.Left(apptools.CardPad), s.Right(apptools.CardPad), s.Top(apptools.CardPad), s.Height(18), s.Align(s.Center), s.Gap(6))
 		top.Children(func() {
-			ui.Icon(c, def.Icon).Size(16, 16).TextColor(ink2)
+			ui.Icon(def.Icon).Style(s.Width(16), s.Height(16), s.TextColor(ink2))
 			name := title
 			if name == "" {
-				name = def.Title(l10n.Loc(c))
+				name = def.Title(l10n.Loc())
 			}
-			textfit.FitText(c, name, 12, 600, w-2*apptools.CardPad-22).TextColor(ink).Label(name)
+			textfit.FitText(name, 12, 600, w-2*apptools.CardPad-22).Style(s.TextColor(ink)).Label(name)
 		})
-		ui.Column(c.Key("note-lines")).Absolute().Left(12).Right(12).Top(34).Gap(1).Children(func() {
+		ui.Column().Key("note-lines").Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Top(34), s.Gap(1)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, line := range lines {
-				ui.Text(c.Key("note-line-"+string(rune('a'+i))), line).SingleLine().
-					FontSize(11).LineHeight(1.45).TextColor(ink2).Label(line)
+				ui.Text(line).Key("note-line-"+string(rune('a'+i))).Style(s.SingleLine(true), s.FontSize(11), s.LineHeight(1.45), s.TextColor(ink2)).Label(line)
 			}
 		})
 

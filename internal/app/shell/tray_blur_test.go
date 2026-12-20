@@ -45,7 +45,7 @@ func blurRakko(t *testing.T) (*rakko, *ui.Tester) {
 		store: s, dataDir: t.TempDir(), level: 2, visible: true, settings: settings.Default(),
 		appNames: map[string]string{},
 	}
-	return a, ui.NewTester(a.view, sheetW, panelTestH)
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH))
 }
 
 // TestTrayGridNeverBlursARow: the tray grid is the page's content, not rows
@@ -72,25 +72,25 @@ func TestTrayGridNeverBlursARow(t *testing.T) {
 	if got := len(p.items()); got != 12 {
 		t.Fatalf("the tray holds %d items, want the 12 the test added", got)
 	}
-	if p.scroll.MaxY <= 0 {
-		t.Fatalf("the 12 tiles do not scroll: MaxY=%.0f", p.scroll.MaxY)
+	if p.scroll.MaxY() <= 0 {
+		t.Fatalf("the 12 tiles do not scroll: MaxY=%.0f", p.scroll.MaxY())
 	}
 	// The tiles really drew at the top: a blank grid would make the checks
 	// below vacuous.
 	if r, ok := view.Find(l10n.ItemTitle(p.items()[0])); !ok || r.H < apptray.TileH {
 		t.Fatalf("the grid drew no full tile to judge: %+v", r)
 	}
-	for _, y := range []float32{0, p.scroll.MaxY / 2, p.scroll.MaxY} {
+	for _, y := range []float32{0, p.scroll.MaxY() / 2, p.scroll.MaxY()} {
 		blur := blurredRows(t, func() {
-			p.scroll.Y = y
+			p.scroll.ScrollTo(0, y)
 			view.Frame()
 			view.Frame()
 		})
-		if got := p.scroll.Y; got != y {
+		if got := p.scroll.Y(); got != y {
 			t.Fatalf("the grid did not scroll to %.0f: Y=%.0f", y, got)
 		}
 		if len(blur) > 0 {
-			t.Fatalf("at Y=%.0f of %.0f the tray grid blurs %d rows: %v", y, p.scroll.MaxY, len(blur), blur)
+			t.Fatalf("at Y=%.0f of %.0f the tray grid blurs %d rows: %v", y, p.scroll.MaxY(), len(blur), blur)
 		}
 	}
 }
@@ -111,10 +111,10 @@ func TestClipboardListMeltsOnlyAtTheEdges(t *testing.T) {
 	view.Frame()
 	p := a.page(pageClipboard).(*clipboardPage)
 	list := p.items()
-	if p.scroll.MaxY <= 0 {
-		t.Fatalf("the 24 rows do not scroll: MaxY=%.0f", p.scroll.MaxY)
+	if p.scroll.MaxY() <= 0 {
+		t.Fatalf("the 24 rows do not scroll: MaxY=%.0f", p.scroll.MaxY())
 	}
-	p.scroll.Y = p.scroll.MaxY / 2
+	p.scroll.ScrollTo(0, p.scroll.MaxY()/2)
 	var blur map[string]float32
 	blur = blurredRows(t, func() {
 		view.Frame()
@@ -128,8 +128,9 @@ func TestClipboardListMeltsOnlyAtTheEdges(t *testing.T) {
 	// between them must not.
 	top, bottom := float32(0), float32(0)
 	boxes := map[string]ui.Rect{}
+	access := view.AccessAll()
 	for _, item := range list {
-		r, ok := view.Find(l10n.ItemTitle(item))
+		r, ok := shownTextRect(view, access, l10n.ItemTitle(item))
 		if !ok || r.W == 0 {
 			continue
 		}

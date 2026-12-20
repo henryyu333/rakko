@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -33,14 +34,14 @@ import (
 
 // shotDim is the veil outside the selection: black at 45%, which reads as
 // a shadow on any wallpaper without hiding what is being chosen.
-var shotDim = ui.RGBA(0, 0, 0, 0.45)
+var shotDim = style.RGBA(0, 0, 0, 0.45)
 
 // The toolbar's look: pure black glass with a hairline, as the app's other
 // floating surfaces.
 var (
-	shotBarFill = ui.RGBA(20, 20, 22, 0.97)
-	shotBarEdge = ui.RGBA(255, 255, 255, 0.16)
-	shotBarHot  = ui.RGBA(255, 255, 255, 0.10)
+	shotBarFill = style.RGBA(20, 20, 22, 0.97)
+	shotBarEdge = style.RGBA(255, 255, 255, 0.16)
+	shotBarHot  = style.RGBA(255, 255, 255, 0.10)
 )
 
 // shotMode is the pointer gesture in flight.
@@ -79,14 +80,16 @@ type shotCapture struct {
 // replaces (-1 for a new one). The control owns composing, selection and
 // line breaks; this carries only what the annotation will store.
 type shotTextEdit struct {
-	at     mygo.Point
-	width  int
-	text   string
-	color  ui.Color
-	stroke int
-	index  int
-	orig   shotAnnotation
-	focus  bool
+	at      mygo.Point
+	width   int
+	text    string
+	textSig *ui.Signal[string]
+	ctx     *ui.Context
+	color   style.Color
+	stroke  int
+	index   int
+	orig    shotAnnotation
+	focus   bool
 }
 
 // shotTextDraft is the box a drag with the text tool is making.
@@ -118,7 +121,7 @@ type shotSession struct {
 	moveFrom     mygo.Rectangle
 	resizeH      shotHandle
 	tool         shotTool
-	color        ui.Color
+	color        style.Color
 	width        int
 	hist         shotHistory
 	pre          pre
@@ -143,10 +146,49 @@ type shotSession struct {
 	captureMS    int64
 	installed    bool
 	closed       bool
+	// Signals publishing the retained overlay: rev redraws the canvas and
+	// toolbar, editorSig mounts/unmounts the text editor, editRev follows
+	// its geometry and style while mounted, focusSig restores the root.
+	rev       *ui.Signal[int]
+	barSig    *ui.Signal[int]
+	editorSig *ui.Signal[int]
+	editRev   *ui.Signal[int]
+	focusSig  *ui.Signal[int]
+	viewCtx   *ui.Context
 	// cancel is closed when the session ends: the off-main freeze workers
 	// check it instead of reading closed or the window from their own
 	// goroutines.
 	cancel chan struct{}
+}
+
+func (s *shotSession) ensureSignals() {
+	if s.rev == nil {
+		s.rev = ui.NewSignal(0)
+		s.barSig = ui.NewSignal(0)
+		s.editorSig = ui.NewSignal(0)
+		s.editRev = ui.NewSignal(0)
+		s.focusSig = ui.NewSignal(0)
+	}
+}
+
+func (s *shotSession) bumpBar() {
+	s.ensureSignals()
+	s.barSig.Set(s.barSig.Peek() + 1)
+}
+
+func (s *shotSession) bumpEditor() {
+	s.ensureSignals()
+	s.editorSig.Set(s.editorSig.Peek() + 1)
+}
+
+func (s *shotSession) bumpEditStyle() {
+	s.ensureSignals()
+	s.editRev.Set(s.editRev.Peek() + 1)
+}
+
+func (s *shotSession) bumpFocus() {
+	s.ensureSignals()
+	s.focusSig.Set(s.focusSig.Peek() + 1)
 }
 
 // StartScreenshot is the screenshot hotkey, tray item and tools card's one
@@ -167,6 +209,7 @@ func (f *Feature) StartScreenshotNow() {
 		// rather than swallowing the key.
 		if !f.ocrSheetShot || f.ocrSheetGranted {
 			f.ocrSheetShot, f.ocrSheetGranted = true, false
+			f.bumpSheet()
 			if f.host.HasWindow() {
 				f.host.InvalidatePanel()
 			}
@@ -176,6 +219,7 @@ func (f *Feature) StartScreenshotNow() {
 	if !f.seams.Preflight() {
 		f.ocrSheet = true
 		f.ocrSheetShot = true
+		f.bumpSheet()
 		if !f.host.PanelVisible() {
 			f.host.ShowPanel()
 		} else if f.host.HasWindow() {
@@ -397,7 +441,7 @@ func shotSizeMatches(img *image.RGBA, t shotTarget) bool {
 func (s *shotSession) openWindow(di int) {
 	d := s.displays[di]
 	b := d.Bounds
-	w := s.f.host.NewOverlayWindow(s.f.host.Loc().ShotPinTitle(), b, 0, func(c *ui.Context) { s.overlayView(c, di) })
+	w := s.f.host.NewOverlayWindow(s.f.host.Loc().ShotPinTitle(), b, 0, func() { s.overlayView(di) })
 	if w == nil {
 		return
 	}
@@ -460,61 +504,103 @@ func (s *shotSession) restoreTextLevel() {
 // overlayView draws one display. The whole overlay is a single element:
 // it holds the keyboard, takes every pointer gesture and paints the frozen
 // picture, the selection, the annotations and the toolbar in one pass.
-func (s *shotSession) overlayView(c *ui.Context, di int) {
-	c.Root().Background(ui.Transparent)
+func (s *shotSession) overlayView(di int) {
+	s.ensureSignals()
+	c := ui.Current()
+	s.viewCtx = c
+	c.Root().Style(style.Background(style.Transparent))
 	// ⌘C / ⌘S and undo also arrive as window shortcuts on macOS: the Edit
 	// menu can turn ⌘C into an InputCommand the focused element never sees.
-	c.OnShortcut(ui.Cmd, ui.KeyC, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyC, func() {
 		// While a box edits, ⌘C copies its selection, not the screenshot.
 		if !s.closed && s.hasSel && s.text == nil {
 			s.copy()
 		}
 	})
-	c.OnShortcut(ui.Cmd, ui.KeyS, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
 		if !s.closed && s.hasSel {
 			s.finishText()
 			s.save()
 		}
 	})
-	c.OnShortcut(ui.Cmd, ui.KeyZ, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
 		if !s.closed && s.text == nil && s.undoMark() {
 			s.invalidate()
 		}
 	})
-	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
 		if !s.closed && s.text == nil && s.redoMark() {
 			s.invalidate()
 		}
 	})
-	if s.hasSel && di == s.owner {
-		s.measureTexts(c)
-	}
-	cursor := s.cursorShape(di)
-	root := ui.Box(c.Key("shot")).Fill().Focusable().AutoFocus().Cursor(cursor).
-		HandleInput(func(ev ui.InputEvent) bool { return s.input(ev, di) }).
+	root := ui.Box().Key("shot").Style(
+		style.Width(style.Fill), style.Height(style.Fill),
+		style.Dynamic(func() style.Attr {
+			_ = s.rev.Get()
+			return style.Cursor(s.cursorShape(di))
+		}),
+	).Focusable().AutoFocus().
+		OnPointer(func(ev ui.PointerEvent) { s.overlayPointer(ev, di) }).
+		OnPointerMove(func(x, y float32) {
+			if s.closed || di < 0 || di >= len(s.displays) {
+				return
+			}
+			d := s.displays[di]
+			p := mygo.Point{X: d.Bounds.X + int(x+0.5), Y: d.Bounds.Y + int(y+0.5)}
+			s.cursor, s.cursorDpy = p, di
+			var mods ui.Modifiers
+			if s.viewCtx != nil {
+				mods = s.viewCtx.Modifiers()
+			}
+			s.pointerMove(p, ui.PointerEvent{Kind: ui.PointerMove, Mods: mods}, di)
+		}).
+		OnKey(func(k ui.KeyEvent) bool {
+			if s.closed {
+				return false
+			}
+			return s.keyDown(ui.InputEvent{Kind: ui.InputKeyDown, Key: k.Key, Mods: k.Mods})
+		}).
 		Draw(func(p *ui.Painter, r ui.Rect) { s.draw(p, r, di) })
-	if s.focusRoot {
-		root.Focus()
-		s.focusRoot = false
-	}
-	if s.hasSel && di == s.owner {
-		if s.text != nil {
-			s.buildTextEditor(c, s.displays[di])
+	root.Children(func() {
+		ui.Dynamic(func() {
+			_ = s.editorSig.Get()
+			if s.text != nil && di == s.owner {
+				s.buildTextEditor(s.displays[di])
+			}
+		})
+		ui.Dynamic(func() {
+			_ = s.barSig.Get()
+			if s.hasSel && di == s.owner && !s.closed {
+				s.buildBar(s.displays[di])
+			}
+		})
+	})
+	ui.Effect(func() {
+		_ = s.rev.Get()
+		root.Repaint()
+	})
+	ui.Effect(func() {
+		_ = s.focusSig.Get()
+		if s.focusRoot && di == s.owner {
+			s.focusRoot = false
+			root.Focus()
 		}
-		s.buildBar(c, s.displays[di])
-	}
+	})
 }
 
 // cursorShape is the pointer over this display.
-func (s *shotSession) cursorShape(di int) ui.Cursor {
+func (s *shotSession) cursorShape(di int) style.CursorShape {
 	if s.closed || di != s.owner || !s.hasSel {
-		return ui.CursorCrosshair
+		return style.CursorCrosshair
 	}
 	return shotCursorFor(s.sel, s.cursor, s.hasSel, s.tool)
 }
 
-// invalidate repaints every overlay.
+// invalidate repaints every overlay and publishes the changed state to
+// their retained views.
 func (s *shotSession) invalidate() {
+	s.ensureSignals()
+	s.rev.Set(s.rev.Peek() + 1)
 	for _, d := range s.displays {
 		if d.win != nil {
 			d.win.Invalidate()
@@ -597,44 +683,43 @@ func (s *shotSession) displayAt(p mygo.Point) int {
 	return -1
 }
 
-// input is the overlay's one event handler. p is in global points; the
-// display is where the event arrived.
-func (s *shotSession) input(ev ui.InputEvent, di int) bool {
+// overlayPointer is the root canvas's pointer handler: presses, moves and
+// releases that land on the overlay itself (child controls handle theirs).
+func (s *shotSession) overlayPointer(ev ui.PointerEvent, di int) {
 	if s.closed || di < 0 || di >= len(s.displays) {
-		return false
+		return
 	}
 	d := s.displays[di]
-	p := mygo.Point{X: d.Bounds.X + int(ev.X+0.5), Y: d.Bounds.Y + int(ev.Y+0.5)}
+	p := mygo.Point{X: d.Bounds.X + int(ev.Window.X+0.5), Y: d.Bounds.Y + int(ev.Window.Y+0.5)}
 	switch ev.Kind {
-	case ui.InputKeyDown:
-		return s.keyDown(ev)
-	case ui.InputPointerDown:
+	case ui.PointerPress:
 		if ev.Button != 0 {
-			return false
+			return
 		}
 		s.cursor, s.cursorDpy = p, di
-		return s.pointerDown(p, ev, di)
-	case ui.InputPointerMove:
+		s.pointerDown(p, ev, di)
+	case ui.PointerMove:
 		s.cursor, s.cursorDpy = p, di
-		return s.pointerMove(p, ev, di)
-	case ui.InputPointerUp:
+		s.pointerMove(p, ev, di)
+	case ui.PointerRelease:
 		if ev.Button != 0 {
-			return false
+			return
 		}
 		s.cursor, s.cursorDpy = p, di
-		return s.pointerUp(p, ev, di)
+		s.pointerUp(p, ev, di)
 	}
-	return false
 }
 
 // pointerDown starts a selection, a move, a resize or a mark.
-func (s *shotSession) pointerDown(p mygo.Point, ev ui.InputEvent, di int) bool {
+func (s *shotSession) pointerDown(p mygo.Point, ev ui.PointerEvent, di int) bool {
+	s.bumpBar()
 	if s.text != nil {
 		// A press outside the box (the control takes its own) completes
 		// the edit before whatever the press was meant for.
 		s.finishText()
 	}
 	if s.hasSel {
+		s.measureTexts()
 		if di == s.owner {
 			s.layoutBar()
 			if s.bar.contains(p) {
@@ -685,7 +770,7 @@ func (s *shotSession) pointerDown(p mygo.Point, ev ui.InputEvent, di int) bool {
 
 // pointerMove drags the selection, resizes it, draws the live mark, or
 // just moves the magnifier and the window highlight.
-func (s *shotSession) pointerMove(p mygo.Point, ev ui.InputEvent, di int) bool {
+func (s *shotSession) pointerMove(p mygo.Point, ev ui.PointerEvent, di int) bool {
 	d := s.displays[di]
 	if s.textDraft != nil {
 		s.textDraft.cur = p
@@ -707,6 +792,7 @@ func (s *shotSession) pointerMove(p mygo.Point, ev ui.InputEvent, di int) bool {
 			s.sel = shotClampRect(s.sel, d.Bounds)
 			s.owner = di
 			s.layoutBar()
+			s.bumpBar()
 		}
 	case shotModeMove:
 		if s.textDrag != nil && s.textDrag.index >= 0 {
@@ -745,7 +831,8 @@ func (s *shotSession) pointerMove(p mygo.Point, ev ui.InputEvent, di int) bool {
 
 // pointerUp settles the gesture: a click picks the window (or the whole
 // display), a drag becomes the selection, and a mark joins the history.
-func (s *shotSession) pointerUp(p mygo.Point, ev ui.InputEvent, di int) bool {
+func (s *shotSession) pointerUp(p mygo.Point, ev ui.PointerEvent, di int) bool {
+	s.bumpBar()
 	d := s.displays[di]
 	if s.textDraft != nil {
 		s.textDraft.cur = p
@@ -789,6 +876,7 @@ func (s *shotSession) undoMark() bool {
 		return false
 	}
 	s.nextNum = shotNextNumber(s.hist.annots)
+	s.bumpBar()
 	return true
 }
 
@@ -798,6 +886,7 @@ func (s *shotSession) redoMark() bool {
 		return false
 	}
 	s.nextNum = shotNextNumber(s.hist.annots)
+	s.bumpBar()
 	return true
 }
 
@@ -881,16 +970,16 @@ func (s *shotSession) paintMosaic(from, to mygo.Point) {
 func (s *shotSession) layoutBar() {
 	if !s.hasSel {
 		s.bar = shotToolbar{}
-		return
-	}
-	if d := s.ownerDisplay(); d != nil {
+	} else if d := s.ownerDisplay(); d != nil {
 		s.bar = shotToolbarLayout(s.sel, d.Bounds, s.tool)
 	}
+	s.bumpBar()
 }
 
 // actBar runs one toolbar control. Colour and width changes apply to the
 // box being edited at once; every other control completes the edit first.
 func (s *shotSession) actBar(it shotBarItem) {
+	s.bumpBar()
 	if s.text != nil && (it.kind == shotBarColor || it.kind == shotBarWidth) {
 		if it.kind == shotBarColor {
 			s.color = shotAnnotationColors[it.index]
@@ -899,6 +988,7 @@ func (s *shotSession) actBar(it shotBarItem) {
 			s.width = shotAnnotationWidths[it.index]
 			s.text.stroke = s.width
 		}
+		s.editorStyleChanged(s.text)
 		s.invalidate()
 		return
 	}
@@ -1041,6 +1131,7 @@ func (s *shotSession) escape() {
 		s.hasSel = false
 		s.bar = shotToolbar{}
 		s.pre = pre{}
+		s.bumpBar()
 		s.invalidate()
 	default:
 		s.close(true)

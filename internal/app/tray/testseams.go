@@ -41,10 +41,14 @@ func (f *Feature) SetBoardFilesForTest(files []string) {
 // SetZoneFilesForTest places the set the zone shows and its class.
 func (f *Feature) SetZoneFilesForTest(files []string, class DropClass) {
 	f.drop.files, f.drop.class = files, class
+	f.publishDropContent()
 }
 
 // SetZoneOnForTest forces the zone's drawn flag.
-func (f *Feature) SetZoneOnForTest(on bool) { f.drop.on = on }
+func (f *Feature) SetZoneOnForTest(on bool) {
+	f.drop.on = on
+	f.publishDropContent()
+}
 
 // ExpireZoneHoldForTest ends the release grace now.
 func (f *Feature) ExpireZoneHoldForTest() { f.drop.until = time.Now().Add(-time.Second) }
@@ -55,6 +59,7 @@ func (f *Feature) CatchDropForTest(x, y float32) { f.catchDrop(x, y) }
 // SetZoneForTest places the zone's shown set, load mark and catch start.
 func (f *Feature) SetZoneForTest(files []string, class DropClass, loaded bool) {
 	f.drop.files, f.drop.class, f.drop.loaded = files, class, loaded
+	f.publishDropContent()
 }
 
 // SetCatchNowForTest starts the catch at this moment.

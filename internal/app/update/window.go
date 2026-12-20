@@ -7,9 +7,8 @@ package update
 // 正在检查更新 face); an automatic check opens the found face only when the
 // version was neither skipped nor deferred and UpdateAutoInstall is off.
 // The window follows the system appearance: two palettes, one like the
-// Settings window's dark chrome and one in system light, picked per frame
-// from c.Theme().Dark so flipping the appearance repaints without a
-// rebuild.
+// Settings window's dark chrome and one in system light, followed through
+// the window's theme.
 //
 // Window management (open/close/keyboard handover) lives in updater.go
 // with the rest of the update state; this file owns how the window looks
@@ -20,8 +19,10 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"rakko/internal/icons"
 	"rakko/internal/l10n"
@@ -69,38 +70,85 @@ const (
 // updatePalette is one appearance's colors, assembled after the design's
 // .theme-dark / .theme-light variables (design/explore/update/index.html).
 type updatePalette struct {
-	win, bar, barEdge     ui.Color
-	ink, ink2, ink3       ui.Color
-	card, cardEdge, dot   ui.Color
-	ctl, ctlHover, ghost  ui.Color
-	boxBg, boxEdge, track ui.Color
-	accent, danger        ui.Color
+	win, bar, barEdge     s.Color
+	ink, ink2, ink3       s.Color
+	card, cardEdge, dot   s.Color
+	ctl, ctlHover, ghost  s.Color
+	boxBg, boxEdge, track s.Color
+	accent, danger        s.Color
 	btnRadius             float32 // 7 in dark, a capsule in light
 	btnPadX               float32
 }
 
 var (
 	updateDark = updatePalette{
-		win: updatePanel, bar: ui.Hex("#17181B"), barEdge: ui.RGBA(255, 255, 255, 0.07),
+		win: updatePanel, bar: s.Hex("#17181B"), barEdge: s.RGBA(255, 255, 255, 0.07),
 		ink: ink, ink2: ink2, ink3: ink3,
-		card: updateCard, cardEdge: setCardEdge, dot: ui.RGBA(245, 245, 247, 0.42),
+		card: updateCard, cardEdge: setCardEdge, dot: s.RGBA(245, 245, 247, 0.42),
 		ctl: setCtl, ctlHover: setCtlHover, ghost: fill1,
-		boxBg: setCtl, boxEdge: ui.RGBA(255, 255, 255, 0.22), track: ui.RGBA(255, 255, 255, 0.12),
+		boxBg: setCtl, boxEdge: s.RGBA(255, 255, 255, 0.22), track: s.RGBA(255, 255, 255, 0.12),
 		accent: accent, danger: danger, btnRadius: 7, btnPadX: 14,
 	}
 	updateLight = updatePalette{
-		win: ui.Hex("#FFFFFF"), bar: ui.Hex("#F3F3F4"), barEdge: ui.RGBA(0, 0, 0, 0.12),
-		ink: ui.Hex("#1D1D1F"), ink2: ui.Hex("#55555A"), ink3: ui.Hex("#86868B"),
-		card: ui.Hex("#FFFFFF"), cardEdge: ui.Hex("#D9D9DE"), dot: ui.Hex("#97979D"),
-		ctl: ui.Hex("#F0F0F2"), ctlHover: ui.Hex("#E6E6E9"), ghost: ui.RGBA(0, 0, 0, 0.05),
-		boxBg: ui.Hex("#FFFFFF"), boxEdge: ui.Hex("#C9C9CE"), track: ui.Hex("#E3E3E7"),
-		accent: ui.Hex("#007AFF"), danger: ui.Hex("#D70015"), btnRadius: 999, btnPadX: 16,
+		win: s.Hex("#FFFFFF"), bar: s.Hex("#F3F3F4"), barEdge: s.RGBA(0, 0, 0, 0.12),
+		ink: s.Hex("#1D1D1F"), ink2: s.Hex("#55555A"), ink3: s.Hex("#86868B"),
+		card: s.Hex("#FFFFFF"), cardEdge: s.Hex("#D9D9DE"), dot: s.Hex("#97979D"),
+		ctl: s.Hex("#F0F0F2"), ctlHover: s.Hex("#E6E6E9"), ghost: s.RGBA(0, 0, 0, 0.05),
+		boxBg: s.Hex("#FFFFFF"), boxEdge: s.Hex("#C9C9CE"), track: s.Hex("#E3E3E7"),
+		accent: s.Hex("#007AFF"), danger: s.Hex("#D70015"), btnRadius: 999, btnPadX: 16,
 	}
 )
 
-// updatePal picks the palette of the current appearance.
-func updatePal(c *ui.Context) updatePalette {
-	if c.Theme().Dark {
+// updateViewState holds the signals the mounted window follows: a revision
+// for structural and state changes, progress counters for the downloading
+// face, the auto-install checkbox, and a source of truth for the scroll
+// state so it can be reset on each found face.
+type updateViewState struct {
+	rev      *ui.Signal[int]
+	progress *ui.Signal[float64]
+	bytes    *ui.Signal[int64]
+	total    *ui.Signal[int64]
+	auto     *ui.Signal[bool]
+}
+
+func (f *Feature) ensureUpdateViewState() *updateViewState {
+	if f.updateViewState == nil {
+		f.updateViewState = &updateViewState{
+			rev:      ui.NewSignal(0),
+			progress: ui.NewSignal(f.updateProgress),
+			bytes:    ui.NewSignal(f.updateBytes),
+			total:    ui.NewSignal(f.updateTotal),
+			auto:     ui.NewSignal(f.host.Settings().UpdateAutoInstall),
+		}
+	}
+	return f.updateViewState
+}
+
+func (f *Feature) bumpUpdateView() {
+	if v := f.updateViewState; v != nil {
+		v.rev.Set(v.rev.Peek() + 1)
+	}
+}
+
+func (f *Feature) syncUpdateProgress() {
+	v := f.updateViewState
+	if v == nil {
+		return
+	}
+	v.progress.Set(f.updateProgress)
+	v.bytes.Set(f.updateBytes)
+	v.total.Set(f.updateTotal)
+}
+
+func (f *Feature) updateNotesState() *ui.ScrollState {
+	if f.updateNotes == nil {
+		f.updateNotes = ui.NewScrollState()
+	}
+	return f.updateNotes
+}
+
+func updatePaletteFor(dark bool) updatePalette {
+	if dark {
 		return updateDark
 	}
 	return updateLight
@@ -123,22 +171,31 @@ func updateWindowTitleIn(l locales.Messages, stage updateStage) string {
 	}
 }
 
-// updateView is the window's whole content, rebuilt every frame.
-func (f *Feature) updateView(c *ui.Context) {
-	l := l10n.Loc(c)
-	p := updatePal(c)
-	if f.updateWin != nil {
-		c.OnShortcut(0, ui.KeyEscape, f.updateEscape)
-		c.OnShortcut(ui.Cmd, ui.KeyW, func() { f.closeUpdateWindow() })
-	}
-	root := ui.Column(c.Key("win")).Fill().Background(p.win)
+// updateView is the window's content: the parts that change follow the
+// update state's signals, while the palette follows the window's theme.
+func (f *Feature) updateView() {
+	c := ui.Current()
+	l := l10n.Loc()
+	st := f.ensureUpdateViewState()
+	pal := ui.NewMemo(func() updatePalette {
+		return updatePaletteFor(c.Theme().Dark)
+	})
+	ui.Shortcut(0, ui.KeyEscape, f.updateEscape)
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() { f.closeUpdateWindow() })
+	root := ui.Column().Key("win").Style(
+		s.Width(s.Fill), s.Height(s.Fill),
+		s.Background(func() s.Color { return pal.Get().win }),
+	)
 	root.Children(func() {
-		f.updateBar(c, l, p)
-		if f.updateWinStage == updateStageFound {
-			f.updateFoundBody(c, l, p)
-		} else {
-			f.updateSmallBody(c, l, p)
-		}
+		f.updateBar(l, pal, st)
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage == updateStageFound
+		}, func() {
+			f.updateFoundBody(l, pal, st)
+		}, func() {
+			f.updateSmallBody(l, pal, st)
+		})
 	})
 }
 
@@ -158,93 +215,148 @@ func (f *Feature) updateEscape() {
 // the strip is at least as tall as MyGo's caption controls, which take the
 // top-right corner of the page, and the title starts at the left: there
 // are no lights to leave room for.
-func (f *Feature) updateBar(c *ui.Context, l locales.Messages, p updatePalette) {
-	height := float32(updateBarH)
+func (f *Feature) updateBar(l locales.Messages, pal *ui.Memo[updatePalette], st *updateViewState) {
+	c := ui.Current()
+	titleH := ui.NewMemo(func() float32 { return c.TitleBar().Get().Height })
 	if l10n.ForWindows {
-		height = max(height, c.TitleBar().Height)
-		if extra := updateTitleExtra(c.TitleBar().Height); extra != updateTitleExtra(f.updateWinTitleH) {
+		ui.Watch(func() float32 { return titleH.Get() }, func(h, _ float32) {
+			if updateTitleExtra(h) == updateTitleExtra(f.updateWinTitleH) {
+				return
+			}
 			// The caption row is taller (or shorter) than the height the
 			// window was opened with. Remember the measured one and fit the
 			// page to it once this frame is done — a resize from inside a
 			// frame would re-enter the layout that is drawing it.
-			f.updateWinTitleH = c.TitleBar().Height
+			f.updateWinTitleH = h
 			f.seams.Schedule(func() {
 				if f.updateWin != nil {
 					f.updateSetStage(f.updateWinStage)
 				}
 			})
-		}
+		})
 	}
-	bar := ui.Row(c.Key("bar")).FillWidth().Height(height).
-		AlignItems(ui.Center).Padding(0, 20, 0, 20).Background(p.bar).DragWindow()
+	bar := ui.Row().Key("bar").Style(
+		s.Width(s.Fill),
+		s.Height(func() float32 {
+			height := float32(updateBarH)
+			if l10n.ForWindows {
+				height = max(height, titleH.Get())
+			}
+			return height
+		}),
+		s.Align(s.Center), s.Padding(0, 20, 0, 20),
+		s.Background(func() s.Color { return pal.Get().bar }),
+	).DragWindow()
 	bar.Children(func() {
-		if f.updateWinStage != updateStageFound {
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage != updateStageFound
+		}, func() {
 			// The traffic lights float over this strip (20 in, three 12pt
 			// circles 8 apart); the title starts 14pt after them, as the
 			// design draws it.
 			if !l10n.ForWindows {
-				ui.Box(c.Key("lights")).Width(66)
+				ui.Box().Key("lights").Style(s.Width(66))
 			}
-			ui.Text(c, updateWindowTitleIn(l, f.updateWinStage)).SingleLine().FontSize(13).FontWeight(600).TextColor(p.ink)
-		}
+			ui.Text(func() string {
+				st.rev.Get()
+				return updateWindowTitleIn(l, f.updateWinStage)
+			}).Style(
+				s.SingleLine(true), s.FontSize(13), s.FontWeight(600),
+				s.TextColor(func() s.Color { return pal.Get().ink }),
+			)
+		})
 	})
-	ui.Box(c.Key("bar-edge")).FillWidth().Height(0.5).Background(p.barEdge)
+	ui.Box().Key("bar-edge").Style(
+		s.Width(s.Fill), s.Height(0.5),
+		s.Background(func() s.Color { return pal.Get().barEdge }),
+	)
 }
 
 // updateIcon is the app icon at the size one face asks for, or nothing
 // when the icon is missing (dev builds without resources draw text only).
-func (f *Feature) updateIcon(c *ui.Context, size float32) {
+func (f *Feature) updateIcon(size float32) {
 	if b := f.seams.AppIcon(); b != nil {
-		ui.Image(c.Key("icon"), b).Size(size, size).Fit(ui.Contain)
+		ui.Image(b).Fit(ui.Contain).Key("icon").Style(s.Width(size), s.Height(size))
 	}
 }
 
 // updateFoundBody is the tall face: headline, one version sentence, the
 // notes card, the auto-install checkbox and the three actions.
-func (f *Feature) updateFoundBody(c *ui.Context, l locales.Messages, p updatePalette) {
-	if f.update == nil {
-		// The offer the face announced is gone (a background check found
-		// nothing new while the window was open): there is no version or
-		// notes left to draw.
-		return
-	}
-	ui.Column(c.Key("found")).Fill().Padding(18, 22, 20, 22).Children(func() {
-		ui.Row(c.Key("head")).Gap(16).Children(func() {
-			f.updateIcon(c, 56)
-			ui.Column(c.Key("head-txt")).Padding(1, 0, 0, 0).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, l.UpdateFoundTitle()).SingleLine().FontSize(15).FontWeight(600).TextColor(p.ink)
-				ui.Text(c, l.UpdateFoundBody(f.update.Version, f.seams.AppVersion())).
-					FontSize(13).TextColor(p.ink2).LineHeight(1.45).Padding(5, 0, 0, 0)
+func (f *Feature) updateFoundBody(l locales.Messages, pal *ui.Memo[updatePalette], st *updateViewState) {
+	ui.Show(func() bool {
+		st.rev.Get()
+		return f.update != nil
+	}, func() {
+		ui.Column().Key("found").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(18, 22, 20, 22)).Children(func() {
+			ui.Row().Key("head").Style(s.Gap(16)).Children(func() {
+				f.updateIcon(56)
+				ui.Column().Key("head-txt").Style(s.Padding(1, 0, 0, 0), s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Text(l.UpdateFoundTitle()).Style(
+						s.SingleLine(true), s.FontSize(15), s.FontWeight(600),
+						s.TextColor(func() s.Color { return pal.Get().ink }),
+					)
+					ui.Text(func() string {
+						st.rev.Get()
+						if f.update == nil {
+							return ""
+						}
+						return l.UpdateFoundBody(f.update.Version, f.seams.AppVersion())
+					}).Style(
+						s.FontSize(13), s.LineHeight(1.45), s.Padding(5, 0, 0, 0),
+						s.TextColor(func() s.Color { return pal.Get().ink2 }),
+					)
+				})
 			})
+			ui.Show(func() bool {
+				st.rev.Get()
+				return f.update != nil && strings.TrimSpace(f.update.Notes) != ""
+			}, func() {
+				f.updateNotesCard(pal, st)
+			})
+			f.updateAutoRow(l, pal)
+			f.updateFoundButtons(l, pal)
 		})
-		if strings.TrimSpace(f.update.Notes) != "" {
-			f.updateNotesCard(c, p)
-		}
-		f.updateAutoRow(c, l, p)
-		f.updateFoundButtons(c, l, p)
 	})
 }
 
 // updateNotesCard is the 206pt release-notes card: a scrolling Markdown
 // view that fades at its bottom edge while more content sits below.
-func (f *Feature) updateNotesCard(c *ui.Context, p updatePalette) {
-	box := ui.Column(c.Key("notes")).FillWidth().Height(updateNotesH).Margin(18, 0, 0, 0).
-		Radius(10).Background(p.card).Border(0.5, p.cardEdge).Clip()
+func (f *Feature) updateNotesCard(pal *ui.Memo[updatePalette], st *updateViewState) {
+	box := ui.Column().Key("notes").Style(
+		s.Width(s.Fill), s.Height(updateNotesH), s.Margin(18, 0, 0, 0), s.Radius(10),
+		s.Background(func() s.Color { return pal.Get().card }),
+		s.BorderWidth(0.5),
+		s.BorderColor(func() s.Color { return pal.Get().cardEdge }),
+		s.Overflow(s.Clip),
+	)
 	box.Children(func() {
-		sc := ui.Scroll(c.Key("scroll")).Fill().TrackScroll(&f.updateNotes)
+		scState := f.updateNotesState()
+		sc := ui.ScrollView().Key("scroll").Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(scState)
 		// While content continues below, fade the last 42pt to transparent —
 		// the same language as the clipboard page's scroll edge.
-		if f.updateNotes.MaxY > 1 {
-			black := ui.RGB(0, 0, 0)
-			sc.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-				{Color: black, At: 0},
-				{Color: black, At: float32(updateNotesH-42-12) / updateNotesH},
-				{Color: ui.Transparent, At: float32(updateNotesH-12) / updateNotesH},
-			}})
-		}
+		ui.Watch(func() bool { return scState.MaxY() > 1 }, func(tall, _ bool) {
+			if tall {
+				black := s.RGB(0, 0, 0)
+				sc.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+					{Color: black, At: 0},
+					{Color: black, At: float32(updateNotesH-42-12) / updateNotesH},
+					{Color: s.Transparent, At: float32(updateNotesH-12) / updateNotesH},
+				}}})
+				return
+			}
+			sc.Mask()
+		})
 		sc.Children(func() {
-			ui.Column(c.Key("notes-pad")).FillWidth().Padding(12, 20, 12, 12).Children(func() {
-				markdown.View(c, f.update.Notes, f.updateMarkdownOptions(p))
+			ui.Column().Key("notes-pad").Style(s.Width(s.Fill), s.Padding(12, 20, 12, 12)).Children(func() {
+				ui.Dynamic(func() {
+					st.rev.Get()
+					p := pal.Get()
+					if f.update == nil {
+						return
+					}
+					markdown.View(f.update.Notes, f.updateMarkdownOptions(p))
+				})
 			})
 		})
 	})
@@ -252,8 +364,9 @@ func (f *Feature) updateNotesCard(c *ui.Context, p updatePalette) {
 
 // updateMarkdownOptions builds the release notes' look from the palette:
 // 12pt callout text in ink2, strong in ink, links in accent, and ### as a
-// small section name, the CHANGELOG's bilingual separator. Rebuilt per
-// frame, so an appearance change restyles the notes with the window.
+// small section name, the CHANGELOG's bilingual separator. Rebuilt when
+// the found face or the appearance changes, so the notes restyle with the
+// window.
 func (f *Feature) updateMarkdownOptions(p updatePalette) *markdown.Options {
 	th := markdown.DefaultTheme(ui.DarkTheme())
 	if !paletteIsDark(p) {
@@ -266,7 +379,32 @@ func (f *Feature) updateMarkdownOptions(p updatePalette) *markdown.Options {
 	th.Strong, th.StrongWeight = p.ink, 600
 	th.Code, th.CodeBackground = p.ink, p.ghost
 	th.Headings[2] = markdown.HeadingStyle{Size: 0.92, Weight: 600, Color: p.ink3, Top: 0.85, Bottom: 0.4}
-	return &markdown.Options{Theme: th, OnLink: func(u string) { _ = f.seams.OpenExternal(u) }}
+	// Headings keep a body-line paragraph box (12pt × 1.6 = 19.2pt) with
+	// the heading face only on the run. The default block path sizes the
+	// paragraph's line box from the heading size (0.92 × 12pt), which
+	// shortened every heading row and shifted the notes after it.
+	block := func(d *parser.Document, i int) bool {
+		b := d.Block(i)
+		if b.Kind != parser.Heading {
+			return false
+		}
+		h := th.Headings[b.Level-1]
+		text := parser.PlainText(d.Inlines(i))
+		ui.RichText(func() {
+			ui.Text(text).Style(
+				s.FontSize(th.FontSize*h.Size),
+				s.FontWeight(h.Weight),
+				s.TextColor(h.Color),
+			)
+		}).Style(
+			s.FontSize(th.FontSize),
+			s.LineHeight(th.LineHeight),
+			s.FontWeight(h.Weight),
+			s.TextColor(h.Color),
+		).Role(ui.RoleHeading).Level(b.Level)
+		return true
+	}
+	return &markdown.Options{Theme: th, Block: block, OnLink: func(u string) { _ = f.seams.OpenExternal(u) }}
 }
 
 // paletteIsDark reports whether p is the dark set — the palettes are
@@ -276,75 +414,110 @@ func paletteIsDark(p updatePalette) bool { return p.win == updateDark.win }
 // updateAutoRow is the 以后自动下载并安装更新 checkbox: the setting's value,
 // unchecked by default, written through applySettings like every
 // preference.
-func (f *Feature) updateAutoRow(c *ui.Context, l locales.Messages, p updatePalette) {
-	on := f.host.Settings().UpdateAutoInstall
-	row := ui.ToggleBase(c.Key("auto"), &on).
-		FillWidth().AlignItems(ui.Center).Justify(ui.Start).Gap(9).Margin(15, 0, 0, 0).
+func (f *Feature) updateAutoRow(l locales.Messages, pal *ui.Memo[updatePalette]) {
+	st := f.ensureUpdateViewState()
+	on := st.auto
+	row := ui.ToggleBase(on).Key("auto").
+		Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Start), s.Gap(9), s.Margin(15, 0, 0, 0)).
 		Disabled(f.host.SettingsBroken()).Label(l.UpdateAutoInstallRow())
 	row.Children(func() {
-		box := ui.Box(c.Key("box")).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
-		if on {
-			box.Background(p.accent)
-		} else {
-			box.Background(p.boxBg).Border(1, p.boxEdge)
-		}
-		box.Children(func() {
-			if on {
-				ui.Icon(c.Key("tick"), icons.Check16).Size(16, 16).TextColor(ui.Hex("#FFFFFF"))
-			}
+		ui.Box().Key("box").Style(
+			s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(func() s.Color {
+				if on.Get() {
+					return pal.Get().accent
+				}
+				return pal.Get().boxBg
+			}),
+			s.BorderWidth(func() float32 {
+				if on.Get() {
+					return 0
+				}
+				return 1
+			}),
+			s.BorderColor(func() s.Color { return pal.Get().boxEdge }),
+		).Children(func() {
+			ui.Show(func() bool { return on.Get() }, func() {
+				ui.Icon(icons.Check16).Key("tick").Style(s.Width(16), s.Height(16), s.TextColor(s.Hex("#FFFFFF")))
+			})
 		})
-		ui.Text(c, l.UpdateAutoInstallRow()).FontSize(12).TextColor(p.ink2)
+		ui.Text(l.UpdateAutoInstallRow()).Style(
+			s.FontSize(12),
+			s.TextColor(func() s.Color { return pal.Get().ink2 }),
+		)
 	})
-	if row.Changed() {
-		f.setUpdateAutoInstall(on)
-	}
+	row.OnChange(func() {
+		want := on.Peek()
+		if !f.setUpdateAutoInstall(want) {
+			on.Set(f.host.Settings().UpdateAutoInstall)
+		}
+	})
 }
 
 // updateFoundButtons is the row 跳过这个版本 · · · 稍后提醒我 [安装更新].
-func (f *Feature) updateFoundButtons(c *ui.Context, l locales.Messages, p updatePalette) {
-	ui.Row(c.Key("buttons")).FillWidth().Margin(16, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		ghost := ui.ButtonBase(c.Key("skip")).Height(28).Padding(0, 10, 0, 10).
-			AlignItems(ui.Center).Label(l.UpdateSkipVersion())
-		if ghost.Hovered() {
-			ghost.Background(p.ghost).Radius(p.btnRadius)
-		}
+func (f *Feature) updateFoundButtons(l locales.Messages, pal *ui.Memo[updatePalette]) {
+	ui.Row().Key("buttons").Style(s.Width(s.Fill), s.Margin(16, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ghost := ui.ButtonBase().Key("skip").Style(
+			s.Height(28), s.PaddingY(0), s.PaddingX(10), s.Align(s.Center),
+			s.Dynamic(func() s.Attr {
+				p := pal.Get()
+				return s.Hover(s.Background(p.ghost), s.Radius(p.btnRadius))
+			}),
+		).Label(l.UpdateSkipVersion())
 		ghost.Children(func() {
-			ui.Text(c, l.UpdateSkipVersion()).SingleLine().FontSize(13).FontWeight(500).TextColor(p.ink2)
+			ui.Text(l.UpdateSkipVersion()).Style(
+				s.SingleLine(true), s.FontSize(13), s.FontWeight(500),
+				s.TextColor(func() s.Color { return pal.Get().ink2 }),
+			)
 		})
-		if ghost.Clicked() {
+		ghost.OnClick(func() {
 			f.skipUpdateVersion()
-		}
-		ui.Box(c.Key("spacer")).Grow(1)
-		if f.updateButton(c, "later", l.UpdateLater(), false, p).Clicked() {
+		})
+		ui.Box().Key("spacer").Style(s.Grow(1))
+		f.updateButton("later", l.UpdateLater(), false, pal).OnClick(func() {
 			f.remindUpdateLater()
-		}
-		if f.updateButton(c, "install", l.UpdateInstallNow(), true, p).Clicked() {
+		})
+		f.updateButton("install", l.UpdateInstallNow(), true, pal).OnClick(func() {
 			f.installFromWindow()
-		}
+		})
 	})
 }
 
 // updateButton is one 28pt control: the secondary kind on ctl, the primary
 // on accent with white text. The light palette's capsule radius is carried
 // in p.btnRadius.
-func (f *Feature) updateButton(c *ui.Context, key, label string, primary bool, p updatePalette) ui.Element {
-	b := ui.ButtonBase(c.Key("btn-"+key)).Height(28).Radius(p.btnRadius).
-		Padding(0, p.btnPadX, 0, p.btnPadX).AlignItems(ui.Center).Label(label)
-	fg := p.ink
-	if primary {
-		b.Background(p.accent)
-		fg = ui.Hex("#FFFFFF")
-	} else {
-		b.Background(p.ctl)
-		if b.Hovered() {
-			b.Background(p.ctlHover)
-		}
+func (f *Feature) updateButton(key, label string, primary bool, pal *ui.Memo[updatePalette]) ui.Element {
+	attrs := []s.Attr{
+		s.Height(28), s.Align(s.Center),
+		s.Radius(func() float32 { return pal.Get().btnRadius }),
+		s.PaddingY(0),
+		s.PaddingX(func() float32 { return pal.Get().btnPadX }),
 	}
+	if primary {
+		attrs = append(attrs, s.Background(func() s.Color { return pal.Get().accent }))
+	} else {
+		attrs = append(attrs,
+			s.Background(func() s.Color { return pal.Get().ctl }),
+			s.Dynamic(func() s.Attr {
+				return s.Hover(s.Background(pal.Get().ctlHover))
+			}),
+		)
+	}
+	b := ui.ButtonBase().Key("btn-" + key).Style(attrs...).Label(label)
 	b.Children(func() {
-		t := ui.Text(c, label).SingleLine().FontSize(13).TextColor(fg)
-		if primary {
-			t.FontWeight(500)
+		textAttrs := []s.Attr{
+			s.SingleLine(true), s.FontSize(13),
+			s.TextColor(func() s.Color {
+				if primary {
+					return s.Hex("#FFFFFF")
+				}
+				return pal.Get().ink
+			}),
 		}
+		if primary {
+			textAttrs = append(textAttrs, s.FontWeight(500))
+		}
+		ui.Text(label).Style(textAttrs...)
 	})
 	return b
 }
@@ -352,93 +525,135 @@ func (f *Feature) updateButton(c *ui.Context, key, label string, primary bool, p
 // updateSmallBody is the compact face shared by checking, downloading,
 // ready, latest and failed: icon left, status + detail + progress +
 // actions right.
-func (f *Feature) updateSmallBody(c *ui.Context, l locales.Messages, p updatePalette) {
-	ui.Row(c.Key("body")).Fill().AlignItems(ui.Center).Gap(20).Padding(0, 22, 0, 22).Children(func() {
-		f.updateIcon(c, 48)
-		ui.Column(c.Key("col")).Grow(1).MinWidth(0).Children(func() {
-			f.updateSmallText(c, l, p)
-			if f.updateWinStage == updateStageDownloading {
-				f.updateProgressBar(c, p)
-			}
-			f.updateSmallActions(c, l, p)
+func (f *Feature) updateSmallBody(l locales.Messages, pal *ui.Memo[updatePalette], st *updateViewState) {
+	ui.Row().Key("body").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(20), s.Padding(0, 22, 0, 22)).Children(func() {
+		f.updateIcon(48)
+		ui.Column().Key("col").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			f.updateSmallText(l, pal, st)
+			ui.Show(func() bool {
+				st.rev.Get()
+				return f.updateWinStage == updateStageDownloading
+			}, func() {
+				f.updateProgressBar(pal, st)
+			})
+			f.updateSmallActions(l, pal, st)
 		})
 	})
 }
 
 // updateSmallText is the status line and, where the face has one, the
 // detail line under it.
-func (f *Feature) updateSmallText(c *ui.Context, l locales.Messages, p updatePalette) {
-	var status, detail string
-	statusColor := p.ink
-	switch f.updateWinStage {
-	case updateStageChecking:
-		status = l.UpdateCheckingShort()
-	case updateStageDownloading:
-		status = l.UpdateDownloadingShort()
-	case updateStageReady:
-		status = l.UpdateReadyShort()
-	case updateStageLatest:
-		status = l.UpdateUpToDateTitle()
-		detail = l.UpdateUpToDateMeta(f.seams.AppVersion(), l10n.ClockIn(c.Locale(), c.Region(), f.updateLastCheck))
-	case updateStageFailed:
-		status = l.UpdateFailedTitle()
-		statusColor = p.danger
-		detail = f.updateFailDetail
-		if detail == "" {
-			detail = l.UpdateFailedDetail()
+func (f *Feature) updateSmallText(l locales.Messages, pal *ui.Memo[updatePalette], st *updateViewState) {
+	c := ui.Current()
+	ui.Dynamic(func() {
+		st.rev.Get()
+		p := pal.Get()
+		var status, detail string
+		statusColor := p.ink
+		switch f.updateWinStage {
+		case updateStageChecking:
+			status = l.UpdateCheckingShort()
+		case updateStageDownloading:
+			status = l.UpdateDownloadingShort()
+		case updateStageReady:
+			status = l.UpdateReadyShort()
+		case updateStageLatest:
+			status = l.UpdateUpToDateTitle()
+			detail = l.UpdateUpToDateMeta(f.seams.AppVersion(), l10n.ClockIn(c.Locale(), c.Region().Get(), f.updateLastCheck))
+		case updateStageFailed:
+			status = l.UpdateFailedTitle()
+			statusColor = p.danger
+			detail = f.updateFailDetail
+			if detail == "" {
+				detail = l.UpdateFailedDetail()
+			}
 		}
-	}
-	ui.Text(c, status).SingleLine().FontSize(13).FontWeight(600).TextColor(statusColor)
-	if detail != "" {
-		ui.Text(c, detail).MaxLines(2).FontSize(12).TextColor(p.ink3).Padding(4, 0, 0, 0)
-	}
+		ui.Text(status).Style(s.SingleLine(true), s.FontSize(13), s.FontWeight(600), s.TextColor(statusColor))
+		if detail != "" {
+			ui.Text(detail).Style(s.MaxLines(2), s.FontSize(12), s.TextColor(p.ink3), s.Padding(4, 0, 0, 0))
+		}
+	})
 }
 
 // updateProgressBar is the download's track and fill under the status
 // line; a negative progress would draw mygo's moving bar, so only the
 // known fraction fills.
-func (f *Feature) updateProgressBar(c *ui.Context, p updatePalette) {
-	ui.Box(c.Key("track")).FillWidth().Height(6).Radius(3).Background(p.track).Margin(12, 0, 0, 0).Clip().Children(func() {
-		if f.updateProgress > 0 {
-			ui.Box(c.Key("fill")).Height(6).Radius(3).Background(p.accent).WidthPercent(float32(math.Min(f.updateProgress, 1) * 100))
-		}
+func (f *Feature) updateProgressBar(pal *ui.Memo[updatePalette], st *updateViewState) {
+	ui.Box().Key("track").Style(
+		s.Width(s.Fill), s.Height(6), s.Radius(3), s.Margin(12, 0, 0, 0), s.Overflow(s.Clip),
+		s.Background(func() s.Color { return pal.Get().track }),
+	).Children(func() {
+		ui.Show(func() bool { return st.progress.Get() > 0 }, func() {
+			ui.Box().Key("fill").Style(
+				s.Height(6), s.Radius(3),
+				s.Background(func() s.Color { return pal.Get().accent }),
+				s.Width(func() s.Length {
+					return s.Percent(float32(math.Min(st.progress.Get(), 1) * 100))
+				}),
+			)
+		})
 	})
 }
 
 // updateSmallActions is the foot row of every compact face: the bytes (or
 // nothing) left, buttons right.
-func (f *Feature) updateSmallActions(c *ui.Context, l locales.Messages, p updatePalette) {
-	ui.Row(c.Key("foot")).FillWidth().Margin(14, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		if f.updateWinStage == updateStageDownloading && f.updateTotal > 0 {
-			ui.Text(c, l.UpdateDownloadBytes(l10n.FormatBytes(l, f.updateBytes), l10n.FormatBytes(l, f.updateTotal))).
-				SingleLine().FontSize(12).TextColor(p.ink2)
-		}
-		ui.Box(c.Key("spacer")).Grow(1)
-		switch f.updateWinStage {
-		case updateStageChecking:
-			if f.updateButton(c, "cancel-check", l.UpdateCancel(), false, p).Clicked() {
+func (f *Feature) updateSmallActions(l locales.Messages, pal *ui.Memo[updatePalette], st *updateViewState) {
+	ui.Row().Key("foot").Style(s.Width(s.Fill), s.Margin(14, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage == updateStageDownloading && st.total.Get() > 0
+		}, func() {
+			ui.Text(func() string {
+				return l.UpdateDownloadBytes(l10n.FormatBytes(l, st.bytes.Get()), l10n.FormatBytes(l, st.total.Get()))
+			}).Style(
+				s.SingleLine(true), s.FontSize(12),
+				s.TextColor(func() s.Color { return pal.Get().ink2 }),
+			)
+		})
+		ui.Box().Key("spacer").Style(s.Grow(1))
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage == updateStageChecking
+		}, func() {
+			f.updateButton("cancel-check", l.UpdateCancel(), false, pal).OnClick(func() {
 				f.cancelUpdateCheck()
-			}
-		case updateStageDownloading:
-			if f.updateButton(c, "cancel", l.UpdateCancel(), false, p).Clicked() {
+			})
+		})
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage == updateStageDownloading
+		}, func() {
+			f.updateButton("cancel", l.UpdateCancel(), false, pal).OnClick(func() {
 				f.cancelUpdateInstall()
-			}
-		case updateStageReady:
-			if f.updateButton(c, "relaunch", l.UpdateInstallAndRelaunch(), true, p).Clicked() {
+			})
+		})
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage == updateStageReady
+		}, func() {
+			f.updateButton("relaunch", l.UpdateInstallAndRelaunch(), true, pal).OnClick(func() {
 				f.seams.RelaunchApp()
-			}
-		case updateStageLatest:
-			if f.updateButton(c, "ok", l.UpdateOK(), true, p).Clicked() {
+			})
+		})
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage == updateStageLatest
+		}, func() {
+			f.updateButton("ok", l.UpdateOK(), true, pal).OnClick(func() {
 				f.closeUpdateWindow()
-			}
-		case updateStageFailed:
-			if f.updateButton(c, "dismiss", l.UpdateOK(), false, p).Clicked() {
+			})
+		})
+		ui.Show(func() bool {
+			st.rev.Get()
+			return f.updateWinStage == updateStageFailed
+		}, func() {
+			f.updateButton("dismiss", l.UpdateOK(), false, pal).OnClick(func() {
 				f.closeUpdateWindow()
-			}
-			if f.updateButton(c, "retry", l.UpdateRetry(), true, p).Clicked() {
+			})
+			f.updateButton("retry", l.UpdateRetry(), true, pal).OnClick(func() {
 				f.checkUpdates(true)
-			}
-		}
+			})
+		})
 	})
 }
 

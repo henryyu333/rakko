@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	appcompanion "rakko/internal/app/companion"
 )
@@ -28,7 +27,7 @@ func TestPetStowPeekDrawsThePill(t *testing.T) {
 	a.companionFeature().SetReturningForTest(true)
 	a.peeking = true
 	a.peekProgress, a.peekFrom = 1, 1
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	if !view.HasText("松开收进刘海") {
 		t.Fatalf("the stow pill is not up while the otter is held at the notch; texts %v", view.Texts())

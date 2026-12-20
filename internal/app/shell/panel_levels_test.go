@@ -49,7 +49,7 @@ func levelRakko(t *testing.T) (*rakko, *ui.Tester) {
 		store: s, dataDir: t.TempDir(), level: 1, settings: settings.Default(),
 		appNames: map[string]string{},
 	}
-	return a, ui.NewTester(a.view, sheetW, panelTestH)
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH))
 }
 
 // TestSearchBarOpensFirstAndCapsuleOpensThePage: one click on the notch is
@@ -58,6 +58,7 @@ func levelRakko(t *testing.T) (*rakko, *ui.Tester) {
 func TestSearchBarOpensFirstAndCapsuleOpensThePage(t *testing.T) {
 	a, view := levelRakko(t)
 	a.visible = true
+	a.invalidatePanelView()
 	view.Frame()
 	if a.currentLevel() != 1 {
 		t.Fatalf("level = %d, want the search bar", a.currentLevel())
@@ -214,23 +215,26 @@ func pageRowsAt(w, h float32, top int) []ui.Rect {
 // above only.
 func assertPageFits(t *testing.T, view *ui.Tester, page string, notes []string, top int) {
 	t.Helper()
-	assertPageFitsRows(t, view, page, notes, pageRows(top))
+	assertPageFitsRows(t, view, page, notes, pageRows(top), nil)
 }
 
 // assertPageFitsRows is assertPageFits for a page whose rows are not the
-// sheet's (the tools page's box follows its cards).
-func assertPageFitsRows(t *testing.T, view *ui.Tester, page string, notes []string, rows []ui.Rect) {
+// sheet's (the tools page's box follows its cards). skip names controls
+// that live over the shell rather than in a page row; callers that skip
+// them must audit their bounds against the shell themselves.
+func assertPageFitsRows(t *testing.T, view *ui.Tester, page string, notes []string, rows []ui.Rect, skip map[string]bool) {
 	t.Helper()
 	for _, note := range notes {
 		t.Errorf("%s: %s", page, note)
 	}
 	seen := map[string]bool{}
+	access := view.AccessAll()
 	for _, text := range view.Texts() {
-		if seen[text] {
+		if seen[text] || skip[text] {
 			continue
 		}
 		seen[text] = true
-		r, ok := view.Find(text)
+		r, ok := shownTextRect(view, access, text)
 		if !ok || r.W <= 0 || r.H <= 0 {
 			continue
 		}
@@ -302,12 +306,28 @@ func TestEveryPageFitsTheContentBox(t *testing.T) {
 		for i := range rows {
 			rows[i].X += earR // the shell sits in the tester's ear margin
 		}
+		var skip map[string]bool
 		if state.editing {
 			// The card library is a full-width band over the shell's
 			// bottom edge, outside the clipped page content.
 			rows = append(rows, ui.Rect{X: earR, Y: a.pageShellH() - apptools.LibraryH, W: a.pageShellW(), H: apptools.LibraryH})
+			// The editing chrome is drawn over the whole shell: the ⊖
+			// badge sits nine points outside each card's corner. Audit it
+			// against the shell instead of the clipped page rows.
+			remove, resize := a.appLoc().Remove(), a.appLoc().ToolsResize()
+			skip = map[string]bool{remove: true, resize: true}
+			shell := ui.Rect{X: earR, Y: 0, W: a.pageShellW(), H: a.pageShellH()}
+			for _, label := range []string{remove, resize} {
+				r, ok := tv.Find(label)
+				if !ok {
+					continue
+				}
+				if r.X < shell.X-0.5 || r.X+r.W > shell.X+shell.W+0.5 || r.Y < shell.Y-0.5 || r.Y+r.H > shell.Y+shell.H+0.5 {
+					t.Errorf("%s: chrome control %q at %+v escapes the shell %v", state.name, label, r, shell)
+				}
+			}
 		}
-		assertPageFitsRows(t, tv, state.name, drain(), rows)
+		assertPageFitsRows(t, tv, state.name, drain(), rows, skip)
 	}
 	p.EditingMode = false
 }
@@ -374,6 +394,7 @@ func TestUsagePageStatesFitTheContentBox(t *testing.T) {
 		fx.view.Frame()
 		if after != nil {
 			after(fx)
+			fx.a.invalidatePanelView()
 			fx.view.Frame()
 		}
 		drain()
@@ -504,7 +525,7 @@ func TestUsageHoverDetailStaysInsideTheContentBox(t *testing.T) {
 	fx.f.Tick(now)
 	fx.view.Frame()
 	card, _ := fx.view.Find("Codex")
-	fx.view.Move(card.X+card.W/2, card.Y+card.H/2) // over the first quota card
+	fx.view.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2}) // over the first quota card
 	fx.view.Frame()
 	if !fx.view.HasText("比均匀用量") {
 		t.Fatalf("the hover detail did not appear; texts %v", fx.view.Texts())
@@ -519,6 +540,7 @@ func TestDragOverTheIslandOpensTheSheet(t *testing.T) {
 	t.Setenv("RAKKO_DEBUG_DROP_FILES", "/tmp/a.png")
 	a.visible, a.level = true, 1
 	a.dragging = true
+	a.invalidatePanelView()
 	view.Frame()
 	if a.currentLevel() != 2 || a.tab != pageTray {
 		t.Fatalf("island drag: level=%d tab=%s, want the sheet on the tray", a.currentLevel(), a.tab)
@@ -533,7 +555,7 @@ func TestActivityChipActionsStillWork(t *testing.T) {
 		a := &rakko{level: 2}
 		a.fileopsFeature().StartJobForTest(appfileops.ToJPEG, time.Now().Add(-time.Second), "", 1, 3, false)
 		a.modules = []module{fileopsModule{host: a}}
-		view := ui.NewTester(a.view, sheetW, panelTestH)
+		view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 		view.Frame()
 		if !view.HasText("正在转成 JPEG · 2/3") {
 			t.Fatalf("the converter chip lost its progress tooltip; texts %v", view.Texts())
@@ -555,7 +577,7 @@ func TestActivityChipActionsStillWork(t *testing.T) {
 		m.Start(time.Now(), 30*time.Minute)
 		a := &rakko{level: 2}
 		a.modules = []module{awakeModule{m}}
-		view := ui.NewTester(a.view, sheetW, panelTestH)
+		view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 		view.Frame()
 		if !view.HasText("保持唤醒") {
 			t.Fatalf("the awake chip is missing; texts %v", view.Texts())
@@ -576,7 +598,7 @@ func TestCapsuleHoldsEveryPageAndTheCommands(t *testing.T) {
 	a := fx.a
 	a.level, a.visible = 1, true
 	a.registerPage(&fakePage{on: true}) // a sixth page: the capsule keeps six
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	navTop := float32(a.sheetTop() + homeShellH + navGap)
 	prev := ui.Rect{}
@@ -602,7 +624,7 @@ func TestTwoActivityChipsFitTheRightEar(t *testing.T) {
 	awake := newAwakeStub(p)
 	awake.Start(time.Now(), 30*time.Minute)
 	a.modules = []module{nowPlayingModule{a.playerWidget()}, awakeModule{awake}}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	music, ok := view.Find("夜曲")
 	if !ok {
@@ -629,7 +651,7 @@ func TestMusicAndCancelChipsFitTheRightEar(t *testing.T) {
 	a.fileopsFeature().StartJobForTest(appfileops.ToJPEG, time.Now().Add(-time.Second), "", 1, 3, false)
 	a.fileops.SetCancelOpenForTest(true)
 	a.modules = []module{nowPlayingModule{a.playerWidget()}, fileopsModule{host: a}}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	music, ok := view.Find("夜曲")
 	if !ok {
@@ -648,7 +670,7 @@ func TestMusicAndCancelChipsFitTheRightEar(t *testing.T) {
 func TestLevelSpringsBetweenTheTwoSizes(t *testing.T) {
 	a := motionWindow()
 	a.level, a.visible, a.jumpLevel = 1, true, true
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	for range 60 {
 		view.Frame()
 		view.Advance(16 * time.Millisecond)
@@ -694,7 +716,7 @@ func TestUsageScopedHoverDetailStaysInsideTheContentBox(t *testing.T) {
 	fx.f.Tick(now)
 	fx.view.Frame()
 	card, _ := fx.view.Find("Claude Code")
-	fx.view.Move(card.X+card.W/2, card.Y+card.H/2) // Claude's card
+	fx.view.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + card.H/2}) // Claude's card
 	fx.view.Frame()
 	if !fx.view.HasText("每周 · Opus") {
 		t.Fatalf("the scoped windows are missing from the hover detail; texts %v", fx.view.Texts())

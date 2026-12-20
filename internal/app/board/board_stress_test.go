@@ -123,10 +123,10 @@ func TestBoardStress1500PlusPerf(t *testing.T) {
 
 	idleTimes := measure(5, nil)
 	zoomTimes := measure(5, func(i int) {
-		view.Pinch(640, 400, 1.06)
+		view.Pinch(ui.Point{X: 640, Y: 400}, 1.06)
 	})
 	panTimes := measure(5, func(i int) {
-		view.Wheel(640, 400, 40, -24)
+		view.Wheel(ui.Point{X: 640, Y: 400}, 40, -24, false, 0)
 	})
 	drawTimes := measure(3, func(i int) {
 		if i == 0 {

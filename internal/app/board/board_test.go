@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +24,33 @@ import (
 	"rakko/internal/l10n"
 	"rakko/locales"
 )
+
+// chooseMenu picks an item from a menu drawn in the window: drawn menu rows
+// are elements, so the last accessible node carrying the label is the row.
+func chooseMenu(v *ui.Tester, path ...string) error {
+	for step, label := range path {
+		nodes := v.Access().Nodes
+		idx := -1
+		for i := len(nodes) - 1; i >= 0; i-- {
+			if nodes[i].Label == label && nodes[i].Bounds.W > 0 && nodes[i].Bounds.H > 0 {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return fmt.Errorf("ui: no menu item %q (texts=%v)", label, v.Texts())
+		}
+		n := nodes[idx]
+		p := ui.Point{X: float32(n.Bounds.X + n.Bounds.W/2), Y: float32(n.Bounds.Y + n.Bounds.H/2)}
+		v.MoveTo(p)
+		v.ClickAt(p)
+		v.Frame()
+		if step < len(path)-1 {
+			v.Frame()
+		}
+	}
+	return nil
+}
 
 // saveTestShot writes a headless screenshot under RAKKO_SHOTS/<seg>/ when the
 // environment asks for it, and writes nothing otherwise.
@@ -276,8 +302,8 @@ func TestBoardSwitcherNewRenameAndTrash(t *testing.T) {
 		t.Fatalf("open switcher menu: %v", err)
 	}
 	view.Frame()
-	if err := view.ChooseMenuItem(l.BoardDefaultName()); err != nil {
-		t.Fatalf("choose first board in menu: %v (menu=%v)", err, view.Menu())
+	if err := chooseMenu(view, l.BoardDefaultName()); err != nil {
+		t.Fatalf("choose first board in menu: %v (texts=%v)", err, view.Texts())
 	}
 	view.Frame()
 	if b.store.ID() != firstID {
@@ -289,7 +315,7 @@ func TestBoardSwitcherNewRenameAndTrash(t *testing.T) {
 		t.Fatalf("reopen switcher menu: %v", err)
 	}
 	view.Frame()
-	if err := view.ChooseMenuItem(l.BoardDelete(l.BoardDefaultName())); err != nil {
+	if err := chooseMenu(view, l.BoardDelete(l.BoardDefaultName())); err != nil {
 		t.Fatalf("choose delete in menu: %v", err)
 	}
 	view.Frame()
@@ -316,7 +342,7 @@ func TestBoardPanAndZoomInput(t *testing.T) {
 	view.Frame()
 
 	// Scroll pans the canvas.
-	view.Scroll(480, 320, 80, 60)
+	view.Scroll(ui.Point{X: 480, Y: 320}, 80, 60)
 	view.Frame()
 	camAfterPan := b.ed.Cam()
 	if camAfterPan.X == 0 || camAfterPan.Y == 0 {
@@ -324,7 +350,7 @@ func TestBoardPanAndZoomInput(t *testing.T) {
 	}
 
 	// Pinch (macOS trackpad / touchscreen InputZoom) zooms around pointer.
-	view.Pinch(480, 320, 1.5)
+	view.Pinch(ui.Point{X: 480, Y: 320}, 1.5)
 	view.Frame()
 	if math.Abs(b.ed.Cam().Z-1.5) > 0.02 {
 		t.Fatalf("Pinch zoom = %v, want ~1.5", b.ed.Cam().Z)
@@ -332,7 +358,7 @@ func TestBoardPanAndZoomInput(t *testing.T) {
 
 	// Ctrl+Wheel (Windows zoom gesture via InputScroll with Ctrl modifier) zooms around pointer.
 	zBefore := b.ed.Cam().Z
-	if !b.handleCanvasInput(nil, ui.InputEvent{Kind: ui.InputScroll, Mods: ui.Ctrl, X: 480, Y: 320, DY: -40}) {
+	if !b.handleBoardScroll(ui.ScrollEvent{Mods: ui.Ctrl, X: 480, Y: 320, DY: -40}) {
 		t.Fatal("handleCanvasInput did not consume Ctrl+InputScroll")
 	}
 	view.Frame()
@@ -342,7 +368,7 @@ func TestBoardPanAndZoomInput(t *testing.T) {
 
 	// Plain mouse wheel without modifier pans vertically.
 	cWheelBefore := b.ed.Cam()
-	view.Wheel(480, 320, 0, 50)
+	view.Wheel(ui.Point{X: 480, Y: 320}, 0, 50, false, 0)
 	view.Frame()
 	if b.ed.Cam().Y == cWheelBefore.Y {
 		t.Fatalf("Wheel did not pan camera: %+v", b.ed.Cam())
@@ -350,11 +376,11 @@ func TestBoardPanAndZoomInput(t *testing.T) {
 
 	// Space + drag pans the canvas.
 	cBefore := b.ed.Cam()
-	view.KeyDown(ui.KeySpace)
-	view.Press(400, 300)
-	view.Move(460, 340)
-	view.Release(460, 340)
-	view.KeyUp(ui.KeySpace)
+	view.KeyPress(0, ui.KeySpace)
+	view.PressButton(ui.Point{X: 400, Y: 300}, 0, 1)
+	view.MoveTo(ui.Point{X: 460, Y: 340})
+	view.ReleaseButton(ui.Point{X: 460, Y: 340}, 0)
+	view.KeyRelease(0, ui.KeySpace)
 	view.Frame()
 	if b.ed.Cam().X == cBefore.X || b.ed.Cam().Y == cBefore.Y {
 		t.Fatalf("Space+drag did not pan: before=%+v after=%+v", cBefore, b.ed.Cam())
@@ -365,7 +391,7 @@ func TestBoardPanAndZoomInput(t *testing.T) {
 		t.Fatalf("click zoom pill: %v", err)
 	}
 	view.Frame()
-	if err := view.ChooseMenuItem(locales.In("").BoardZoomReset()); err != nil {
+	if err := chooseMenu(view, locales.In("").BoardZoomReset()); err != nil {
 		t.Fatalf("choose zoom reset: %v", err)
 	}
 	view.Frame()
@@ -385,8 +411,8 @@ func TestBoardModifiedKeysDoNotSwitchTools(t *testing.T) {
 			t.Run(fmt.Sprintf("mods-%d-key-%d", mods, key), func(t *testing.T) {
 				_, b := boardTestRakko(t)
 				b.ed.SetTool(editor.ToolSelect)
-				ev := ui.InputEvent{Kind: ui.InputKeyDown, Key: key, Mods: mods}
-				if !b.handleCanvasInput(nil, ev) {
+				ev := ui.KeyEvent{Key: key, Mods: mods}
+				if !b.handleBoardKey(ev) {
 					t.Fatalf("modified key %v fell through", key)
 				}
 				if b.ed.Tool != editor.ToolSelect {
@@ -418,7 +444,7 @@ func TestBoardEditingKeysKeepTheirMeaningWithModifiers(t *testing.T) {
 
 			// Cmd/Ctrl+Delete removes the selection the way Delete does.
 			rect()
-			if !b.handleCanvasInput(nil, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDelete, Mods: mods}) {
+			if !b.handleBoardKey(ui.KeyEvent{Key: ui.KeyDelete, Mods: mods}) {
 				t.Fatalf("mods %d + Delete fell through", mods)
 			}
 			if len(b.ed.Selection()) != 0 || len(b.ed.Children(b.ed.Page)) != 0 {
@@ -432,7 +458,7 @@ func TestBoardEditingKeysKeepTheirMeaningWithModifiers(t *testing.T) {
 			if !ok {
 				t.Fatal("the rectangle has no box")
 			}
-			if !b.handleCanvasInput(nil, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyRight, Mods: mods}) {
+			if !b.handleBoardKey(ui.KeyEvent{Key: ui.KeyRight, Mods: mods}) {
 				t.Fatalf("mods %d + Right fell through", mods)
 			}
 			after, ok := b.ed.SelectionBox()
@@ -441,7 +467,7 @@ func TestBoardEditingKeysKeepTheirMeaningWithModifiers(t *testing.T) {
 			}
 
 			// Enter opens the shape's text for editing.
-			if !b.handleCanvasInput(nil, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyEnter, Mods: mods}) {
+			if !b.handleBoardKey(ui.KeyEvent{Key: ui.KeyEnter, Mods: mods}) {
 				t.Fatalf("mods %d + Enter fell through", mods)
 			}
 			if b.ed.Editing == "" {
@@ -450,7 +476,7 @@ func TestBoardEditingKeysKeepTheirMeaningWithModifiers(t *testing.T) {
 
 			// Escape dismisses the edit; the shape it was made on stays
 			// selected, as it does without a modifier.
-			if !b.handleCanvasInput(nil, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyEscape, Mods: mods}) {
+			if !b.handleBoardKey(ui.KeyEvent{Key: ui.KeyEscape, Mods: mods}) {
 				t.Fatalf("mods %d + Escape fell through", mods)
 			}
 			if b.ed.Editing != "" {
@@ -479,6 +505,7 @@ func TestBoardPapersThemesAndScreenshots(t *testing.T) {
 		b.setDarkMode(th.dark)
 		for _, p := range papers {
 			b.ed.SetPaper(p)
+			b.invalidate()
 			view.Frame()
 			view.Frame()
 			img := view.Image()
@@ -505,13 +532,15 @@ func TestBoardPapersThemesAndScreenshots(t *testing.T) {
 	// Capture titlebar switcher dropdown menu screenshot.
 	b.setDarkMode(true)
 	b.ed.SetPaper(doc.PaperDots)
+	b.invalidate()
 	view.Frame()
 	if err := view.Click(b.currentTitle(locales.In("zh-Hans"))); err != nil {
 		t.Fatalf("open title switcher: %v", err)
 	}
 	view.Frame()
 	saveTestShot(t, "seg1", "board-title-menu.png", view.Image())
-	view.CloseMenu()
+	view.Key(0, ui.KeyEscape)
+	view.Frame()
 
 }
 
@@ -557,10 +586,10 @@ func TestBoardSeg2ToolsUndoImageAndScreenshots(t *testing.T) {
 	if b.ed.Next.PenKind != "pen" {
 		t.Fatalf("PenKind = %q, want pen", b.ed.Next.PenKind)
 	}
-	view.Press(200, 260)
-	view.Move(300, 260)
-	view.Move(420, 260)
-	view.Release(420, 260)
+	view.PressButton(ui.Point{X: 200, Y: 260}, 0, 1)
+	view.MoveTo(ui.Point{X: 300, Y: 260})
+	view.MoveTo(ui.Point{X: 420, Y: 260})
+	view.ReleaseButton(ui.Point{X: 420, Y: 260}, 0)
 	view.Frame()
 	if b.ed.ItemCount() != 1 {
 		t.Fatalf("ItemCount after stroke = %d, want 1", b.ed.ItemCount())
@@ -578,9 +607,9 @@ func TestBoardSeg2ToolsUndoImageAndScreenshots(t *testing.T) {
 		t.Fatalf("click Partial eraser: %v", err)
 	}
 	view.Frame()
-	view.Press(310, 220)
-	view.Move(310, 300)
-	view.Release(310, 300)
+	view.PressButton(ui.Point{X: 310, Y: 220}, 0, 1)
+	view.MoveTo(ui.Point{X: 310, Y: 300})
+	view.ReleaseButton(ui.Point{X: 310, Y: 300}, 0)
 	view.Frame()
 	if b.ed.ItemCount() != 2 {
 		t.Fatalf("ItemCount after partial erase split = %d, want 2", b.ed.ItemCount())
@@ -616,9 +645,9 @@ func TestBoardSeg2ToolsUndoImageAndScreenshots(t *testing.T) {
 	if b.ed.Tool != editor.ToolGeo || b.ed.Next.Geo != "diamond" {
 		t.Fatalf("tool=%s geo=%s after picking diamond", b.ed.Tool, b.ed.Next.Geo)
 	}
-	view.Press(520, 200)
-	view.Move(640, 300)
-	view.Release(640, 300)
+	view.PressButton(ui.Point{X: 520, Y: 200}, 0, 1)
+	view.MoveTo(ui.Point{X: 640, Y: 300})
+	view.ReleaseButton(ui.Point{X: 640, Y: 300}, 0)
 	view.Frame()
 	if b.ed.ItemCount() != 3 {
 		t.Fatalf("ItemCount after creating diamond = %d, want 3", b.ed.ItemCount())
@@ -778,13 +807,13 @@ func TestBoardSeg3SelectionSnapLabelsAndScreenshots(t *testing.T) {
 	}
 
 	// Sweep lasso around arrowShape while capturing mid-drag lasso screenshot.
-	view.Press(400, 120)
-	view.Move(560, 120)
-	view.Move(560, 250)
-	view.Move(400, 250)
+	view.PressButton(ui.Point{X: 400, Y: 120}, 0, 1)
+	view.MoveTo(ui.Point{X: 560, Y: 120})
+	view.MoveTo(ui.Point{X: 560, Y: 250})
+	view.MoveTo(ui.Point{X: 400, Y: 250})
 	view.Frame()
 	saveTestShot(t, "seg3", "board-lasso.png", view.Image())
-	view.Release(400, 250)
+	view.ReleaseButton(ui.Point{X: 400, Y: 250}, 0)
 	view.Frame()
 	if !b.ed.IsSelected(arrowShape) || b.ed.Tool != editor.ToolSelect {
 		t.Fatalf("after lasso sel=%v tool=%s", b.ed.Selection(), b.ed.Tool)
@@ -831,9 +860,10 @@ func TestBoardSeg3SelectionSnapLabelsAndScreenshots(t *testing.T) {
 	}
 	view.Frame()
 	if !view.HasText(l.BoardSnapAlways()) || !view.HasText(l.BoardSnapGrid()) {
-		t.Fatalf("More menu missing snap items: %v", view.Menu())
+		t.Fatalf("More menu missing snap items: %v", view.Texts())
 	}
-	view.CloseMenu()
+	view.Key(0, ui.KeyEscape)
+	view.Frame()
 	view.Key(ui.Cmd, ui.KeyQuote)
 	view.Frame()
 
@@ -943,10 +973,10 @@ func TestBoardSeg4ArrowsLinesVerticesSmartDrawAndScreenshots(t *testing.T) {
 
 	view.Key(0, ui.KeyA)
 	view.Frame()
-	view.Press(165, 165)
-	view.Move(490, 165)
+	view.PressButton(ui.Point{X: 165, Y: 165}, 0, 1)
+	view.MoveTo(ui.Point{X: 490, Y: 165})
 	view.Frame()
-	view.Release(490, 165)
+	view.ReleaseButton(ui.Point{X: 490, Y: 165}, 0)
 	view.Frame()
 	if len(b.ed.Selection()) != 1 {
 		t.Fatalf("expected arrow selected after draw, got %v", b.ed.Selection())
@@ -1189,6 +1219,7 @@ func TestBoardSeg5PropertyPanelLooksFontsAndScreenshots(t *testing.T) {
 	// Capture 1: Geo shape selected -> Shape Property Panel.
 	b.ed.Select(diamondID)
 	b.propFillTab = false
+	b.invalidate()
 	view.Frame()
 	view.Frame()
 	saveTestShot(t, "seg5", "01-prop-shape-sketch.png", view.Image())
@@ -1201,6 +1232,7 @@ func TestBoardSeg5PropertyPanelLooksFontsAndScreenshots(t *testing.T) {
 	b.ed.PointerMove(430, 160, editor.Mods{}, 1.05)
 	b.ed.PointerUp(430, 160, editor.Mods{}, 1.1)
 	arrowID := b.ed.Selection()[0]
+	b.invalidate()
 	view.Frame()
 	if err := view.Click(l.BoardPropRouteCurve()); err != nil {
 		t.Fatalf("click Curve route: %v", err)
@@ -1227,6 +1259,7 @@ func TestBoardSeg5PropertyPanelLooksFontsAndScreenshots(t *testing.T) {
 	drawID := kids[len(kids)-1]
 	b.ed.SetTool(editor.ToolSelect)
 	b.ed.Select(drawID)
+	b.invalidate()
 	view.Frame()
 	if err := view.Click("8"); err != nil {
 		t.Fatalf("click PenWidth 8: %v", err)
@@ -1239,6 +1272,7 @@ func TestBoardSeg5PropertyPanelLooksFontsAndScreenshots(t *testing.T) {
 
 	// Capture 4: 4 Fonts + Text Property Panel.
 	b.ed.Select(textIDs[0])
+	b.invalidate()
 	view.Frame()
 	if err := view.Click(l.BoardPropBold()); err != nil {
 		t.Fatalf("click Bold toggle: %v", err)
@@ -1266,6 +1300,7 @@ func TestBoardSeg5PropertyPanelLooksFontsAndScreenshots(t *testing.T) {
 	// Capture 6 & 7: Switch to Clean and Mono looks via More menu.
 	b.ed.SetTool(editor.ToolSelect)
 	b.ed.SelectNone()
+	b.invalidate()
 	view.Frame()
 	for _, lk := range []struct {
 		item string
@@ -1336,12 +1371,11 @@ func TestBoardSeg6ActionsNavPagesFocusAndScreenshots(t *testing.T) {
 	view.Frame()
 
 	// 1. Selection Right-Click Context Menu screenshot + verify commands exist.
-	view.RightClickAt(240, 200)
+	view.RightClickAt(ui.Point{X: 240, Y: 200})
 	view.Frame()
-	menuItems := view.Menu()
 	for _, want := range []string{l.BoardCtxCut(), l.BoardCtxCopy(), l.BoardCtxArrange(), l.BoardCtxOrder(), l.BoardCtxTransform(), l.BoardPageMoveTo(), l.BoardZoomFitSel()} {
-		if !slices.Contains(menuItems, want) {
-			t.Fatalf("missing context menu item %q in %v", want, menuItems)
+		if !view.HasText(want) {
+			t.Fatalf("missing context menu item %q in %v", want, view.Texts())
 		}
 	}
 	saveTestShot(t, "seg6", "01-context-menu-selection.png", view.Image())
@@ -1349,11 +1383,10 @@ func TestBoardSeg6ActionsNavPagesFocusAndScreenshots(t *testing.T) {
 	view.Frame()
 
 	// 2. Blank Canvas Right-Click Context Menu.
-	view.RightClickAt(80, 420)
+	view.RightClickAt(ui.Point{X: 80, Y: 420})
 	view.Frame()
-	blankItems := view.Menu()
-	if !slices.Contains(blankItems, l.BoardCtxUnlockAll()) || !slices.Contains(blankItems, l.BoardFocusMode()) {
-		t.Fatalf("missing blank context menu items in %v", blankItems)
+	if !view.HasText(l.BoardCtxUnlockAll()) || !view.HasText(l.BoardFocusMode()) {
+		t.Fatalf("missing blank context menu items in %v", view.Texts())
 	}
 	saveTestShot(t, "seg6", "02-context-menu-blank.png", view.Image())
 	view.Key(0, ui.KeyEscape)
@@ -1379,9 +1412,9 @@ func TestBoardSeg6ActionsNavPagesFocusAndScreenshots(t *testing.T) {
 
 	// Drag inside Minimap (bottom-left at x~90, y~540 inside stage height ~650 -> stage top 30) pans camera.
 	camBefore := b.ed.Cam()
-	view.Press(40, 560)
-	view.Move(140, 520)
-	view.Release(140, 520)
+	view.PressButton(ui.Point{X: 40, Y: 560}, 0, 1)
+	view.MoveTo(ui.Point{X: 140, Y: 520})
+	view.ReleaseButton(ui.Point{X: 140, Y: 520}, 0)
 	view.Frame()
 	if b.ed.Cam() == camBefore {
 		t.Fatalf("expected minimap click/drag to pan camera")
@@ -1389,6 +1422,7 @@ func TestBoardSeg6ActionsNavPagesFocusAndScreenshots(t *testing.T) {
 
 	// 4. Pan far away -> Back-to-Content pill appears -> click restores content.
 	b.ed.SetCam(editor.Camera{X: -4000, Y: -3000, Z: 1})
+	b.invalidate()
 	view.Frame()
 	view.Frame()
 	if b.ed.ContentVisible() {
@@ -1405,6 +1439,7 @@ func TestBoardSeg6ActionsNavPagesFocusAndScreenshots(t *testing.T) {
 
 	// 5. Page Switcher popover in top title bar.
 	b.minimap = false
+	b.invalidate()
 	pgName := b.pageTitle(l, b.ed.ActivePageInfo())
 	if err := view.Click(pgName); err != nil {
 		t.Fatalf("open Page Switcher: %v", err)
@@ -1586,9 +1621,9 @@ func TestBoardSeg7ExportClipboardDragCropLaserRadialNarrow(t *testing.T) {
 		}
 	}
 	lsp := b.ed.ToScreen(leftHandle.Point)
-	view.Press(float32(lsp.X), float32(lsp.Y)+boardBarH)
-	view.Move(float32(lsp.X)+60, float32(lsp.Y)+boardBarH)
-	view.Release(float32(lsp.X)+60, float32(lsp.Y)+boardBarH)
+	view.PressButton(ui.Point{X: float32(lsp.X), Y: float32(lsp.Y) + boardBarH}, 0, 1)
+	view.MoveTo(ui.Point{X: float32(lsp.X) + 60, Y: float32(lsp.Y) + boardBarH})
+	view.ReleaseButton(ui.Point{X: float32(lsp.X) + 60, Y: float32(lsp.Y) + boardBarH}, 0)
 	view.Frame()
 	view.Frame()
 	if b.ed.Doc.Shapes[imgID].Crop == nil {
@@ -1612,13 +1647,13 @@ func TestBoardSeg7ExportClipboardDragCropLaserRadialNarrow(t *testing.T) {
 	if b.ed.Tool != editor.ToolLaser {
 		t.Fatalf("expected K shortcut to switch to ToolLaser, got %s", b.ed.Tool)
 	}
-	view.Press(200, 320)
-	view.Move(340, 260)
-	view.Move(500, 360)
-	view.Move(660, 280)
+	view.PressButton(ui.Point{X: 200, Y: 320}, 0, 1)
+	view.MoveTo(ui.Point{X: 340, Y: 260})
+	view.MoveTo(ui.Point{X: 500, Y: 360})
+	view.MoveTo(ui.Point{X: 660, Y: 280})
 	view.Frame()
 	saveTestShot(t, "seg7", "02-laser-trail.png", view.Image())
-	view.Release(660, 280)
+	view.ReleaseButton(ui.Point{X: 660, Y: 280}, 0)
 
 	// 7. Radial color palette (C) + swatch selection screenshot.
 	b.ed.SetTool(editor.ToolDraw)
@@ -1784,6 +1819,7 @@ func TestBoardHighlightPaletteSwatches(t *testing.T) {
 
 	b.ed.SetTool(editor.ToolDraw)
 	b.ed.SelectNone()
+	b.invalidate()
 	view.Frame()
 	view.Frame()
 	if n := countSwatches(); n != 16 {
@@ -1820,6 +1856,7 @@ func TestBoardHighDensityMaskAtlasGuard(t *testing.T) {
 	}
 	b.ed.SetTool(editor.ToolSelect)
 	b.ed.SelectNone()
+	b.invalidate()
 
 	view.Frame()
 	view.Frame()

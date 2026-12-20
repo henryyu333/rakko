@@ -202,6 +202,7 @@ func defaultSeams() shellSeams {
 			return w, pid, true
 		},
 		SnapInvalidate: func(a *rakko) {
+			a.invalidatePanelView()
 			if a.win != nil {
 				a.win.Invalidate()
 			}

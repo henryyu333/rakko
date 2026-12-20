@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appfileops "rakko/internal/app/fileops"
@@ -313,7 +314,7 @@ func TestClockCustomEditTypesAndStarts(t *testing.T) {
 	if !ok {
 		t.Fatal("the idle countdown's number is missing")
 	}
-	view.ClickAt(num.X+num.W/2, num.Y+num.H/2)
+	view.ClickAt(ui.Point{X: num.X + num.W/2, Y: num.Y + num.H/2})
 	view.Frame()
 	if !m.HasEdit() {
 		t.Fatal("clicking the number did not open the editor")
@@ -343,13 +344,22 @@ func TestHomeClockUsesTheSystemHourCycle(t *testing.T) {
 			return i18n.FormatDate("en-US-u-hc-h23", t, i18n.DateOptions{Skeleton: "jm"})
 		}},
 	} {
-		a, view, _ := homeRakko(t, nil)
+		start := time.Date(2026, 11, 11, 13, 47, 0, 0, time.Local)
+		a := &rakko{
+			dataDir: t.TempDir(), settings: settings.Default(), level: 2, visible: true, tab: pageHome,
+			appNames: map[string]string{},
+		}
+		a.setTab(pageHome)
+		a.ensurePages()
+		view := newFixedTester(a.view, float32(sheetW+2*earR), float32(panelTestH), start)
 		a.locale = "en"
 		view.SetLocale("en")
 		view.SetRegion(i18n.Region{Locale: "en-US", HourCycle: tc.cycle})
 		view.Frame()
 		view.Frame()
-		want := tc.want(view.Now())
+		// The fixed start is 13:47 and the test advances only a few frames;
+		// the clock's minute is still the start's.
+		want := tc.want(start)
 		if !view.HasText(want) {
 			t.Fatalf("hour cycle %d: the page lacks %q", tc.cycle, want)
 		}
@@ -367,7 +377,7 @@ func TestClockPeekShapeKinds(t *testing.T) {
 	m.SetNow(func() time.Time { return now })
 	mountClock(a, m)
 	a.peeking, a.peekProgress, a.peekFrom = false, 1, 1
-	view := ui.NewTester(a.view, 500, 130)
+	view := newRealTester(a.view, 500, 130)
 	view.Frame()
 	view.Frame()
 	if a.fx.peekKind != peekChevron {
@@ -380,18 +390,21 @@ func TestClockPeekShapeKinds(t *testing.T) {
 		t.Fatalf("unhovered running kind = %d, want no timer wings until hover", a.fx.peekKind)
 	}
 	a.peeking = true
+	a.invalidatePanelView()
 	view.Frame()
 	view.Frame()
 	if a.fx.peekKind != peekTimerWings {
 		t.Fatalf("hovered running kind = %d, want timer wings", a.fx.peekKind)
 	}
 	a.peeking = false
+	a.invalidatePanelView()
 	m.Finish(now)
 	aw, ah := a.timerAlarmSize()
 	if w, h := a.peekSize(); w != aw || h != ah {
 		t.Fatalf("unhovered alert peekSize %.0fx%.0f, want %.0fx%.0f", w, h, aw, ah)
 	}
 	a.peeking = true
+	a.invalidatePanelView()
 	view.Frame()
 	view.Frame()
 	if a.fx.peekKind != peekAlarm {
@@ -409,7 +422,7 @@ func TestClockAlertButtons(t *testing.T) {
 	m.StartTimer(now, time.Minute)
 	m.Finish(now)
 	a.peeking, a.peekProgress, a.peekFrom = true, 1, 1
-	view := ui.NewTester(a.view, 500, 130)
+	view := newRealTester(a.view, 500, 130)
 	view.Frame()
 	view.Frame()
 	if err := view.Click("重复"); err != nil {
@@ -449,7 +462,7 @@ func TestClockDoneChipStops(t *testing.T) {
 	m.Finish(now)
 	mountClock(a, m)
 	a.modules = []module{timerChip{m}}
-	view := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+	view := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 	view.Frame()
 	view.Frame()
 	if err := view.Click("停止"); err != nil {
@@ -503,7 +516,7 @@ func TestClockDoneChipStopsAtTheSearchBar(t *testing.T) {
 	m.SetSounds(func() {}, func() {})
 	m.StartTimer(now, time.Minute)
 	m.Finish(now)
-	view := ui.NewTester(a.view, homeW+2*earR, homeShellH+navGap+navH+4)
+	view := newRealTester(a.view, float32(homeW+2*earR), float32(homeShellH+navGap+navH+4))
 	view.SetLocale("zh-Hans")
 	view.Frame()
 	view.Frame()
@@ -549,7 +562,7 @@ func TestClockBandFitsTheNotchEars(t *testing.T) {
 			m.SetWatch(true, now.Add(-754*time.Second))
 		}
 		a.locale = "zh-Hans"
-		view := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+		view := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 		view.SetLocale("zh-Hans")
 		view.Frame()
 		view.Frame()
@@ -652,7 +665,7 @@ func TestClockLongReadingsFitEveryCard(t *testing.T) {
 		{{ID: "timer", Span: 1, Rows: 1}, {ID: "stopwatch", Span: 1, Rows: 1}},
 	} {
 		a := rakkoFor(cards)
-		view := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+		view := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 		view.SetLocale("zh-Hans")
 		view.Frame()
 		view.Frame()
@@ -667,9 +680,9 @@ func TestClockLongReadingsFitEveryCard(t *testing.T) {
 	} {
 		w := int(cardW(spec, apptools.SurfaceDesktop))
 		h := int(apptools.RowH(spec.Height()))
-		view := ui.NewTester(func(c *ui.Context) {
-			a.toolsPage().Card(c, spec, apptools.SurfaceDesktop).Width(float32(w)).Height(float32(h))
-		}, w, h)
+		view := newRealTester(func() {
+			a.toolsPage().Card(spec, apptools.SurfaceDesktop).Style(s.Width(float32(w))).Style(s.Height(float32(h)))
+		}, float32(w), float32(h))
 		view.SetLocale("zh-Hans")
 		view.Frame()
 		view.Frame()
@@ -697,7 +710,7 @@ func TestClockPausedBadgeStaysOnItsCard(t *testing.T) {
 	m.StartTimer(now, 5*time.Minute)
 	m.SetWatchElapsed(754 * time.Second)
 	l := locales.In("zh-Hans")
-	view := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+	view := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 	view.SetLocale("zh-Hans")
 	view.Frame()
 	view.Frame()
@@ -759,7 +772,7 @@ func TestEnglishStopwatchHeaderKeepsItsName(t *testing.T) {
 	m.SetWatch(true, now.Add(-elapsed))
 	reading := apptools.ClockText(elapsed)
 
-	view := ui.NewTester(a.view, sheetW+2*earR, panelTestH)
+	view := newRealTester(a.view, float32(sheetW+2*earR), float32(panelTestH))
 	view.SetLocale("en")
 	view.Frame()
 	view.Frame()
@@ -767,8 +780,9 @@ func TestEnglishStopwatchHeaderKeepsItsName(t *testing.T) {
 	// The card draws the smallest reading size with every digit; anything
 	// narrower than the reading at that size has lost one.
 	var smallest float32
-	measure := ui.NewTester(func(c *ui.Context) {
-		smallest, _ = c.MeasureText(0, ui.Span{Text: reading, Size: 12, Weight: 600, Features: "tnum"})
+	measure := newRealTester(func() {
+		c := ui.Current()
+		smallest = c.ShapeText(reading, s.Of(s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum")), 0).Width
 	}, 1, 1)
 	measure.Frame()
 	hero, ok := view.Find(reading)

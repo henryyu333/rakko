@@ -108,17 +108,20 @@ func (f *Feature) onboardingMove() {
 	exe, err := f.seams.MoveExecutable()
 	if err != nil {
 		o.MoveErr = err
+		f.bumpRev()
 		f.host.InvalidatePanel()
 		return
 	}
 	bundle, ok := platform.AppBundleForExecutable(exe)
 	if !ok {
 		o.MoveErr = fmt.Errorf("not inside an app bundle")
+		f.bumpRev()
 		f.host.InvalidatePanel()
 		return
 	}
 	o.Moving = true
 	o.MoveErr = nil
+	f.bumpRev()
 	f.host.InvalidatePanel()
 	move := func() (string, error) {
 		return MoveBundleToApplications(bundle, f.seams.MoveApplicationsDir(), f.host.ProductName(), f.seams)
@@ -129,6 +132,7 @@ func (f *Feature) onboardingMove() {
 			o.Moving = false
 			if err != nil {
 				o.MoveErr = err
+				f.bumpRev()
 				f.host.InvalidatePanel()
 				return
 			}
@@ -139,6 +143,7 @@ func (f *Feature) onboardingMove() {
 			f.seams.MoveAfterFunc(900*time.Millisecond, func() {
 				f.seams.MoveDispatch(func() { f.onboardingRelaunch(dest) })
 			})
+			f.bumpRev()
 			f.host.InvalidatePanel()
 		})
 	}()

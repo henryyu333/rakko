@@ -7,16 +7,17 @@ package shell
 // back — then all of it returns on the way on. The history stays put.
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	appclipboard "rakko/internal/app/clipboard"
+	appprefs "rakko/internal/app/prefs"
 	"rakko/internal/settings"
 	"rakko/internal/store"
-
-	appprefs "rakko/internal/app/prefs"
 )
 
 // countingClipReader records how often the recorder polls the pasteboard,
@@ -288,4 +289,62 @@ func TestV1192ClipboardEvidenceScreenshots(t *testing.T) {
 		t.Fatal("clipboard tab stayed enabled in the off screenshot")
 	}
 	saveTestShot(t, "v1192", "panel-clipboard-off.png", pview.Image())
+}
+
+// 设置页的剪贴板开关必须先保存成功再改变运行状态：临时数据目录不可写时，
+// 已挂载的开关、运行设置和采集器状态必须一起保持开启，错误走现有状态提示；
+// 恢复可写后再点击才真正关闭并暂停采集。
+func TestClipboardToggleRollsBackWhenSaveFails(t *testing.T) {
+	installFakeKeys(t)
+	a, m, _ := clipboardSwitchRakko(t, "kept across failed save")
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
+	view.SetLocale("zh-Hans")
+	openSettingsPage(t, view, "剪贴板")
+	if !view.Checked("启用剪贴板") {
+		t.Fatal("clipboard switch did not start checked")
+	}
+
+	// 确定性写入失败：把数据目录指到一个普通文件，任何用户（含 root）
+	// 对子路径的创建都会得到 ENOTDIR；恢复时再指回真实临时目录。
+	goodDir := a.dataDir
+	notDir := filepath.Join(t.TempDir(), "settings-not-a-dir")
+	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.dataDir = notDir
+
+	clickVisible(t, view, "启用剪贴板")
+	view.Frame()
+	if !a.settings.ClipboardOn() {
+		t.Fatal("failed save changed the running clipboard setting")
+	}
+	if !view.Checked("启用剪贴板") {
+		t.Fatal("mounted switch flipped off despite the failed save")
+	}
+	if st := m.State(); st.Paused || st.Pending || st.BackgroundPending {
+		t.Fatalf("failed save paused the recorder: %+v", st)
+	}
+	if a.status == "" || a.statusKind != statusErr {
+		t.Fatalf("save failure did not reach the existing error status: %q kind=%v", a.status, a.statusKind)
+	}
+
+	a.dataDir = goodDir
+	clickVisible(t, view, "启用剪贴板")
+	view.Frame()
+	if a.settings.ClipboardOn() {
+		t.Fatal("toggle did not turn off after the directory became writable")
+	}
+	if view.Checked("启用剪贴板") {
+		t.Fatal("mounted switch stayed checked after the successful off save")
+	}
+	if st := m.State(); !st.Paused || st.Polling || st.Observing {
+		t.Fatalf("recorder kept running after the successful off save: %+v", st)
+	}
+	saved, err := settings.Load(a.dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.ClipboardOn() {
+		t.Fatal("settings.json did not persist the off switch")
+	}
 }

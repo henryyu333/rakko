@@ -184,7 +184,7 @@ func TestAgentToolRowSwitchInSettings(t *testing.T) {
 	a, home, _ := newAgentShell(t)
 	agentInstall(t, home, agentnotify.ToolClaude, agentnotify.ToolGemini)
 	a.usage.SetAgentNotify(true)
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	view.Frame()
 	openSettingsPage(t, view, "AI")
 	clickVisible(t, view, "Gemini CLI") // the click that flips the row
@@ -208,7 +208,7 @@ func TestAgentToolRowSwitchInSettings(t *testing.T) {
 func TestAgentToolRowsLockedWithGroupSwitch(t *testing.T) {
 	a, home, _ := newAgentShell(t)
 	agentInstall(t, home, agentnotify.ToolGemini)
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	view.Frame()
 	openSettingsPage(t, view, "AI")
 	clickVisible(t, view, "Gemini CLI") // a locked row: the click must do nothing
@@ -235,7 +235,7 @@ func TestAgentSettingsScreenshot(t *testing.T) {
 	agentInstall(t, home, agentnotify.ToolClaude, agentnotify.ToolCodex, agentnotify.ToolGemini)
 	a.usage.SetAgentNotify(true)
 	a.usage.SetAgentNotifyTool(agentnotify.ToolGemini, false)
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	view.Frame()
 	openSettingsPage(t, view, "AI")
 	for range 30 {
@@ -243,7 +243,7 @@ func TestAgentSettingsScreenshot(t *testing.T) {
 			r.Y >= 0 && r.Y+r.H <= appprefs.DefaultHeight {
 			break
 		}
-		view.Scroll(appprefs.DefaultWidth/2, appprefs.DefaultHeight/2, 0, 120)
+		view.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: appprefs.DefaultHeight / 2}, 0, 120)
 		view.Frame()
 	}
 	view.SetScale(2)
@@ -276,7 +276,7 @@ func TestDshSettingsScreenshot(t *testing.T) {
 	agentInstall(t, home, agentnotify.ToolDsh)
 	a.usage.SetAgentNotify(true)
 	a.usage.SetApproval(true)
-	view := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+	view := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 	view.Frame()
 	openSettingsPage(t, view, "AI")
 	for range 60 {
@@ -284,7 +284,7 @@ func TestDshSettingsScreenshot(t *testing.T) {
 		if ok && r.W > 0 && r.H > 0 && r.Y > 40 && r.Y+r.H+140 <= appprefs.DefaultHeight {
 			break
 		}
-		view.Scroll(appprefs.DefaultWidth/2, appprefs.DefaultHeight/2, 0, 60)
+		view.Scroll(ui.Point{X: appprefs.DefaultWidth / 2, Y: appprefs.DefaultHeight / 2}, 0, 60)
 		view.Frame()
 	}
 	view.SetScale(2)

@@ -68,7 +68,7 @@ func TestNowPlayingSwitchCrossPlatform(t *testing.T) {
 			}))
 			a.modules = []module{nowPlayingModule{a.playerWidget()}}
 
-			sv := ui.NewTester(a.prefsFeature().View, appprefs.DefaultWidth, appprefs.DefaultHeight)
+			sv := newRealTester(a.prefsFeature().View, float32(appprefs.DefaultWidth), float32(appprefs.DefaultHeight))
 			sv.SetPreferences(ui.Preferences{ReduceMotion: true})
 			if tc.win {
 				sv.SetTitleBar(ui.TitleBar{Height: 32, Right: 138})
@@ -147,7 +147,7 @@ func TestNowPlayingSwitchCrossPlatform(t *testing.T) {
 			a.visible, a.level, a.tab = true, 2, pageHome
 			a.ensurePages()
 			testH := sheetH + navGap + navH + 2
-			hv := ui.NewTester(a.view, sheetW+2*earR, testH)
+			hv := newRealTester(a.view, float32(sheetW+2*earR), float32(testH))
 			hv.Frame()
 			hv.Frame()
 			if hv.HasText("夜曲") {
@@ -158,7 +158,7 @@ func TestNowPlayingSwitchCrossPlatform(t *testing.T) {
 			}
 
 			a.tab = pageTools
-			tv := ui.NewTester(a.view, int(a.pageShellW())+2*earR, int(a.pageShellH())+navGap+navH+2)
+			tv := newRealTester(a.view, float32(int(a.pageShellW())+2*earR), float32(int(a.pageShellH())+navGap+navH+2))
 			tv.Frame()
 			tv.Frame()
 			if tv.HasText("播放进度") {

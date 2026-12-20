@@ -47,7 +47,7 @@ func panelDragRakko(t *testing.T, level int, tab pageID, spot settings.IslandPos
 	launchSeams.RegisterKey = func(string, func()) error { return nil }
 	launchSeams.UnregisterKey = func(string) {}
 	t.Cleanup(func() { launchSeams.RegisterKey, launchSeams.UnregisterKey = origReg, origUnreg })
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	view.Frame()
 	return a, view
@@ -128,7 +128,7 @@ func TestPanelDragMovesTheIslandAndSaves(t *testing.T) {
 func TestPanelDragIgnoresTheBandControlsAndThePage(t *testing.T) {
 	a, _ := panelDragRakko(t, 2, pageTray, settings.IslandPos{})
 	a.modules = []module{&fakeActivity{label: "进行中", isLive: true}}
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	view.Frame()
 	requireBandDrawn(t, a)
@@ -325,7 +325,7 @@ func TestPanelDragDoesNotExistOnTheNotchShell(t *testing.T) {
 	launchSeams.RegisterKey = func(string, func()) error { return nil }
 	launchSeams.UnregisterKey = func(string) {}
 	t.Cleanup(func() { launchSeams.RegisterKey, launchSeams.UnregisterKey = origReg, origUnreg })
-	view := ui.NewTester(a.view, sheetW, panelTestH)
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	view.Frame()
 	view.Frame()
 	requireBandDrawn(t, a)

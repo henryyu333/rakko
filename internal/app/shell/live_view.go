@@ -9,13 +9,14 @@ package shell
 
 import (
 	"bytes"
-	"fmt"
+
 	"image"
 	"image/color"
 	"image/png"
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
@@ -39,58 +40,57 @@ var (
 )
 
 // liveView draws the event the queue is showing at the shell's final size.
-func (a *rakko) liveView(c *ui.Context, shellW, shellH, peekK float32, ev liveEvent) {
+func (a *rakko) liveView(shellW, shellH, peekK float32, ev liveEvent) {
 	if ev.kind == liveAgentAsk && ev.card != nil {
-		ev.card.Draw(c, shellW, shellH, peekK)
+		ev.card.Draw(shellW, shellH, peekK)
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if ev.kind == liveAgentDone && ev.card != nil {
-		clip := ui.Column(c.Key("live-capsule")).Width(shellW).Height(shellH).Clip().
-			AlignItems(ui.Center).Margin(float32(a.sheetTop()), 0, 0, 0)
+		// TODO(mygo 1.0): .Margin(float32(a.sheetTop())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		clip := ui.Column().Key("live-capsule").Style(style.Width(shellW), style.Height(shellH), style.Overflow(style.Clip), style.Align(style.Center), style.Margin(float32(a.sheetTop()), 0, 0, 0))
 		clip.Children(func() {
 			// The card has said what it came to say; a click folds it.
-			if ev.card.Draw(c, shellW, shellH, peekK).Clicked() {
+			ev.card.Draw(shellW, shellH, peekK).OnClick(func() {
 				a.clearLive()
-			}
+			})
 		})
 		return
 	}
 	if ev.kind.wings() {
-		a.powerWings(c, shellW, shellH, peekK, ev)
+		a.powerWings(shellW, shellH, peekK, ev)
 		return
 	}
-	a.liveCapsule(c, shellW, shellH, peekK, ev)
+	a.liveCapsule(shellW, shellH, peekK, ev)
 }
 
 // powerWings draws the charging wings: the icon and words on the left, the
 // level bar and its number on the right, both in the notch's band.
-func (a *rakko) powerWings(c *ui.Context, shellW, shellH, k float32, ev liveEvent) {
+func (a *rakko) powerWings(shellW, shellH, k float32, ev liveEvent) {
 	col := liveGreen
 	if ev.kind == liveLow {
 		col = liveRed
 	}
-	row := ui.Row(c.Key("live-power")).Width(shellW).Height(shellH).
-		Padding(0, liveWingPad, apptools.NPWingsBody, liveWingPad).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		Opacity(min(max(k*k, 0), 1)).Label(ev.statusLineIn(l10n.Loc(c)))
+	row := ui.Row().Key("live-power").Style(style.Width(shellW), style.Height(shellH), style.Padding(0, liveWingPad, apptools.NPWingsBody, liveWingPad), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Opacity(min(max(k*k, 0), 1))).Label(ev.statusLineIn(l10n.Loc()))
 	row.Children(func() {
-		left := ui.Row(c.Key("live-power-left")).Gap(9).AlignItems(ui.Center)
+		left := ui.Row().Key("live-power-left").Style(style.Gap(9), style.Align(style.Center))
 		left.Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch ev.kind {
 			case liveLow:
-				lowBatteryIcon(c)
+				lowBatteryIcon()
 			default:
-				ui.Icon(c, liveBoltSym).Size(11, 14).TextColor(ink)
+				ui.Icon(liveBoltSym).Style(style.Width(11), style.Height(14), style.TextColor(ink))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ev.kind != liveCharging {
-				ui.Text(c, ev.label).SingleLine().FontSize(12.5).FontWeight(500).TextColor(ink)
+				ui.Text(ev.label).Style(style.SingleLine(true), style.FontSize(12.5), style.FontWeight(500), style.TextColor(ink))
 			}
 		})
-		right := ui.Row(c.Key("live-power-right")).Gap(10).AlignItems(ui.Center)
+		right := ui.Row().Key("live-power-right").Style(style.Gap(10), style.Align(style.Center))
 		right.Children(func() {
-			levelBar(c, ev.pct, col)
-			ui.Text(c, strconv.Itoa(ev.pct)).SingleLine().FontSize(13).FontWeight(600).
-				FontFeatures("tnum").TextAlign(ui.End).MinWidth(22).TextColor(ink)
+			levelBar(ev.pct, col)
+			ui.Text(strconv.Itoa(ev.pct)).Style(style.SingleLine(true), style.FontSize(13), style.FontWeight(600), style.FontFeatures("tnum"), style.TextAlign(style.End), style.MinWidth(22), style.TextColor(ink))
 		})
 	})
 }
@@ -98,23 +98,23 @@ func (a *rakko) powerWings(c *ui.Context, shellW, shellH, k float32, ev liveEven
 // levelBar is the 36 × 6 charge track: the tone at 20% for the track, and
 // the solid tone for the fill inside a real blurred box shadow (6pt, half
 // opacity) — the design's soft halo, not a stack of outlines.
-func levelBar(c *ui.Context, pct int, col ui.Color) {
-	track := ui.Box(c.Key("live-level")).Width(liveBarW).Height(liveBarH).Radius(liveBarH / 2).
-		Background(col.Alpha(0.2))
+func levelBar(pct int, col style.Color) {
+	// TODO(mygo 1.0): .Background(col.Alpha(0.2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	track := ui.Box().Key("live-level").Style(style.Width(liveBarW), style.Height(liveBarH), style.Radius(liveBarH/2), style.Background(col.Alpha(0.2)))
 	track.Children(func() {
 		frac := min(max(float32(pct)/100, 0), 1)
 		if frac <= 0 {
 			return
 		}
-		ui.Box(c.Key("live-level-fill")).Width(max(1.5, liveBarW*frac)).Height(liveBarH).
-			Radius(liveBarH/2).Background(col).
-			Shadow(0, 0, 6, 0, col.Alpha(0.5))
+		// TODO(mygo 1.0): .Width(max(1.5, liveBarW*frac)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Shadow(col.Alpha(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key("live-level-fill").Style(style.Width(max(1.5, liveBarW*frac)), style.Height(liveBarH), style.Radius(liveBarH/2), style.Background(col), style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 6, Spread: 0, Color: col.Alpha(0.5)}))
 	})
 }
 
 // lowBatteryIcon is the small outline with one red cell inside.
-func lowBatteryIcon(c *ui.Context) {
-	box := ui.Box(c.Key("live-lowbat")).Size(18, 11)
+func lowBatteryIcon() {
+	box := ui.Box().Key("live-lowbat").Style(style.Width(18), style.Height(11))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		body := paint.RoundPath(r.X+0.75, r.Y+0.75, 14.5, 9.5, 2.5)
 		p.StrokePath(body, 1.5, ink)
@@ -128,31 +128,33 @@ func lowBatteryIcon(c *ui.Context) {
 // the total), the smoothed rate beside the ring when it is known, and the
 // number or megabytes on the right, plus +N when more downloads run
 // behind the newest.
-func (a *rakko) downloadWings(c *ui.Context, shellW, shellH, k float32, dl apptools.DownloadProgress) {
+func (a *rakko) downloadWings(shellW, shellH, k float32, dl apptools.DownloadProgress) {
 	f := dl.File
-	row := ui.Row(c.Key("live-download")).Width(shellW).Height(shellH).
-		Padding(0, liveWingPad, apptools.NPWingsBody, liveWingPad).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		Opacity(min(max(k*k, 0), 1)).Label(apptools.DownloadLabel(l10n.Loc(c), dl))
+	row := ui.Row().Key("live-download").Style(style.Width(shellW), style.Height(shellH), style.Padding(0, liveWingPad, apptools.NPWingsBody, liveWingPad), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Opacity(min(max(k*k, 0), 1))).Label(apptools.DownloadLabel(l10n.Loc(), dl))
 	row.Children(func() {
-		left := ui.Row(c.Key("live-dl-left")).Gap(6).AlignItems(ui.Center)
+		left := ui.Row().Key("live-dl-left").Style(style.Gap(6), style.Align(style.Center))
 		left.Children(func() {
-			ring := ui.Box(c.Key("live-dl-ring")).Size(20, 20)
-			spin := float32(0)
-			if f.Total <= 0 {
-				spin = ring.Loop("live-dl-spin", time.Second, ui.Linear)
+			ring := ui.Box().Key("live-dl-ring").Style(style.Width(20), style.Height(20))
+			var spin *ui.Animated
+			if f.Total <= 0 && !reduceMotion() {
+				spin = ui.Loop(time.Second, ui.Linear)
 			}
 			ring.Draw(func(p *ui.Painter, r ui.Rect) {
 				cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, float32(7.5)
 				var track ui.Path
 				track.Circle(cx, cy, rad)
-				p.StrokePath(&track, 2.2, ui.RGBA(255, 255, 255, 0.16))
+				p.StrokePath(&track, 2.2, style.RGBA(255, 255, 255, 0.16))
 				if f.Total > 0 {
 					frac := min(max(float32(f.Done)/float32(f.Total), 0), 1)
 					liveArc(p, cx, cy, rad, 0.75, frac, 2.2, liveBlue)
 				} else {
 					// The design rotates a 28% arc from the top.
-					liveArc(p, cx, cy, rad, spin, 0.28, 2.2, liveBlue)
+					k := float32(0)
+					if spin != nil {
+						k = spin.Peek()
+						p.RepaintNext()
+					}
+					liveArc(p, cx, cy, rad, k, 0.28, 2.2, liveBlue)
 				}
 				// The down arrow stays upright inside the ring.
 				var arrow ui.Path
@@ -161,28 +163,24 @@ func (a *rakko) downloadWings(c *ui.Context, shellW, shellH, k float32, dl appto
 				p.StrokePath(&arrow, 1.5, ink)
 			})
 			if f.Rate > 0 {
-				ui.Text(c, apptools.DownloadMegabytes(int64(f.Rate))+"/s").SingleLine().FontSize(10.5).
-					FontWeight(500).FontFeatures("tnum").TextColor(ink2)
+				ui.Text(apptools.DownloadMegabytes(int64(f.Rate))+"/s").Style(style.SingleLine(true), style.FontSize(10.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(ink2))
 			}
 		})
-		right := ui.Row(c.Key("live-dl-right")).Gap(6).AlignItems(ui.Center)
+		right := ui.Row().Key("live-dl-right").Style(style.Gap(6), style.Align(style.Center))
 		right.Children(func() {
 			if f.Total > 0 {
-				ui.Text(c, apptools.DownloadPercent(f)).SingleLine().FontSize(13).FontWeight(600).
-					FontFeatures("tnum").TextAlign(ui.End).MinWidth(32).TextColor(ink)
+				ui.Text(apptools.DownloadPercent(f)).Style(style.SingleLine(true), style.FontSize(13), style.FontWeight(600), style.FontFeatures("tnum"), style.TextAlign(style.End), style.MinWidth(32), style.TextColor(ink))
 			} else {
-				ui.Text(c, apptools.DownloadMegabytes(f.Done)).SingleLine().FontSize(13).FontWeight(600).
-					FontFeatures("tnum").TextAlign(ui.End).MinWidth(32).TextColor(ink)
+				ui.Text(apptools.DownloadMegabytes(f.Done)).Style(style.SingleLine(true), style.FontSize(13), style.FontWeight(600), style.FontFeatures("tnum"), style.TextAlign(style.End), style.MinWidth(32), style.TextColor(ink))
 			}
 			if dl.Count > 0 {
-				ui.Text(c, fmt.Sprintf("+%d", dl.Count)).SingleLine().FontSize(10.5).
-					FontWeight(500).FontFeatures("tnum").TextColor(ink2)
+				ui.Textf("+%d", dl.Count).Style(style.SingleLine(true), style.FontSize(10.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(ink2))
 			}
 		})
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.show(false)
-	}
+	})
 }
 
 // headphoneKey identifies one cached icon: the device and the part drawn.
@@ -217,15 +215,15 @@ func headphoneBitmap(model string, part platform.HeadphonePart) *ui.Bitmap {
 
 // headsetGlyph draws the device's own icon; the generic headphones is the
 // last resort when the model's icon or the window is unavailable.
-func (a *rakko) headsetGlyph(c *ui.Context, label string) {
+func (a *rakko) headsetGlyph(label string) {
 	var glyph *ui.Bitmap
 	if a.win != nil {
 		glyph = headphoneBitmap(label, platform.HeadphoneWhole)
 	}
 	if glyph != nil {
-		ui.Image(c.Key("headset-symbol"), glyph).Size(18, 18).Fit(ui.Contain)
+		ui.Image(glyph).Fit(ui.Contain).Key("headset-symbol").Style(style.Width(18), style.Height(18))
 	} else {
-		ui.Icon(c, livePhonesSym).Size(17, 16).TextColor(ink)
+		ui.Icon(livePhonesSym).Style(style.Width(17), style.Height(16), style.TextColor(ink))
 	}
 }
 
@@ -245,15 +243,15 @@ func headphonePart(part batteryPart) platform.HeadphonePart {
 // batteryBadge is one part: its glyph inside a charge ring, the percentage
 // beside it. The ring tracks fill3 and fills white, turning red at 20% or
 // less; the capsule's height never changes.
-func (a *rakko) batteryBadge(c *ui.Context, model string, lv batteryLevel) {
-	col := ui.RGB(255, 255, 255)
+func (a *rakko) batteryBadge(model string, lv batteryLevel) {
+	col := style.RGB(255, 255, 255)
 	if lv.pct <= 20 {
 		col = danger
 	}
 	key := "live-" + strconv.Itoa(int(lv.part))
-	group := ui.Row(c.Key(key)).Gap(3).AlignItems(ui.Center)
+	group := ui.Row().Key(key).Style(style.Gap(3), style.Align(style.Center))
 	group.Children(func() {
-		ring := ui.Box(c.Key("ring")).Size(20, 20).Center()
+		ring := ui.Box().Key("ring").Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center))
 		ring.Draw(func(p *ui.Painter, r ui.Rect) {
 			cx, cy := r.X+r.W/2, r.Y+r.H/2
 			var track ui.Path
@@ -266,26 +264,26 @@ func (a *rakko) batteryBadge(c *ui.Context, model string, lv batteryLevel) {
 			if a.win != nil {
 				glyph = headphoneBitmap(model, headphonePart(lv.part))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if glyph != nil {
-				ui.Image(c.Key("part"), glyph).Size(11, 11).Fit(ui.Contain)
+				ui.Image(glyph).Fit(ui.Contain).Key("part").Style(style.Width(11), style.Height(11))
 			} else if lv.part == batteryCase {
-				ui.Box(c.Key("case")).Width(9).Height(7).Radius(2).Border(1.1, ink)
+				ui.Box().Key("case").Style(style.Width(9), style.Height(7), style.Radius(2), style.BorderWidth(1.1), style.BorderColor(ink))
 			} else if lv.part == batteryRight {
-				ui.Icon(c, livePodRightSym).Size(7, 9).TextColor(ink)
+				ui.Icon(livePodRightSym).Style(style.Width(7), style.Height(9), style.TextColor(ink))
 			} else {
-				ui.Icon(c, livePodSym).Size(7, 9).TextColor(ink)
+				ui.Icon(livePodSym).Style(style.Width(7), style.Height(9), style.TextColor(ink))
 			}
 		})
-		ui.Text(c, strconv.Itoa(lv.pct)+"%").SingleLine().FontSize(10.5).
-			TextColor(ink2).FontFeatures("tnum")
+		ui.Text(strconv.Itoa(lv.pct)+"%").Style(style.SingleLine(true), style.FontSize(10.5), style.TextColor(ink2), style.FontFeatures("tnum"))
 	})
 }
 
 // liveCapsule draws the headphone / download-done notice in the band under
 // the notch. The completion capsule's body is clickable: it drops the file
 // into the tray and opens the tray page.
-func (a *rakko) liveCapsule(c *ui.Context, shellW, shellH, k float32, ev liveEvent) {
-	l := l10n.Loc(c)
+func (a *rakko) liveCapsule(shellW, shellH, k float32, ev liveEvent) {
+	l := l10n.Loc()
 	w := ev.width
 	if w <= 0 {
 		baseW, _ := a.anchorSize()
@@ -293,60 +291,59 @@ func (a *rakko) liveCapsule(c *ui.Context, shellW, shellH, k float32, ev liveEve
 	}
 	// 刘海的提示条长在下沿 22pt 的带里；灵动岛是完整的 36 高胶囊，
 	// 内容垂直居中（没有摄像头要避让）。
-	rowH, justify := float32(fbBody), ui.End
+	rowH, justify := float32(fbBody), style.End
 	if a.island {
-		rowH, justify = float32(a.capsuleBodyH()), ui.Center
+		rowH, justify = float32(a.capsuleBodyH()), style.Center
 	}
-	clip := ui.Column(c.Key("live-capsule")).Width(shellW).Height(shellH).Clip().
-		Justify(justify).AlignItems(ui.Center).Margin(float32(a.sheetTop()), 0, 0, 0)
+	// TODO(mygo 1.0): .Margin(float32(a.sheetTop())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	clip := ui.Column().Key("live-capsule").Style(style.Width(shellW), style.Height(shellH), style.Overflow(style.Clip), style.Justify(justify), style.Align(style.Center), style.Margin(float32(a.sheetTop()), 0, 0, 0))
 	clip.Children(func() {
-		body := ui.Row(c.Key("live-cap-body")).Width(w).Height(rowH).Gap(fbGap).
-			Justify(ui.Center).AlignItems(ui.Center).Opacity(min(max(k*k, 0), 1)).
+		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		body := ui.Row().Key("live-cap-body").Style(style.Width(w), style.Height(rowH), style.Gap(fbGap), style.Justify(style.Center), style.Align(style.Center), style.Opacity(min(max(k*k, 0), 1))).
 			Label(ev.statusLineIn(l))
 		body.Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch ev.kind {
 			case liveHeadset:
-				ui.Text(c, ev.label).SingleLine().FontSize(12).FontWeight(600).TextColor(ink).
-					Shrink(1).MinWidth(0).Ellipsis("…")
+				ui.Text(ev.label).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink), style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"))
 				if len(ev.levels) == 0 {
-					a.headsetGlyph(c, ev.label)
-					ui.Text(c, l.LiveConnected()).SingleLine().FontSize(12).FontWeight(500).TextColor(ink2)
+					a.headsetGlyph(ev.label)
+					ui.Text(l.LiveConnected()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
 				}
 				for _, lv := range ev.levels {
-					a.batteryBadge(c, ev.label, lv)
+					a.batteryBadge(ev.label, lv)
 				}
 			case liveHeadsetOff:
-				ui.Box(c.Key("live-off-dot")).Size(7, 7).Radius(3.5).Background(ink)
-				ui.Text(c, ev.label).SingleLine().FontSize(12).FontWeight(600).TextColor(ink)
-				ui.Text(c, l.LiveDisconnected()).SingleLine().FontSize(12).FontWeight(500).TextColor(ink2)
+				ui.Box().Key("live-off-dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(ink))
+				ui.Text(ev.label).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
+				ui.Text(l.LiveDisconnected()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
 			case liveDownloadDone:
-				ui.Icon(c, liveFileSym).Size(13, 16)
-				ui.Text(c, l.LiveDownloaded()).SingleLine().FontSize(12).FontWeight(600).TextColor(ink)
-				verbW, _ := c.MeasureText(0, ui.Span{Text: l.LiveDownloaded(), Size: 12, Weight: 600})
-				ui.Text(c, middleEllipsis(c, ev.label, w-13-2*fbPadX-verbW-7-fbGap*3-7)).
-					SingleLine().FontSize(12).FontWeight(500).TextColor(ink2)
-				ui.Box(c.Key("live-done-dot")).Size(7, 7).Radius(3.5).Background(liveGreen)
+				ui.Icon(liveFileSym).Style(style.Width(13), style.Height(16))
+				ui.Text(l.LiveDownloaded()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
+				verbW := ui.ShapeText(l.LiveDownloaded(), style.Of(style.FontSize(12), style.FontWeight(600)), 0).Width
+				ui.Text(middleEllipsis(ev.label, w-13-2*fbPadX-verbW-7-fbGap*3-7)).
+					Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
+				ui.Box().Key("live-done-dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(liveGreen))
 			case liveAgentBack:
 				// One quiet line: requests the queue could not show were
 				// answered back in the terminal, and that is the whole of
 				// the news.
-				ui.Text(c, l.LiveAgentBack(ev.pct)).SingleLine().FontSize(12).FontWeight(600).TextColor(ink)
+				ui.Text(l.LiveAgentBack(ev.pct)).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
 			}
 		})
-		if ev.kind == liveDownloadDone && body.Clicked() {
-			a.openDownloaded(ev)
+		if ev.kind == liveDownloadDone {
+			body.OnClick(func() { a.openDownloaded(ev) })
 		}
 	})
 }
 
 // middleEllipsis shortens a file name in the middle, keeping both ends.
-func middleEllipsis(c *ui.Context, name string, maxW float32) string {
+func middleEllipsis(name string, maxW float32) string {
 	if maxW <= 0 {
 		return name
 	}
 	measure := func(s string) float32 {
-		w, _ := c.MeasureText(0, ui.Span{Text: s, Size: 12, Weight: 500})
-		return w
+		return ui.ShapeText(s, style.Of(style.FontSize(12), style.FontWeight(500)), 0).Width
 	}
 	if measure(name) <= maxW {
 		return name
@@ -365,7 +362,7 @@ func middleEllipsis(c *ui.Context, name string, maxW float32) string {
 
 // liveArc strokes a fraction of a circle starting at start (0.75 is the
 // top) and wraps past 12 o'clock instead of clamping at a full turn.
-func liveArc(p *ui.Painter, cx, cy, rad, start, frac, width float32, col ui.Color) {
+func liveArc(p *ui.Painter, cx, cy, rad, start, frac, width float32, col style.Color) {
 	frac = min(max(frac, 0), 1)
 	if frac <= 0 {
 		return

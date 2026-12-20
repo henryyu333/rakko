@@ -3,6 +3,7 @@ package tools
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/icons"
@@ -16,7 +17,7 @@ import (
 
 var sysmonSymbol = symbol(`<path d="M3 12h3.5l2.5-6.5 3.5 13 2.5-6.5H21"/>`)
 
-func SysMonLoadColor(pct float64, base ui.Color) ui.Color {
+func SysMonLoadColor(pct float64, base style.Color) style.Color {
 	switch {
 	case pct >= 90:
 		return danger
@@ -27,7 +28,7 @@ func SysMonLoadColor(pct float64, base ui.Color) ui.Color {
 	}
 }
 
-func SysMonBatteryColor(b sysmon.BatteryInfo, base ui.Color) ui.Color {
+func SysMonBatteryColor(b sysmon.BatteryInfo, base style.Color) style.Color {
 	if !b.Present {
 		return base
 	}
@@ -40,11 +41,11 @@ func SysMonBatteryColor(b sysmon.BatteryInfo, base ui.Color) ui.Color {
 	return base
 }
 
-func SysMonFitText(c *ui.Context, text string, base, floor float32, weight int, features string, avail float32) ui.Element {
-	size := textfit.FitSize(c, text, weight, features, base, floor, avail)
-	el := textfit.FitText(c, text, size, weight, avail)
+func SysMonFitText(text string, base, floor float32, weight int, features string, avail float32) ui.Element {
+	size := textfit.FitSize(text, weight, features, base, floor, avail)
+	el := textfit.FitText(text, size, weight, avail)
 	if features != "" {
-		el.FontFeatures(features)
+		el.Style(style.FontFeatures(features))
 	}
 	return el
 }
@@ -76,20 +77,20 @@ func SysMonBatteryCompactText(b sysmon.BatteryInfo, l locales.Messages) string {
 	return l.SysMonBatteryShort() + " " + pct
 }
 
-func SysMonBatteryBadge(c *ui.Context, key string, b sysmon.BatteryInfo, l locales.Messages, base, floor float32, weight int, avail float32, baseCol ui.Color) ui.Element {
+func SysMonBatteryBadge(key string, b sysmon.BatteryInfo, l locales.Messages, base, floor float32, weight int, avail float32, baseCol style.Color) ui.Element {
 	col := SysMonBatteryColor(b, baseCol)
 	pct := sysmon.FormatPercent(float64(b.Percent))
 	if b.Charging {
 		iw := max(7, base*0.72)
 		ih := max(9, base*0.92)
-		row := ui.Row(c.Key(key)).Gap(2).AlignItems(ui.Center)
+		row := ui.Row().Key(key).Style(style.Gap(2), style.Align(style.Center))
 		row.Children(func() {
-			ui.Icon(c, icons.Bolt).Size(iw, ih).TextColor(col)
-			SysMonFitText(c, pct, base, floor, weight, "tnum", max(20, avail-iw-2)).TextColor(col)
+			ui.Icon(icons.Bolt).Style(style.Width(iw), style.Height(ih), style.TextColor(col))
+			SysMonFitText(pct, base, floor, weight, "tnum", max(20, avail-iw-2)).Style(style.TextColor(col))
 		})
 		return row
 	}
-	return SysMonFitText(c, l.SysMonBatteryShort()+" "+pct, base, floor, weight, "tnum", avail).TextColor(col)
+	return SysMonFitText(l.SysMonBatteryShort()+" "+pct, base, floor, weight, "tnum", avail).Style(style.TextColor(col))
 }
 
 func SysMonNetSeries(hist []uint64, cur uint64) (vals []float32, maxVal float32) {
@@ -131,8 +132,8 @@ func SysMonPeakPct(hist []float32, cur float64) float64 {
 	return peak
 }
 
-func SysMonSparkline(c *ui.Context, key string, values []float32, maxVal float32, strokeCol ui.Color, showGrid bool, strokeW float32) ui.Element {
-	box := ui.Box(c.Key(key)).MinHeight(0).MinWidth(0)
+func SysMonSparkline(key string, values []float32, maxVal float32, strokeCol style.Color, showGrid bool, strokeW float32) ui.Element {
+	box := ui.Box().Key(key).Style(style.MinHeight(0), style.MinWidth(0))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 1 || r.H <= 1 {
 			return
@@ -190,35 +191,35 @@ func SysMonSparkline(c *ui.Context, key string, values []float32, maxVal float32
 
 // Card renders Style A「静谧线描 · 实时走势」in 1×1, 2×1, 2×2, and the
 // fixed-height 84pt desktop pin shapes.
-func (m *SysMon) Card(c *ui.Context, card ui.Element, w float32, span, rows int, surf Surface) {
+func (m *SysMon) Card(card ui.Element, w float32, span, rows int, surf Surface) {
 	effectiveRows := rows
 	if surf == SurfaceDesktop {
 		effectiveRows = 1
 	}
 	snap, hist := m.Snapshot()
-	l := l10n.Loc(c)
+	l := l10n.Loc()
 
 	card.Children(func() {
 		switch {
 		case span <= 1:
-			m.card1x1(c, w, snap, hist, l)
+			m.card1x1(w, snap, hist, l)
 		case effectiveRows >= 2:
-			m.card2x2(c, w, snap, hist, l)
+			m.card2x2(w, snap, hist, l)
 		default:
-			m.card2x1(c, w, snap, hist, l)
+			m.card2x1(w, snap, hist, l)
 		}
 	})
 }
 
-func (m *SysMon) card1x1(c *ui.Context, cardW float32, snap sysmon.Snapshot, hist sysmon.History, l locales.Messages) {
+func (m *SysMon) card1x1(cardW float32, snap sysmon.Snapshot, hist sysmon.History, l locales.Messages) {
 	innerW := cardW - 2*CardPad
 	metric := m.host.Settings().SysMon.Normalized().PrimaryMetric
 
 	var (
 		tag       string
 		hero      string
-		heroCol   ui.Color
-		strokeCol ui.Color
+		heroCol   style.Color
+		strokeCol style.Color
 		series    []float32
 		maxVal    float32
 		activeDot int
@@ -260,27 +261,27 @@ func (m *SysMon) card1x1(c *ui.Context, cardW float32, snap sysmon.Snapshot, his
 		activeDot = 0
 	}
 
-	ui.Column(c.Key("sm-1x1")).Fill().Padding(CardPad).Justify(ui.SpaceBetween).Children(func() {
-		ui.Row(c.Key("sm-1x1-top")).FillWidth().Height(15).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textfit.FitText(c, tag, 10.5, 600, max(20, innerW-22)).TextColor(ink2)
-			ui.Row(c.Key("sm-1x1-dots")).Gap(3).AlignItems(ui.Center).Children(func() {
+	ui.Column().Key("sm-1x1").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(CardPad), style.Justify(style.SpaceBetween)).Children(func() {
+		ui.Row().Key("sm-1x1-top").Style(style.Width(style.Fill), style.Height(15), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			textfit.FitText(tag, 10.5, 600, max(20, innerW-22)).Style(style.TextColor(ink2))
+			ui.Row().Key("sm-1x1-dots").Style(style.Gap(3), style.Align(style.Center)).Children(func() {
 				for i := range 3 {
 					dotCol := fill3
 					if i == activeDot {
 						dotCol = ink
 					}
-					ui.Box(c.Key(fmt.Sprintf("d%d", i))).Size(3.5, 3.5).Radius(2).Background(dotCol)
+					ui.Box().Key(fmt.Sprintf("d%d", i)).Style(style.Width(3.5), style.Height(3.5), style.Radius(2), style.Background(dotCol))
 				}
 			})
 		})
-		SysMonSparkline(c, "sm-1x1-spark", series, maxVal, strokeCol, false, 1.5).FillWidth().Height(23)
-		ui.Row(c.Key("sm-1x1-bot")).FillWidth().Height(22).AlignItems(ui.End).Children(func() {
-			SysMonFitText(c, hero, 19, 10.5, 600, "tnum", innerW).TextColor(heroCol)
+		SysMonSparkline("sm-1x1-spark", series, maxVal, strokeCol, false, 1.5).Style(style.Width(style.Fill), style.Height(23))
+		ui.Row().Key("sm-1x1-bot").Style(style.Width(style.Fill), style.Height(22), style.Align(style.End)).Children(func() {
+			SysMonFitText(hero, 19, 10.5, 600, "tnum", innerW).Style(style.TextColor(heroCol))
 		})
 	})
 }
 
-func (m *SysMon) card2x1(c *ui.Context, cardW float32, snap sysmon.Snapshot, hist sysmon.History, l locales.Messages) {
+func (m *SysMon) card2x1(cardW float32, snap sysmon.Snapshot, hist sysmon.History, l locales.Messages) {
 	innerW := cardW - 2*CardPad
 	colGap := float32(10)
 	colW := (innerW - colGap) / 2
@@ -323,34 +324,34 @@ func (m *SysMon) card2x1(c *ui.Context, cardW float32, snap sysmon.Snapshot, his
 		rightAvail = 58
 	}
 
-	ui.Column(c.Key("sm-2x1")).Fill().Padding(CardPad).Justify(ui.SpaceBetween).Children(func() {
-		ui.Row(c.Key("sm-2x1-twins")).FillWidth().Height(45).Gap(colGap).Children(func() {
-			drawTwin := func(key, label, val string, valCol, lineCol ui.Color, series []float32) {
-				ui.Column(c.Key(key)).Width(colW).FillHeight().Justify(ui.SpaceBetween).Children(func() {
-					ui.Row(c.Key("hdr")).FillWidth().Height(15).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+	ui.Column().Key("sm-2x1").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(CardPad), style.Justify(style.SpaceBetween)).Children(func() {
+		ui.Row().Key("sm-2x1-twins").Style(style.Width(style.Fill), style.Height(45), style.Gap(colGap)).Children(func() {
+			drawTwin := func(key, label, val string, valCol, lineCol style.Color, series []float32) {
+				ui.Column().Key(key).Style(style.Width(colW), style.Height(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
+					ui.Row().Key("hdr").Style(style.Width(style.Fill), style.Height(15), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						valW := float32(36)
-						textfit.FitText(c, label, 10.5, 600, max(20, colW-valW-4)).TextColor(ink2)
-						SysMonFitText(c, val, 12.5, 9.5, 600, "tnum", valW).TextColor(valCol)
+						textfit.FitText(label, 10.5, 600, max(20, colW-valW-4)).Style(style.TextColor(ink2))
+						SysMonFitText(val, 12.5, 9.5, 600, "tnum", valW).Style(style.TextColor(valCol))
 					})
-					SysMonSparkline(c, "sp", series, 100, lineCol, false, 1.5).FillWidth().Height(26)
+					SysMonSparkline("sp", series, 100, lineCol, false, 1.5).Style(style.Width(style.Fill), style.Height(26))
 				})
 			}
 			drawTwin("cpu", l.SysMonCPU(), cpuStr, cpuCol, cpuStroke, hist.CPU)
 			drawTwin("mem", l.SysMonMemShort(), memStr, memCol, memStroke, hist.Mem)
 		})
-		ui.Row(c.Key("sm-2x1-foot")).FillWidth().Height(14).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Row().Key("sm-2x1-foot").Style(style.Width(style.Fill), style.Height(14), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			leftAvail := max(40, innerW-rightAvail-6)
-			SysMonFitText(c, netStr, 10, 8.5, 500, "tnum", leftAvail).TextColor(ink2)
+			SysMonFitText(netStr, 10, 8.5, 500, "tnum", leftAvail).Style(style.TextColor(ink2))
 			if snap.Battery.Present {
-				SysMonBatteryBadge(c, "sm-2x1-batt", snap.Battery, l, 10, 8.5, 600, rightAvail, ink2)
+				SysMonBatteryBadge("sm-2x1-batt", snap.Battery, l, 10, 8.5, 600, rightAvail, ink2)
 			} else {
-				SysMonFitText(c, rightStr, 10, 8.5, 600, "tnum", rightAvail).TextColor(rightCol)
+				SysMonFitText(rightStr, 10, 8.5, 600, "tnum", rightAvail).Style(style.TextColor(rightCol))
 			}
 		})
 	})
 }
 
-func (m *SysMon) card2x2(c *ui.Context, cardW float32, snap sysmon.Snapshot, hist sysmon.History, l locales.Messages) {
+func (m *SysMon) card2x2(cardW float32, snap sysmon.Snapshot, hist sysmon.History, l locales.Messages) {
 	innerW := cardW - 2*CardPad
 
 	cpuStr := SysMonPercentText(snap, snap.CPUPercent, true)
@@ -377,45 +378,45 @@ func (m *SysMon) card2x2(c *ui.Context, cardW float32, snap sysmon.Snapshot, his
 		netStr = "↓" + sysmon.FormatRate(snap.NetDownBps, false) + "  ↑" + sysmon.FormatRate(snap.NetUpBps, false)
 	}
 
-	ui.Column(c.Key("sm-2x2")).Fill().Padding(CardPad).Justify(ui.SpaceBetween).Children(func() {
+	ui.Column().Key("sm-2x2").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(CardPad), style.Justify(style.SpaceBetween)).Children(func() {
 		// Section 1: CPU 60s area chart
-		ui.Column(c.Key("sm-2x2-cpu")).FillWidth().Gap(3).Children(func() {
-			ui.Row(c.Key("hdr")).FillWidth().Height(20).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				textfit.FitText(c, l.SysMonCPU(), 11, 600, 48).TextColor(ink2)
-				SysMonFitText(c, cpuStr, 18, 13, 600, "tnum", innerW-54).TextColor(cpuCol)
+		ui.Column().Key("sm-2x2-cpu").Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+			ui.Row().Key("hdr").Style(style.Width(style.Fill), style.Height(20), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				textfit.FitText(l.SysMonCPU(), 11, 600, 48).Style(style.TextColor(ink2))
+				SysMonFitText(cpuStr, 18, 13, 600, "tnum", innerW-54).Style(style.TextColor(cpuCol))
 			})
-			SysMonSparkline(c, "chart", hist.CPU, 100, cpuStroke, true, 1.5).FillWidth().Height(48)
+			SysMonSparkline("chart", hist.CPU, 100, cpuStroke, true, 1.5).Style(style.Width(style.Fill), style.Height(48))
 		})
 
 		// Section 2: Memory progress bar
-		ui.Column(c.Key("sm-2x2-mem")).FillWidth().Gap(4).Children(func() {
-			ui.Row(c.Key("hdr")).FillWidth().Height(14).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				textfit.FitText(c, l.SysMonMem(), 10.5, 600, 62).TextColor(ink2)
-				SysMonFitText(c, memPair, 10.5, 8.5, 600, "tnum", innerW-68).TextColor(memValCol)
+		ui.Column().Key("sm-2x2-mem").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+			ui.Row().Key("hdr").Style(style.Width(style.Fill), style.Height(14), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				textfit.FitText(l.SysMonMem(), 10.5, 600, 62).Style(style.TextColor(ink2))
+				SysMonFitText(memPair, 10.5, 8.5, 600, "tnum", innerW-68).Style(style.TextColor(memValCol))
 			})
-			track := ui.Box(c.Key("rail")).FillWidth().Height(4).Radius(2).Background(fill2)
+			track := ui.Box().Key("rail").Style(style.Width(style.Fill), style.Height(4), style.Radius(2), style.Background(fill2))
 			if memFrac > 0 {
 				track.Children(func() {
-					ui.Box(c.Key("fill")).Height(4).Width(max(2, innerW*memFrac)).Radius(2).Background(memFillCol)
+					ui.Box().Key("fill").Style(style.Height(4), style.Width(max(2, innerW*memFrac)), style.Radius(2), style.Background(memFillCol))
 				})
 			}
 		})
 
 		// Section 3: Network throughput
-		ui.Row(c.Key("sm-2x2-net")).FillWidth().Height(14).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textfit.FitText(c, l.SysMonNet(), 10.5, 600, 56).TextColor(ink2)
-			SysMonFitText(c, netStr, 10.5, 8.5, 500, "tnum", innerW-62).TextColor(ink)
+		ui.Row().Key("sm-2x2-net").Style(style.Width(style.Fill), style.Height(14), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			textfit.FitText(l.SysMonNet(), 10.5, 600, 56).Style(style.TextColor(ink2))
+			SysMonFitText(netStr, 10.5, 8.5, 500, "tnum", innerW-62).Style(style.TextColor(ink))
 		})
 
 		// Section 4: Disk + optional Battery
-		ui.Row(c.Key("sm-2x2-foot")).FillWidth().Height(14).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Row().Key("sm-2x2-foot").Style(style.Width(style.Fill), style.Height(14), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			if snap.Battery.Present {
 				diskLeft := l.SysMonDiskShort() + " --"
 				if snap.DiskReady {
 					diskLeft = l.SysMonDiskShort() + " " + l.SysMonDiskFree(sysmon.FormatBytesShort(snap.DiskFree))
 				}
-				SysMonFitText(c, diskLeft, 10, 8.5, 500, "tnum", innerW-58).TextColor(ink2)
-				SysMonBatteryBadge(c, "sm-2x2-batt", snap.Battery, l, 10, 8.5, 600, 52, ink2)
+				SysMonFitText(diskLeft, 10, 8.5, 500, "tnum", innerW-58).Style(style.TextColor(ink2))
+				SysMonBatteryBadge("sm-2x2-batt", snap.Battery, l, 10, 8.5, 600, 52, ink2)
 			} else {
 				diskLeft := l.SysMonDisk() + " --"
 				diskRight := "--"
@@ -425,8 +426,8 @@ func (m *SysMon) card2x2(c *ui.Context, cardW float32, snap sysmon.Snapshot, his
 					diskRight = sysmon.FormatPercent(snap.DiskPercent)
 					diskCol = SysMonLoadColor(snap.DiskPercent, ink2)
 				}
-				SysMonFitText(c, diskLeft, 10, 8.5, 500, "tnum", innerW-48).TextColor(ink2)
-				SysMonFitText(c, diskRight, 10, 8.5, 600, "tnum", 42).TextColor(diskCol)
+				SysMonFitText(diskLeft, 10, 8.5, 500, "tnum", innerW-48).Style(style.TextColor(ink2))
+				SysMonFitText(diskRight, 10, 8.5, 600, "tnum", 42).Style(style.TextColor(diskCol))
 			}
 		})
 	})
@@ -450,7 +451,7 @@ func (m *SysMon) WingsSize() (w, h float32) {
 	return baseW + 2*float32(m.host.LiveWingWidth()), baseH + NPWingsBody
 }
 
-func (m *SysMon) wingText(metric string, snap sysmon.Snapshot, l locales.Messages) (string, ui.Color) {
+func (m *SysMon) wingText(metric string, snap sysmon.Snapshot, l locales.Messages) (string, style.Color) {
 	switch metric {
 	case settings.SysMonWingMem:
 		txt := l.SysMonMemShort() + " " + SysMonPercentText(snap, snap.MemPercent, false)
@@ -494,10 +495,10 @@ func (m *SysMon) wingText(metric string, snap sysmon.Snapshot, l locales.Message
 
 // Wings draws Style 1「纯净数字」in the closed notch / dynamic island wings,
 // strictly outside the hardware notch cutout.
-func (m *SysMon) Wings(c *ui.Context, shellW, shellH, k float32) {
+func (m *SysMon) Wings(shellW, shellH, k float32) {
 	s := m.host.Settings().SysMon.Normalized()
 	snap, _ := m.Snapshot()
-	l := l10n.Loc(c)
+	l := l10n.Loc()
 	leftText, leftCol := m.wingText(s.WingLeft, snap, l)
 	rightText, rightCol := m.wingText(s.WingRight, snap, l)
 
@@ -510,30 +511,27 @@ func (m *SysMon) Wings(c *ui.Context, shellW, shellH, k float32) {
 		wingMaxW = max(56, float32(m.host.LiveWingWidth()-liveWingPad-4))
 	}
 
-	row := ui.Row(c.Key("sysmon-wings")).Width(shellW).Height(shellH).
-		Padding(0, liveWingPad, padBottom, liveWingPad).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		Opacity(min(max(k*k, 0), 1)).
+	row := ui.Row().Key("sysmon-wings").Style(style.Width(shellW), style.Height(shellH), style.Padding(0, liveWingPad, padBottom, liveWingPad), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Opacity(min(max(k*k, 0), 1))).
 		Label(l.SysMonWingLabel(leftText, rightText))
 	row.Children(func() {
-		ui.Row(c.Key("sm-wing-l")).Width(wingMaxW).AlignItems(ui.Center).Justify(ui.Start).Children(func() {
+		ui.Row().Key("sm-wing-l").Style(style.Width(wingMaxW), style.Align(style.Center), style.Justify(style.Start)).Children(func() {
 			if s.WingLeft == settings.SysMonWingBattery && snap.Battery.Present {
-				SysMonBatteryBadge(c, "sm-wl-batt", snap.Battery, l, 11.5, 8.5, 600, wingMaxW, ink)
+				SysMonBatteryBadge("sm-wl-batt", snap.Battery, l, 11.5, 8.5, 600, wingMaxW, ink)
 			} else {
-				SysMonFitText(c, leftText, 11.5, 8.5, 600, "tnum", wingMaxW).TextColor(leftCol)
+				SysMonFitText(leftText, 11.5, 8.5, 600, "tnum", wingMaxW).Style(style.TextColor(leftCol))
 			}
 		})
-		ui.Row(c.Key("sm-wing-r")).Width(wingMaxW).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+		ui.Row().Key("sm-wing-r").Style(style.Width(wingMaxW), style.Align(style.Center), style.Justify(style.End)).Children(func() {
 			if s.WingRight == settings.SysMonWingBattery && snap.Battery.Present {
-				SysMonBatteryBadge(c, "sm-wr-batt", snap.Battery, l, 11.5, 8.5, 600, wingMaxW, ink)
+				SysMonBatteryBadge("sm-wr-batt", snap.Battery, l, 11.5, 8.5, 600, wingMaxW, ink)
 			} else {
-				SysMonFitText(c, rightText, 11.5, 8.5, 600, "tnum", wingMaxW).TextColor(rightCol)
+				SysMonFitText(rightText, 11.5, 8.5, 600, "tnum", wingMaxW).Style(style.TextColor(rightCol))
 			}
 		})
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
 		m.host.GoHome()
-	}
+	})
 }
 
 // SysMonSymbol is the catalogue's system-monitor mark.

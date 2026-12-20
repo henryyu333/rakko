@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	appfileops "rakko/internal/app/fileops"
 	apptray "rakko/internal/app/tray"
 	"rakko/internal/platform"
+	"rakko/internal/settings"
 	"rakko/internal/store"
 	"rakko/locales"
 )
@@ -244,7 +246,7 @@ func dropViewRakko(t *testing.T, paths []string) (*rakko, *ui.Tester, *convertFa
 	f := fakeConverters(t)
 	a.fileopsFeature()
 	a.trayFeature().SetBoardFilesForTest(paths)
-	return a, ui.NewTester(a.view, sheetW, panelTestH), f
+	return a, newRealTester(a.view, float32(sheetW), float32(panelTestH)), f
 }
 
 func TestDropZoneShowsForImageDrag(t *testing.T) {
@@ -267,7 +269,7 @@ func TestDropZoneHiddenForOwnDragAndNonFiles(t *testing.T) {
 	img := writeFile(t, dir, "1.png", testPNGBytes(t))
 	a, view, _ := dropViewRakko(t, []string{img})
 	a.ownDrag = true
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if view.HasText("投放") || view.HasText("放入托盘") {
 		t.Fatal("own drag-out showed the drop zone")
 	}
@@ -275,7 +277,7 @@ func TestDropZoneHiddenForOwnDragAndNonFiles(t *testing.T) {
 	a.ownDrag = false
 	a.dragging = false
 	a.trayFeature().ExpireZoneHoldForTest()
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if view.HasText("投放") {
 		t.Fatal("an ended drag still showed the drop zone")
 	}
@@ -356,7 +358,7 @@ func TestDropZoneSurvivesReleaseFrame(t *testing.T) {
 		t.Fatal("no zone while dragging")
 	}
 	a.dragging = false // the release's mouse-up, before the drop lands
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if !view.HasText("投放") || !view.HasText("压缩到 1 MB") {
 		t.Fatalf("release frame lost the drop zone; texts %v", view.Texts())
 	}
@@ -366,7 +368,7 @@ func TestDropZoneSurvivesReleaseFrame(t *testing.T) {
 		t.Fatalf("the released action never ran: formats %v", f.formats)
 	}
 	// Consumed: the zone closes, panel back to the tray page.
-	view = ui.NewTester(a.view, sheetW, panelTestH)
+	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	if view.HasText("投放") {
 		t.Fatal("consumed drop kept the zone")
 	}
@@ -427,5 +429,269 @@ func TestRunDropActionUsesWhatWasShown(t *testing.T) {
 	a.trayFeature().RunDropAction(act, fileDrop(t, png, png2))
 	if len(f.pdfSrcs) != 1 || len(f.pdfSrcs[0]) != 1 {
 		t.Fatalf("expected one 1-page PDF job for the shown file, got %v", f.pdfSrcs)
+	}
+}
+
+// The panel refuses its own drag-out dropped back on itself, clears the
+// hover offer on leave, and accepts another app's drop again once the own
+// drag has ended.
+func TestPanelRejectsOwnDropAndClearsOfferOnLeave(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	a := &rakko{
+		store: s, dataDir: dir, settings: settings.Default(),
+		tab: pageTray, level: 2, visible: true, appNames: map[string]string{},
+	}
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
+	view.Frame()
+	center := ui.Point{X: sheetW / 2, Y: sheetH / 2}
+	data := transfer.TextData("from the panel")
+
+	a.ownDrag = true
+	a.invalidatePanelView()
+	view.Frame()
+	if !view.DragData(center, data, transfer.Copy) {
+		t.Fatal("the panel did not see its own drag offer")
+	}
+	view.Frame()
+	if a.panelOver || a.panelDragOffer.Formats != nil {
+		t.Fatalf("own drag left offer state: over=%v formats=%v", a.panelOver, a.panelDragOffer.Formats)
+	}
+	view.DropData(center, data, transfer.Copy)
+	view.Frame()
+	if len(a.store.Items) != 0 {
+		t.Fatalf("own drop landed back in the store: %v", a.store.Items)
+	}
+
+	a.ownDrag = false
+	a.invalidatePanelView()
+	view.Frame()
+	if !view.DragData(center, data, transfer.Copy) {
+		t.Fatal("the panel did not see a foreign drag offer")
+	}
+	view.Frame()
+	if !a.panelOver || len(a.panelDragOffer.Formats) == 0 {
+		t.Fatalf("foreign drag offer not recorded: over=%v offer=%+v", a.panelOver, a.panelDragOffer)
+	}
+	view.DragDataOut()
+	view.Frame()
+	if a.panelOver || a.panelDragOffer.Formats != nil {
+		t.Fatalf("drag leave did not clear the offer: over=%v offer=%+v", a.panelOver, a.panelDragOffer)
+	}
+	view.DropData(center, data, transfer.Copy)
+	view.Frame()
+	if len(a.store.Items) != 1 {
+		t.Fatalf("foreign drop was not accepted: items=%v", a.store.Items)
+	}
+}
+
+// queuedTrayHost is the production tray Host with the main-thread callback
+// handed to the test, so mounted-view tests deliver it on the test goroutine.
+type queuedTrayHost struct {
+	apptray.Host
+	updatePanel func(func())
+}
+
+func (h *queuedTrayHost) UpdatePanel(fn func()) { h.updatePanel(fn) }
+
+// folder.png 的扩展名预判先给图片动作；后台 Stat 完成后，已挂载的投放区
+// 必须局部换成混合文件动作和数量，随后松手落在新动作上执行打包，而不是旧转换。
+func TestDropZoneActionsFollowDelayedClassify(t *testing.T) {
+	dir := t.TempDir()
+	folder := filepath.Join(dir, "folder.png")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	img := writeFile(t, dir, "real.png", testPNGBytes(t))
+
+	gate := make(chan struct{})
+	var gateOnce sync.Once
+	statStarted := make(chan struct{}, 1)
+	useDropSeams(t, func(s *apptray.Seams) {
+		s.Work = func(fn func()) { go fn() }
+		s.Stat = func(p string) (os.FileInfo, error) {
+			select {
+			case statStarted <- struct{}{}:
+			default:
+			}
+			<-gate
+			return os.Stat(p)
+		}
+	})
+	applied := make(chan func(), 4)
+	t.Cleanup(func() { gateOnce.Do(func() { close(gate) }) })
+
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	a := &rakko{store: s, dragging: true, visible: true, notchW: 180, notchH: 32}
+	f := fakeConverters(t)
+	a.fileopsFeature()
+	a.trayF = apptray.NewWithSeams(&queuedTrayHost{
+		Host:        a,
+		updatePanel: func(fn func()) { applied <- fn },
+	}, launchSeams.TraySeams())
+	a.trayFeature().SetBoardFilesForTest([]string{img, folder})
+	select {
+	case <-statStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background classify never started")
+	}
+
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
+	view.Frame()
+	view.Frame()
+	for _, want := range []string{"2 张图片", "压缩到 1 MB", "合成一个 PDF", "转 JPEG"} {
+		if !view.HasText(want) {
+			t.Fatalf("initial image drop zone missing %q; texts %v", want, view.Texts())
+		}
+	}
+	if view.HasText("打成 zip") {
+		t.Fatalf("mixed action drew before Stat finished; texts %v", view.Texts())
+	}
+
+	gateOnce.Do(func() { close(gate) })
+	select {
+	case fn := <-applied:
+		fn()
+	case <-time.After(2 * time.Second):
+		t.Fatal("classify completion never reached the main thread")
+	}
+	view.Frame()
+	view.Frame()
+	if got := a.trayFeature().DropClass(); got != apptray.ClassMixed {
+		t.Fatalf("drop class = %v, want mixed", got)
+	}
+	for _, want := range []string{"2 项", "打成 zip"} {
+		if !view.HasText(want) {
+			t.Fatalf("updated mixed drop zone missing %q; texts %v", want, view.Texts())
+		}
+	}
+	for _, gone := range []string{"2 张图片", "压缩到 1 MB", "合成一个 PDF", "转 JPEG"} {
+		if view.HasText(gone) {
+			t.Fatalf("stale image action %q stayed mounted; texts %v", gone, view.Texts())
+		}
+	}
+
+	// A release on the refreshed mixed cell packs the shown files.
+	rect, ok := view.Find("打成 zip")
+	if !ok {
+		t.Fatalf("mixed action cell has no bounds; texts %v", view.Texts())
+	}
+	center := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+	if op := view.DropData(center, fileDrop(t, img, folder), transfer.Copy); op == transfer.None {
+		t.Fatal("release on the mixed action cell was not accepted")
+	}
+	view.Frame()
+	if len(f.formats) != 0 || len(f.pdfSrcs) != 0 {
+		t.Fatalf("release ran a stale image action: formats=%v pdf=%v", f.formats, f.pdfSrcs)
+	}
+	if len(a.store.Items) != 1 || filepath.Ext(a.store.Items[0].Path) != ".zip" {
+		t.Fatalf("release output = %+v, want one zip", a.store.Items)
+	}
+	zr, err := zip.OpenReader(a.store.Items[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	var names []string
+	for _, e := range zr.File {
+		names = append(names, e.Name)
+	}
+	if !slices.Contains(names, "real.png") || !slices.ContainsFunc(names, func(n string) bool {
+		return n == "folder.png" || n == "folder.png/"
+	}) {
+		t.Fatalf("zip entries = %v, want the shown files", names)
+	}
+}
+
+// 新拖动在同一 zone 形态下更换路径序列时，数量与动作必须局部跟随；
+// 旧拖动迟到的分类结果不能覆盖新拖动的图片动作或计数。
+func TestDropZoneMountedActionsFollowNewPathsAndRejectStaleClassify(t *testing.T) {
+	dir := t.TempDir()
+	folder := filepath.Join(dir, "folder.png")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	img := writeFile(t, dir, "real.png", testPNGBytes(t))
+
+	var workers []func()
+	useDropSeams(t, func(s *apptray.Seams) {
+		s.Work = func(fn func()) { workers = append(workers, fn) }
+		s.Stat = os.Stat
+	})
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	a := &rakko{store: s, dragging: true, visible: true, notchW: 180, notchH: 32}
+	fakeConverters(t)
+	a.fileopsFeature()
+	a.trayF = apptray.NewWithSeams(&queuedTrayHost{
+		Host:        a,
+		updatePanel: func(fn func()) { fn() },
+	}, launchSeams.TraySeams())
+	a.trayFeature().SetBoardFilesForTest([]string{img, folder})
+
+	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
+	view.Frame()
+	view.Frame()
+	if len(workers) != 1 {
+		t.Fatalf("first drag queued %d classify workers, want 1", len(workers))
+	}
+	for _, want := range []string{"2 张图片", "合成一个 PDF"} {
+		if !view.HasText(want) {
+			t.Fatalf("first drag missing %q; texts %v", want, view.Texts())
+		}
+	}
+
+	// The next drag session carries one real image while the zone stays up:
+	// reset and repopulate the board in one frame so the outer zone mode does
+	// not change and the count/actions must refresh locally.
+	a.trayFeature().ResetZone()
+	a.trayFeature().SetBoardFilesForTest([]string{img})
+	if len(workers) != 2 {
+		t.Fatalf("second drag queued %d workers total, want 2", len(workers))
+	}
+	a.invalidatePanelView()
+	view.Frame()
+	view.Frame()
+	for _, want := range []string{"1 张图片", "转 JPEG"} {
+		if !view.HasText(want) {
+			t.Fatalf("same-zone path change left stale content, missing %q; texts %v", want, view.Texts())
+		}
+	}
+	for _, gone := range []string{"2 张图片", "合成一个 PDF", "打成 zip"} {
+		if view.HasText(gone) {
+			t.Fatalf("same-zone path change kept %q; texts %v", gone, view.Texts())
+		}
+	}
+
+	// The new drag's classify finishes, then the old drag's late worker
+	// completes with mixed: it must not overwrite the new image zone.
+	workers[1]()
+	workers[0]()
+	a.invalidatePanelView()
+	view.Frame()
+	view.Frame()
+	if got := a.trayFeature().DropClass(); got != apptray.ClassImages {
+		t.Fatalf("stale classify changed the class to %v, want images", got)
+	}
+	for _, want := range []string{"1 张图片", "转 JPEG"} {
+		if !view.HasText(want) {
+			t.Fatalf("stale classify removed %q; texts %v", want, view.Texts())
+		}
+	}
+	for _, gone := range []string{"2 张图片", "合成一个 PDF", "打成 zip"} {
+		if view.HasText(gone) {
+			t.Fatalf("stale classify brought back %q; texts %v", gone, view.Texts())
+		}
 	}
 }

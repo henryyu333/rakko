@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/settings"
@@ -48,7 +49,7 @@ type fixtureHost struct {
 
 	// view renders the page as the panel would; a test that needs a new
 	// tester asks for it here.
-	view func(*ui.Context)
+	view func()
 
 	// f is the feature under test in the agent and approval fixtures.
 	f *Feature
@@ -75,6 +76,9 @@ func (h *fixtureHost) UpdateSettings(mutate func(*settings.Settings)) bool {
 	next := h.settings
 	mutate(&next)
 	h.settings = next
+	if h.f != nil {
+		h.f.SettingsChanged()
+	}
 	return true
 }
 
@@ -151,49 +155,41 @@ func (h *fixtureHost) lastToast() string {
 }
 
 // IconButton is the shell's 22pt circular band button.
-func (h *fixtureHost) IconButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(22, 22).Radius(11).Center().Label(label).Tooltip(label)
-	if b.Hovered() {
-		b.Background(fill2)
-	}
+func (h *fixtureHost) IconButton(key string, icon *ui.SVG, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(s.Width(22), s.Height(22), s.Radius(11), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(fill2))).Label(label).Tooltip(label)
 	b.Children(func() {
-		g := ui.Icon(c, icon).Size(13, 13)
-		if b.Hovered() {
-			g.TextColor(ink)
-		} else {
-			g.TextColor(ink2)
-		}
+		ui.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(ink2), s.Hover(s.TextColor(ink)))
 	})
 	return b
 }
 
 // EmptyState is the shell's centred empty-page layout.
-func (h *fixtureHost) EmptyState(c *ui.Context, icon *ui.SVG, title, text string) ui.Element {
-	return ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
-		plate := ui.Row(c.Key("empty-plate")).Size(44, 44).Radius(13).Center().
-			Background(fill1).Border(0.5, ui.RGBA(255, 255, 255, 0.08))
+func (h *fixtureHost) EmptyState(icon *ui.SVG, title, text string) ui.Element {
+	return ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
+		plate := ui.Row().Key("empty-plate").Style(s.Width(44), s.Height(44), s.Radius(13), s.Align(s.Center), s.Justify(s.Center), s.Background(fill1), s.BorderWidth(0.5), s.BorderColor(s.RGBA(255, 255, 255, 0.08)))
 		plate.Children(func() {
-			ui.Icon(c, icon).Size(20, 20).TextColor(ink2)
+			ui.Icon(icon).Style(s.Width(20), s.Height(20), s.TextColor(ink2))
 		})
-		h.PanelLabel(c, nil, title, 12.5, 500).TextColor(ink2)
+		h.PanelLabel(nil, title, 12.5, 500).Style(s.TextColor(ink2))
 		if text != "" {
-			h.PanelLabel(c, nil, text, 11, 0).TextAlign(ui.Center).TextColor(ink3)
+			h.PanelLabel(nil, text, 11, 0).Style(s.TextAlign(s.Center), s.TextColor(ink3))
 		}
 	})
 }
 
 // PanelLabel is a one-line, non-wrapping label.
-func (h *fixtureHost) PanelLabel(c *ui.Context, key any, text string, size float32, weight int) ui.Element {
+func (h *fixtureHost) PanelLabel(key any, text string, size float32, weight int) ui.Element {
 	var t ui.Element
 	if key != nil {
-		t = ui.Text(c.Key(key), text)
+		t = ui.Text(text).Key(key)
 	} else {
-		t = ui.Text(c, text)
+		t = ui.Text(text)
 	}
-	t.SingleLine().FontSize(size)
+	attrs := []s.Attr{s.SingleLine(true), s.FontSize(size)}
 	if weight != 0 {
-		t.FontWeight(weight)
+		attrs = append(attrs, s.FontWeight(weight))
 	}
+	t.Style(attrs...)
 	return t
 }
 

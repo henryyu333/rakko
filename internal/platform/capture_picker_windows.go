@@ -18,6 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/atomicfile"
@@ -25,12 +26,13 @@ import (
 
 // pickDisplay is one frozen display with its overlay window.
 type pickDisplay struct {
-	bounds mygo.Rectangle // DIP, global
-	img    *image.RGBA
-	pixW   int
-	pixH   int
-	bitmap *ui.Bitmap
-	win    *mygo.Window
+	bounds  mygo.Rectangle // DIP, global
+	img     *image.RGBA
+	pixW    int
+	pixH    int
+	bitmap  *ui.Bitmap
+	win     *mygo.Window
+	overlay ui.Element
 }
 
 // picker is the interactive session; every field is main-thread only.
@@ -126,7 +128,7 @@ func (p *picker) openWindow(di int) {
 		Hidden: true, Frameless: true, Transparent: true, DisableShadow: true,
 		AlwaysOnTop: true, SkipTaskbar: true, Panel: true,
 		DisableResize: true, DisableMinimize: true, DisableMaximize: true, DisableFullScreen: true,
-		Content: ui.View(func(c *ui.Context) { p.overlayView(c, di) }),
+		Content: ui.View(func() { p.overlayView(di) }),
 	})
 	if w == nil {
 		return
@@ -140,80 +142,90 @@ func (p *picker) openWindow(di int) {
 }
 
 // overlayView draws and handles one display's overlay.
-func (p *picker) overlayView(c *ui.Context, di int) {
-	c.Root().Background(ui.Transparent)
-	ui.Box(c.Key("pick")).Fill().Focusable().AutoFocus().Cursor(ui.CursorCrosshair).
-		HandleInput(func(ev ui.InputEvent) bool { return p.input(ev, di) }).
+func (p *picker) overlayView(di int) {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
+	box := ui.Box().Key("pick").Style(s.Width(s.Fill), s.Height(s.Fill), s.Cursor(s.CursorCrosshair)).Focusable().AutoFocus().
+		OnPointer(func(ev ui.PointerEvent) { p.pointer(ev, di) }).
+		OnKey(func(ev ui.KeyEvent) bool { return p.key(ev) }).
 		Draw(func(painter *ui.Painter, r ui.Rect) { p.draw(painter, r, di) })
+	p.displays[di].overlay = box
 }
 
-// input turns pointer and key events into the selection. Coordinates are
-// the window's local points.
-func (p *picker) input(ev ui.InputEvent, di int) bool {
+// pointer turns pointer events into the selection. Coordinates are the
+// window's local points.
+func (p *picker) pointer(ev ui.PointerEvent, di int) {
 	if p.finished {
-		return false
+		return
 	}
-	local := func(ev ui.InputEvent) mygo.Point {
-		d := p.displays[di]
-		return mygo.Point{X: d.bounds.X + int(ev.X+0.5), Y: d.bounds.Y + int(ev.Y+0.5)}
+	d := p.displays[di]
+	local := mygo.Point{
+		X: d.bounds.X + int(ev.Window.X+0.5),
+		Y: d.bounds.Y + int(ev.Window.Y+0.5),
 	}
 	switch ev.Kind {
-	case ui.InputKeyDown:
-		if ev.Key == ui.KeyEscape {
-			p.finishErr(fmt.Errorf("windows: region pick cancelled"))
-			return true
-		}
-	case ui.InputPointerDown:
+	case ui.PointerPress:
 		if ev.Button != 0 {
-			return false
+			return
 		}
-		p.owner, p.press = di, local(ev)
+		p.owner, p.press = di, local
 		p.dragging, p.hasSel = false, false
 		p.sel = mygo.Rectangle{}
 		p.invalidate()
-		return true
-	case ui.InputPointerMove:
-		if p.owner != di || p.press == (mygo.Point{}) && !p.hasSel && !p.dragging {
-			// No press on this display yet.
-			if p.owner != di {
-				return false
-			}
+	case ui.PointerMove:
+		if p.owner != di {
+			return
 		}
-		cur := local(ev)
-		if abs(cur.X-p.press.X)+abs(cur.Y-p.press.Y) >= 3 {
+		if abs(local.X-p.press.X)+abs(local.Y-p.press.Y) >= 3 {
 			p.dragging = true
 		}
 		if p.dragging {
 			p.hasSel = true
 			p.sel = clampToRect(mygo.Rectangle{
-				X: min(p.press.X, cur.X), Y: min(p.press.Y, cur.Y),
-				Width: abs(cur.X - p.press.X), Height: abs(cur.Y - p.press.Y),
-			}, p.displays[di].bounds)
+				X: min(p.press.X, local.X), Y: min(p.press.Y, local.Y),
+				Width: abs(local.X - p.press.X), Height: abs(local.Y - p.press.Y),
+			}, d.bounds)
 			p.invalidate()
 		}
-		return true
-	case ui.InputPointerUp:
+	case ui.PointerRelease:
 		if ev.Button != 0 || p.owner != di {
-			return false
+			return
 		}
 		if !p.dragging {
 			// A click without a drag takes the whole display, as the system
 			// picker does.
-			p.sel = p.displays[di].bounds
+			p.sel = d.bounds
 			p.hasSel = true
 		}
 		p.dragging = false
 		p.commit(di)
-		return true
+	case ui.PointerCancel:
+		if p.owner != di {
+			return
+		}
+		p.owner = -1
+		p.press = mygo.Point{}
+		p.dragging = false
+		p.hasSel = false
+		p.sel = mygo.Rectangle{}
+		p.invalidate()
 	}
-	return false
+}
+
+// key handles the overlay's Escape key.
+func (p *picker) key(ev ui.KeyEvent) bool {
+	if p.finished || ev.Key != ui.KeyEscape {
+		return false
+	}
+	p.finishErr(fmt.Errorf("windows: region pick cancelled"))
+	return true
 }
 
 // draw paints the frozen picture and the veil around the selection.
 func (p *picker) draw(painter *ui.Painter, r ui.Rect, di int) {
 	d := p.displays[di]
 	painter.ImageRegion(d.bitmap, ui.Rect{W: float32(d.pixW), H: float32(d.pixH)}, r, ui.ImageOptions{})
-	veil := ui.RGBA(0, 0, 0, 0.45)
+	veil := s.RGBA(0, 0, 0, 0.45)
 	if !p.hasSel || p.owner != di {
 		painter.Fill(r, veil, 0)
 		return
@@ -234,8 +246,8 @@ func (p *picker) draw(painter *ui.Painter, r ui.Rect, di int) {
 	if y := local.Y + local.Height; y < d.bounds.Height {
 		painter.Fill(ui.Rect{X: float32(local.X), Y: float32(y), W: float32(local.Width), H: float32(d.bounds.Height - y)}, veil, 0)
 	}
-	painter.Stroke(ui.Rect{X: float32(local.X), Y: float32(local.Y), W: float32(local.Width), H: float32(local.Height)},
-		ui.RGBA(90, 166, 255, 1), 0, 1.5)
+	painter.Border(ui.Rect{X: float32(local.X), Y: float32(local.Y), W: float32(local.Width), H: float32(local.Height)},
+		s.RGBA(90, 166, 255, 1), 1.5, 0)
 }
 
 // commit crops the selection out of the display's picture and writes it.
@@ -290,7 +302,7 @@ func (p *picker) closeWindows() {
 func (p *picker) invalidate() {
 	for _, d := range p.displays {
 		if d.win != nil {
-			d.win.Invalidate()
+			d.overlay.Repaint()
 		}
 	}
 }

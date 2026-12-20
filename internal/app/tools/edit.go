@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/geometry"
@@ -60,150 +61,142 @@ func (p *Page) gridOrigin() (x, y float32) {
 // windowToContent maps a window point to the grid's content coordinates.
 func (p *Page) windowToContent(wx, wy float32) (x, y float32) {
 	ox, oy := p.gridOrigin()
-	return wx - ox, wy - oy + p.Scroll.Y
+	return wx - ox, wy - oy + p.Scroll.Y()
 }
 
 // toolLibrary is the editing drawer under the grid: every catalogue card
 // not on the page or the desktop, sized to its default rectangle. Clicking
 // appends it; dragging it into the grid places it at the slot. A grid card
 // held over the drawer turns it red.
-func (p *Page) toolLibrary(c *ui.Context, live bool) {
+func (p *Page) toolLibrary(live bool) {
 	defs := p.libraryCards()
 	d := p.Press
 	catch := d != nil && d.Dragging && !d.Fresh && p.overLibrary()
-	bg := ui.RGBA(0, 0, 0, 0.24)
+	bg := style.RGBA(0, 0, 0, 0.24)
 	if catch {
-		bg = ui.RGBA(255, 69, 58, 0.14)
+		bg = style.RGBA(255, 69, 58, 0.14)
 	}
-	box := ui.Column(c.Key("tool-drawer")).Absolute().Left(0).Right(0).Bottom(0).
-		Height(toolLibraryH).Radius(0, 0, p.metrics.SheetRadius, p.metrics.SheetRadius).
-		Background(bg).Padding(8, 12, 4, 12)
+	box := ui.Column().Key("tool-drawer").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(toolLibraryH), style.Background(bg), style.Padding(8, 12, 4, 12), style.Radius(0, 0, p.metrics.SheetRadius, p.metrics.SheetRadius))
 	box.Children(func() {
-		sc := ui.ScrollHorizontal(c.Key("lib-scroll")).FillWidth().Height(68).
-			AlignItems(ui.Start).TrackScroll(&p.LibScroll).
-			ScrollbarInsets(0, 10, 0, 10).
+		sc := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(68), style.Align(style.Start)).Key("lib-scroll").
+			TrackScroll(p.LibScroll).
+			ScrollbarInsets(style.Pad(0, 10, 0, 10)).
 			ScrollbarStyle(ui.ScrollbarStyle{
 				TrackWidth: 8,
 				ThumbWidth: 3,
 				MinLength:  28,
-				Thumb:      ui.RGBA(255, 255, 255, 0.22),
-				Hover:      ui.RGBA(255, 255, 255, 0.38),
-				Active:     ui.RGBA(255, 255, 255, 0.54),
+				Thumb:      style.RGBA(255, 255, 255, 0.22),
+				Hover:      style.RGBA(255, 255, 255, 0.38),
+				Active:     style.RGBA(255, 255, 255, 0.54),
 			})
 		sc.Children(func() {
-			row := ui.Row(c.Key("lib-strip")).Height(56).Gap(6).AlignItems(ui.Center)
+			row := ui.Row().Key("lib-strip").Style(style.Height(56), style.Gap(6), style.Align(style.Center))
 			row.Children(func() {
 				for _, def := range defs {
-					p.libTile(c, def, live)
+					p.libTile(def, live)
 				}
 			})
 		})
 	})
 	if live {
-		box.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind != ui.InputScroll || ev.DX != 0 || ev.DY == 0 {
+		box.OnScroll(func(ev ui.ScrollEvent) bool {
+			if ev.DX != 0 || ev.DY == 0 {
 				return false
 			}
-			if p.LibScroll.MaxX <= 0 {
+			if p.LibScroll.MaxX() <= 0 {
 				return true
 			}
 			if ev.Precise {
-				to := min(max(p.LibScroll.X+ev.DY, 0), p.LibScroll.MaxX)
-				p.LibScroll.X = to
+				to := min(max(p.LibScroll.X()+ev.DY, 0), p.LibScroll.MaxX())
+				p.LibScroll.ScrollTo(to, 0)
 				p.LibScrollTarget = to
 				return true
 			}
-			base := p.LibScroll.X
-			if p.LibScroll.Scrolling() && (ev.DY > 0) == (p.LibScrollTarget > p.LibScroll.X) {
+			base := p.LibScroll.X()
+			if p.LibScroll.Scrolling() && (ev.DY > 0) == (p.LibScrollTarget > p.LibScroll.X()) {
 				base = p.LibScrollTarget
 			}
-			to := min(max(base+ev.DY, 0), p.LibScroll.MaxX)
+			to := min(max(base+ev.DY, 0), p.LibScroll.MaxX())
 			p.LibScrollTarget = to
-			if to != p.LibScroll.X || p.LibScroll.Scrolling() {
+			if to != p.LibScroll.X() {
 				p.LibScroll.ScrollTo(to, 0, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
 			}
 			return true
 		})
 	}
-	p.LibraryRect = box.Bounds()
+	ui.AfterFrame(func() {
+		if b := box.Bounds(); b.W > 0 || b.H > 0 {
+			p.LibraryRect = b
+		}
+	})
 }
 
 // libTile is one 56pt library tile: the card's default width (66 or 138),
 // its glyph and name. A drag starts the fresh-card preview; a click adds
 // the card at the end.
-func (p *Page) libTile(c *ui.Context, def Card, live bool) {
+func (p *Page) libTile(def Card, live bool) {
 	w := float32(66)
 	if def.Span >= 2 {
 		w = 138
 	}
-	l := l10n.Loc(c)
+	l := l10n.Loc()
 	name := def.Title(l)
-	tile := ui.Column(c.Key("lib-"+def.ID)).Width(w).Height(56).Radius(11).
-		Padding(8, 9, 8, 9).Background(fill1).Label(name).Tooltip(name)
+	tileAttrs := []style.Attr{style.Width(w), style.Height(56), style.Radius(11), style.Padding(8, 9, 8, 9), style.Background(fill1), style.Hover(style.Background(fill2))}
 	if p.Press != nil && p.Press.Fresh && p.Press.ID == def.ID {
 		// Keep the pressed tile in the tree (the engine ends a press whose
 		// element vanishes) but let the lifted copy be the visible card.
-		tile.Opacity(0)
-	} else if tile.Hovered() {
-		tile.Background(fill2)
+		tileAttrs = append(tileAttrs, ui.LiveOpacity(float32(0)))
 	}
+	tile := ui.Column().Key("lib-" + def.ID).Style(tileAttrs...).Label(name).Tooltip(name)
 	tile.Children(func() {
-		ui.Icon(c, def.Icon).Size(16, 16).TextColor(ink2)
-		ui.Box(c).Grow(1)
+		ui.Icon(def.Icon).Style(style.Width(16), style.Height(16), style.TextColor(ink2), style.AlignSelf(style.Start))
+		ui.Box().Style(style.Grow(1))
 		// The design's tile names stay on one line; the full name is in
 		// the label and tooltip.
-		ui.Text(c, name).FontSize(10.5).FontWeight(600).LineHeight(1.15).
-			SingleLine().Ellipsis("…").TextColor(ink2).Label(name)
+		ui.Text(name).Style(style.FontSize(10.5), style.FontWeight(600), style.LineHeight(1.15), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(ink2)).Label(name)
 	})
 	if !live {
 		return
 	}
-	tile.PointerPosition()
-	tileBounds := tile.Bounds()
-	originX, originY := tileBounds.X, tileBounds.Y
-	tile.HandleInput(func(ev ui.InputEvent) bool {
-		wx, wy := float32(originX)+ev.X, float32(originY)+ev.Y
+	tile.OnPointer(func(ev ui.PointerEvent) {
+		wx, wy := ev.Window.X, ev.Window.Y
+		now := ui.Current().Now()
 		switch ev.Kind {
-		case ui.InputPointerDown:
+		case ui.PointerPress:
 			if ev.Button != 0 {
-				return false
+				return
 			}
 			p.closeMenu()
 			p.LP = &LibPress{ID: def.ID, StartX: wx, StartY: wy, Down: true}
-			return true
-		case ui.InputPointerMove:
+		case ui.PointerMove:
 			lp := p.LP
 			if lp == nil || !lp.Down || lp.ID != def.ID {
-				return false
+				return
 			}
 			if !lp.Started && hypot(wx-lp.StartX, wy-lp.StartY) > toolDragSlop {
 				lp.Started = true
-				p.beginFreshDrag(def, wx, wy, ev.Time, tileBounds)
+				p.beginFreshDrag(def, wx, wy, now, tile.Bounds())
 			}
 			if lp.Started {
-				p.moveFreshDrag(wx, wy, ev.Time)
+				p.moveFreshDrag(wx, wy, now)
 			}
-			return true
-		case ui.InputPointerUp:
+		case ui.PointerCancel:
+			cancel := p.LP
+			if cancel != nil && cancel.Down && cancel.ID == def.ID {
+				p.cancelGestures()
+			}
+		case ui.PointerRelease:
 			lp := p.LP
 			if lp == nil || !lp.Down || lp.ID != def.ID {
-				return false
-			}
-			if ev.Canceled {
-				// The system took the release: neither add the card nor
-				// finish the fresh drag it began.
-				p.cancelGestures()
-				return true
+				return
 			}
 			p.LP = nil
 			if lp.Started {
-				p.endFreshDragAt(wx, wy, ev.Time)
+				p.endFreshDragAt(wx, wy, now)
 			} else {
 				p.addFromLibrary(def)
 			}
-			return true
 		}
-		return false
 	})
 }
 
@@ -266,6 +259,7 @@ func (p *Page) moveFreshDrag(wx, wy float32, evTime time.Time) {
 		Y: p.host.PanelFrame().Y + int(math.Round(float64(wy))),
 	}
 	p.syncDragPreviewAt(cursor, evTime)
+	p.bumpTick()
 	if p.host.HasWindow() {
 		p.host.InvalidatePanel()
 	}
@@ -300,7 +294,7 @@ func (p *Page) endFreshDragAt(wx, wy float32, now time.Time) {
 	}
 	p.closeDragPreview()
 	inside := d.PX >= 0 && d.PX <= p.StageWNow &&
-		d.PY >= p.Scroll.Y && d.PY <= p.Scroll.Y+p.Viewport.H
+		d.PY >= p.Scroll.Y() && d.PY <= p.Scroll.Y()+p.Viewport.H
 	if d.Index < 0 || p.overLibrary() || !inside {
 		if d.FreshTileRect.W > 0 && d.FreshTileRect.H > 0 && !p.ReduceMotion {
 			d.FreshCancel = true
@@ -309,6 +303,7 @@ func (p *Page) endFreshDragAt(wx, wy float32, now time.Time) {
 			d.SettleScale, d.SettleRot = startScale, startRot
 			d.SettleVX, d.SettleVY = svx, svy
 			d.setMorph(morphCur, 0, now)
+			p.scheduleSettleEnd(d, DurSettle)
 		} else {
 			p.Press = nil
 			p.DragCols, p.DragRows = 0, 0
@@ -331,6 +326,7 @@ func (p *Page) endFreshDragAt(wx, wy float32, now time.Time) {
 	d.SettleStartX, d.SettleStartY = startX, startY
 	d.SettleScale, d.SettleRot = startScale, startRot
 	d.SettleVX, d.SettleVY = svx, svy
+	p.scheduleSettleEnd(d, DurSettle)
 	var cells []toolCell
 	if p.DragCols > 0 {
 		cells = toolGridAt(p.host.ToolsLayout().Cards, p.DragCols, p.host.InactiveWidget).cells
@@ -361,19 +357,6 @@ func (p *Page) dragTilt(now time.Time) float32 {
 	return min(max(d.VX*0.0088, -5), 5)
 }
 
-// toolResizeBand is the rubber band that follows the pointer while the
-// corner handle drags: accent 75% stroke on a 10% fill, at the card's
-// original cell.
-func (p *Page) toolResizeBand(c *ui.Context) {
-	rs := p.RS
-	if rs == nil {
-		return
-	}
-	ui.Box(c.Key("resize-band")).Absolute().Left(rs.CellX).Top(rs.CellY).
-		Width(rs.BandW).Height(rs.BandH).Radius(CardRadius).BorderWidth(1.5).
-		BorderColor(accent.Alpha(0.75)).Background(accent.Alpha(0.10)).IgnoreInput(true)
-}
-
 // beginResize starts a corner drag. The pointer's window position is all
 // the gesture needs: the delta stays valid while the panel grows under it.
 func (p *Page) beginResize(id string, spec layout.Card, cell toolCell, wx, wy float32) {
@@ -383,6 +366,8 @@ func (p *Page) beginResize(id string, spec layout.Card, cell toolCell, wx, wy fl
 		W0: cell.w, H0: cell.h, Cur: [2]int{spec.Cols(), spec.Height()},
 		CellX: cell.x, CellY: cell.y, BandW: cell.w, BandH: cell.h,
 	}
+	p.refreshCells()
+	p.bumpTick()
 	if p.host.HasWindow() {
 		p.host.InvalidatePanel()
 	}
@@ -419,6 +404,8 @@ func (p *Page) moveResize(wx, wy float32) {
 	}
 	if best != rs.Cur {
 		rs.Cur = best
+		p.refreshCells()
+		p.bumpTick()
 		if p.host.HasWindow() {
 			p.host.InvalidatePanel()
 		}
@@ -447,6 +434,7 @@ func (p *Page) endResize() {
 func (p *Page) openMenu(id string, x, y float32) {
 	p.cancelGestures()
 	p.Menu = &Menu{ID: id, X: x, Y: y}
+	p.bumpTick()
 	if p.host.HasWindow() {
 		p.host.InvalidatePanel()
 	}
@@ -458,6 +446,7 @@ func (p *Page) closeMenu() {
 		return
 	}
 	p.Menu = nil
+	p.bumpTick()
 	if p.host.HasWindow() {
 		p.host.InvalidatePanel()
 	}
@@ -475,17 +464,17 @@ func menuHeight(sizes int) float32 {
 
 // overlay draws the card menu over the whole shell: the page content's
 // clip is only as tall as the shell's content, too short for the menu.
-func (p *Page) overlay(c *ui.Context, live bool) {
+func (p *Page) overlay(live bool) {
 	if !live {
 		return
 	}
-	p.toolChrome(c, live)
-	p.drawLiftedCard(c) // above the grid and its chrome, outside every page clip
+	p.toolChrome(live)
+	p.drawLiftedCard() // above the grid and its chrome, outside every page clip
 	if p.EditingMode {
-		p.toolLibrary(c, live) // the full-width drawer over the shell's bottom
+		p.toolLibrary(live) // the full-width drawer over the shell's bottom
 	}
-	p.sysmonPopoverOverlay(c, live)
-	p.toolMenuView(c, live)
+	p.sysmonPopoverOverlay(live)
+	p.toolMenuView(live)
 }
 
 // toolMenuView draws the card menu: the size shapes (smallest area first,
@@ -493,12 +482,12 @@ func (p *Page) overlay(c *ui.Context, live bool) {
 // rather than a native one: the shape row is the picker, and a native
 // menu cannot hold it; the overlay window also keeps the menu inside the
 // panel's glass.
-func (p *Page) toolMenuView(c *ui.Context, live bool) {
+func (p *Page) toolMenuView(live bool) {
 	m := p.Menu
 	if m == nil {
 		return
 	}
-	a, l := p.host, l10n.Loc(c)
+	a, l := p.host, l10n.Loc()
 	spec := layout.Card{ID: m.ID, Span: 1, Rows: 1}
 	if def := p.card(m.ID); def != nil {
 		spec.Span, spec.Rows = def.Span, def.Rows
@@ -527,62 +516,58 @@ func (p *Page) toolMenuView(c *ui.Context, live bool) {
 	y := m.Y + p.contentTop()
 	x = min(max(x, 4), max(a.PageShellW()-w-4, 4))
 	y = min(max(y, 4), max(a.PageShellH()-h-4, 4))
-	ui.Box(c.Key("menu-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-		HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputPointerDown {
+	ui.Box().Key("menu-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).
+		OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress {
 				p.closeMenu()
 			}
-			return true
 		})
-	box := ui.Column(c.Key("tool-menu")).Absolute().Left(x).Top(y).Width(w).
-		Radius(10).Background(ui.RGBA(42, 42, 46, 0.94)).Border(0.5, ui.RGBA(255, 255, 255, 0.16)).
-		Padding(5, 5, 5, 5).Shadow(0, 10, 30, 0, ui.RGBA(0, 0, 0, 0.4))
+	box := ui.Column().Key("tool-menu").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Radius(10), style.Background(style.RGBA(42, 42, 46, 0.94)), style.BorderWidth(0.5), style.BorderColor(style.RGBA(255, 255, 255, 0.16)), style.Padding(5, 5, 5, 5), style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 30, Spread: 0, Color: style.RGBA(0, 0, 0, 0.4)}))
 	box.Children(func() {
 		if len(order) > 1 {
-			row := ui.Row(c.Key("menu-sizes")).Height(38).Gap(4).Padding(2, 4, 2, 4)
+			row := ui.Row().Key("menu-sizes").Style(style.Height(38), style.Gap(4), style.Padding(2, 4, 2, 4))
 			row.Children(func() {
-				for _, s := range order {
-					cur := s[0] == spec.Cols() && s[1] == spec.Height()
-					btn := ui.Box(c.Key(fmtInts("menu-size", s))).Width(44).Height(38).Radius(7).Center().
-						Label(l.CellSize(s[0], s[1])).Tooltip(l.CellSize(s[0], s[1]))
+				for _, sz := range order {
+					cur := sz[0] == spec.Cols() && sz[1] == spec.Height()
+					btnAttrs := []style.Attr{style.Width(44), style.Height(38), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)}
 					if cur {
-						btn.Background(accent)
+						btnAttrs = append(btnAttrs, style.Background(accent))
 					} else {
-						btn.Background(ui.RGBA(255, 255, 255, 0.05))
+						btnAttrs = append(btnAttrs, style.Background(style.RGBA(255, 255, 255, 0.05)), style.Hover(style.Background(style.RGBA(255, 255, 255, 0.12))))
 					}
-					if btn.Hovered() && !cur {
-						btn.Background(ui.RGBA(255, 255, 255, 0.12))
-					}
+					btn := ui.Box().Key(fmtInts("menu-size", sz)).Style(btnAttrs...).
+						Label(l.CellSize(sz[0], sz[1])).Tooltip(l.CellSize(sz[0], sz[1]))
 					btn.Children(func() {
-						ui.Box(c).Size(float32(s[0]*11+(s[0]-1)*2), float32(s[1]*9+(s[1]-1)*2)).
-							Radius(3).Background(ui.RGBA(255, 255, 255, 0.82))
+						ui.Box().Style(style.Width(float32(sz[0]*11+(sz[0]-1)*2)), style.Height(float32(sz[1]*9+(sz[1]-1)*2)), style.Radius(3), style.Background(style.RGBA(255, 255, 255, 0.82)))
 					})
-					if live && btn.Clicked() {
-						a.MutateToolsChanged(func(layout *layout.Layout) bool {
-							layout.SetCardSize(m.ID, s[0], s[1])
-							return true
+					if live {
+						btn.OnClick(func() {
+							a.MutateToolsChanged(func(layout *layout.Layout) bool {
+								layout.SetCardSize(m.ID, sz[0], sz[1])
+								return true
+							})
+							p.Menu = nil
 						})
-						p.Menu = nil
 					}
 				}
 			})
-			menuSep(c, "menu-sep-1")
+			menuSep("menu-sep-1")
 		}
 		editLabel := l.ToolsMenuEdit()
 		if p.EditingMode {
 			editLabel = l.ToolsMenuDone()
 		}
-		p.menuItem(c, "menu-edit", editLabel, false, live, func() {
+		p.menuItem("menu-edit", editLabel, false, live, func() {
 			next := !p.EditingMode
 			p.endEditing()
 			p.EditingMode = next
 		})
-		p.menuItem(c, "menu-pin", l.ToolsMenuPin(), false, live, func() {
+		p.menuItem("menu-pin", l.ToolsMenuPin(), false, live, func() {
 			p.pinFromMenu(m.ID)
 			p.Menu = nil
 		})
-		menuSep(c, "menu-sep-2")
-		p.menuItem(c, "menu-remove", l.ToolsMenuRemove(), true, live, func() {
+		menuSep("menu-sep-2")
+		p.menuItem("menu-remove", l.ToolsMenuRemove(), true, live, func() {
 			a.MutateToolsChanged(func(layout *layout.Layout) bool {
 				layout.RemoveCard(m.ID)
 				return true
@@ -593,28 +578,23 @@ func (p *Page) toolMenuView(c *ui.Context, live bool) {
 }
 
 // menuSep is a menu divider.
-func menuSep(c *ui.Context, key string) {
-	ui.Box(c.Key(key)).Height(1).Margin(5, 8, 5, 8).Background(ui.RGBA(255, 255, 255, 0.12))
+func menuSep(key string) {
+	ui.Box().Key(key).Style(style.Height(1), style.Margin(5, 8, 5, 8), style.Background(style.RGBA(255, 255, 255, 0.12)))
 }
 
 // menuItem is one 24pt menu row; danger paints it red until hovered.
-func (p *Page) menuItem(c *ui.Context, key, label string, danger, live bool, fn func()) {
+func (p *Page) menuItem(key, label string, danger, live bool, fn func()) {
 	col := ink
 	if danger {
-		col = ui.Hex("#FF6961")
+		col = style.Hex("#FF6961")
 	}
-	row := ui.Row(c.Key(key)).Height(24).Padding(0, 10, 0, 10).Radius(5).
-		AlignItems(ui.Center).Label(label).Tooltip(label)
-	if row.Hovered() {
-		row.Background(accent)
-		col = ink
-	}
+	row := ui.Row().Key(key).Style(style.Height(24), style.Padding(0, 10, 0, 10), style.Radius(5), style.Align(style.Center), style.Hover(style.Background(accent))).Label(label).Tooltip(label)
 	row.Children(func() {
-		p.host.PanelLabel(c, nil, label, 13, 0).TextColor(col)
+		p.host.PanelLabel(nil, label, 13, 0).Style(style.TextColor(col))
 	})
 	ClockSwallow(row)
-	if live && row.Clicked() {
-		fn()
+	if live {
+		row.OnClick(fn)
 	}
 }
 
@@ -648,7 +628,7 @@ func (p *Page) pinFromMenu(id string) {
 	disp := a.DisplayID()
 	panel := a.PanelFrame()
 	x := int(float32(panel.X) + p.Viewport.X + cell.x)
-	y := int(float32(panel.Y) + p.Viewport.Y + cell.y - p.Scroll.Y)
+	y := int(float32(panel.Y) + p.Viewport.Y + cell.y - p.Scroll.Y())
 	// A pin's window is always one card row high; the row span is stored in
 	// pinItem.rows by commitPin for a return to the grid.
 	frame := mygo.Rectangle{X: x, Y: y, Width: pins.CardWidth(id, spec.Cols()), Height: pins.CardHeight()}

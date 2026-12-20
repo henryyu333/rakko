@@ -57,6 +57,7 @@ func TestExtractMenuOnlyForArchives(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	a.changed(nil)
 	view.Frame()
 	if err := view.RightClick("a.zip"); err != nil {
 		t.Fatal(err)

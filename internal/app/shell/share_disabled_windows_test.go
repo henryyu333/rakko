@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	apptools "rakko/internal/app/tools"
 	apptray "rakko/internal/app/tray"
 	"rakko/internal/layout"
@@ -58,7 +56,7 @@ func TestWindowsHidesShareEverywhereAndPreservesLayoutRecord(t *testing.T) {
 	aTray.visible = true
 	aTray.tab = pageTray
 	aTray.store.AddText("hello share")
-	trayView := ui.NewTester(aTray.view, sheetW, winDropTestH)
+	trayView := newRealTester(aTray.view, float32(sheetW), float32(winDropTestH))
 	trayView.Frame()
 	if err := trayView.RightClick("hello share"); err != nil {
 		t.Fatalf("RightClick failed: %v", err)
@@ -106,7 +104,7 @@ func TestWindowsHidesShareEverywhereAndPreservesLayoutRecord(t *testing.T) {
 		t.Fatal("inactiveWidget(\"airdrop\") = false on Windows, want true")
 	}
 
-	toolsView := ui.NewTester(a.view, sheetW, winDropTestH)
+	toolsView := newRealTester(a.view, float32(sheetW), float32(winDropTestH))
 	toolsView.Frame()
 	if a.toolsLayBroken {
 		t.Fatal("loading Mac layout with airdrop set toolsLayBroken")
