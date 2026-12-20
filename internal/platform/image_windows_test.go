@@ -20,6 +20,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"rakko/internal/photo"
 )
 
 // testImage builds a w×h picture with two distinct halves, so a wrong
@@ -108,16 +110,17 @@ func exifJPEG(t *testing.T, img *image.RGBA, o uint16) []byte {
 }
 
 func TestExifOrientationReadsTheTag(t *testing.T) {
+	orient := func(data []byte) int { return photo.Orientation(bytes.NewReader(data)) }
 	for _, o := range []uint16{1, 3, 6, 8} {
 		data := exifJPEG(t, testImage(8, 4), o)
-		if got := exifOrientation(data); got != int(o) {
+		if got := orient(data); got != int(o) {
 			t.Errorf("orientation tag %d read as %d", o, got)
 		}
 	}
-	if got := exifOrientation([]byte{0xFF, 0xD8, 0xFF, 0xD9}); got != 1 {
+	if got := orient([]byte{0xFF, 0xD8, 0xFF, 0xD9}); got != 1 {
 		t.Errorf("jpeg without EXIF read as %d, want 1", got)
 	}
-	if got := exifOrientation([]byte("not a jpeg")); got != 1 {
+	if got := orient([]byte("not a jpeg")); got != 1 {
 		t.Errorf("garbage read as %d, want 1", got)
 	}
 }

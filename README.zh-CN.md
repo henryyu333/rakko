@@ -98,7 +98,8 @@ go run github.com/egoist/mygo/cmd/mygo build -platform windows/amd64  # Windows
 <details>
 <summary>源码目录与测试命令</summary>
 
-- `cmd/rakko/`：应用主体（面板、页面、工具、白板窗口与测试）
+- `cmd/rakko/`：启动、数据迁移与发版检查
+- `internal/app/`：面板外壳、各功能模块及对应测试
 - `internal/platform/`：系统集成（`_darwin.go` / `_windows.go`）
 - `internal/board/`：白板文档、编辑器内核与几何
 - `internal/`：存储、设置、布局、便利贴、AI 用量、Agent 钩子、文档导出

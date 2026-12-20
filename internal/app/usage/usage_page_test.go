@@ -1,0 +1,2029 @@
+//go:build darwin
+
+package usage
+
+// Hermetic tests for the AI 用量 page: fake quota fetches and a fake local
+// scanner behind the same usageDeps the feature injects, goWork/dispatchMain
+// stubbed to run inline (or queued where a test wants an in-flight scan).
+// The only non-hermetic test is the screenshot, gated by RAKKO_BASKET_SMOKE.
+
+import (
+	"context"
+	"errors"
+	"image"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"rakko/internal/aiusage"
+	"rakko/internal/paint"
+	"rakko/internal/settings"
+	"rakko/internal/theme"
+)
+
+type fakeQuotaFetch struct {
+	calls             int
+	q                 aiusage.Quota
+	qs                []aiusage.Quota
+	cancelledAt       int  // calls index at which ctx was already cancelled
+	answerAfterCancel bool // a server answer already received before cancellation
+}
+
+func (f *fakeQuotaFetch) fetch(ctx context.Context) aiusage.Quota {
+	q := f.q
+	if len(f.qs) > 0 {
+		q = f.qs[0]
+		if len(f.qs) > 1 {
+			f.qs = f.qs[1:]
+		}
+	}
+	f.calls++
+	if ctx.Err() != nil {
+		f.cancelledAt = f.calls
+		if !f.answerAfterCancel {
+			return aiusage.Quota{Status: aiusage.QuotaFailed, Err: ctx.Err().Error()}
+		}
+	}
+	return q
+}
+
+// fakeUsageScanner records Scan calls and every range Summary is asked for.
+type fakeUsageScanner struct {
+	scans      int
+	ranges     []aiusage.Range
+	summaries  map[aiusage.Range]aiusage.Summary
+	unreadable []aiusage.Tool
+	err        error
+	cancelled  bool // a Scan saw its ctx already cancelled
+}
+
+func (s *fakeUsageScanner) Scan(ctx context.Context, progress func(done, total int64)) error {
+	s.scans++
+	if ctx.Err() != nil {
+		s.cancelled = true
+	}
+	return s.err
+}
+
+func (s *fakeUsageScanner) Summary(r aiusage.Range, now time.Time) aiusage.Summary {
+	s.ranges = append(s.ranges, r)
+	if s.summaries != nil {
+		if sum, ok := s.summaries[r]; ok {
+			return sum
+		}
+	}
+	return aiusage.Summary{Range: r}
+}
+
+func (s *fakeUsageScanner) UnreadableTools() []aiusage.Tool {
+	return append([]aiusage.Tool(nil), s.unreadable...)
+}
+
+// usageFixture wires a feature with fake deps onto the fixture shell and
+// returns the lot for assertions. Work runs inline so a tick completes the
+// whole fetch→publish chain, unless the test asks for a queue.
+type usageFixture struct {
+	a      *fixtureHost
+	f      *Feature
+	view   *ui.Tester
+	now    *time.Time
+	codex  *fakeQuotaFetch
+	claude *fakeQuotaFetch
+	scan   *fakeUsageScanner
+	queue  []func()
+	queued bool
+	work   func(func())
+	main   func(func())
+}
+
+func newUsageFixture(t *testing.T, on bool) *usageFixture {
+	return newUsageFixtureWith(t, on, nil)
+}
+
+// newUsageFixtureWith is newUsageFixture with a chance to change the
+// injected dependencies (persistence, the Claude schedule).
+func newUsageFixtureWith(t *testing.T, on bool, tweak func(*Deps)) *usageFixture {
+	t.Helper()
+	dir := t.TempDir()
+	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.Local)
+	h := &fixtureHost{dataDir: dir, visible: true, level: 2, window: true, page: "home", settings: settings.Default()}
+	h.settings.AIUsage.Enabled = on
+	fx := &usageFixture{a: h, now: &now, codex: &fakeQuotaFetch{}, claude: &fakeQuotaFetch{}, scan: &fakeUsageScanner{}}
+	run := func(fn func()) {
+		if fx.queued {
+			fx.queue = append(fx.queue, fn)
+			return
+		}
+		fn()
+	}
+	fx.work, fx.main = run, run
+	deps := Deps{
+		FetchCodex:  fx.codex.fetch,
+		FetchClaude: fx.claude.fetch,
+		Pace:        fakePace,
+		NewScanner:  func() Scanner { return fx.scan },
+		// Deterministic Claude schedule: five whole minutes, as the low end
+		// of the real 5–15 minute draw.
+		ClaudeWait: func() time.Duration { return 5 * time.Minute },
+		Now:        func() time.Time { return *fx.now },
+		GoWork:     func(fn func()) { fx.work(fn) },
+	}
+	if tweak != nil {
+		tweak(&deps)
+	}
+	fx.f = NewWithSeams(h, deps, testSeams(h, func(fn func()) { fx.main(fn) }))
+	h.view = fx.draw
+	fx.view = ui.NewTester(h.view, theme.SheetW, theme.SheetH)
+	return fx
+}
+
+// queueWork turns the test's work seam into a queue and returns the flush
+// that runs it in order.
+func (fx *usageFixture) queueWork() func() {
+	fx.queued = true
+	return fx.flush
+}
+
+// flush runs the queued work and dispatches in order.
+func (fx *usageFixture) flush() {
+	for len(fx.queue) > 0 {
+		fn := fx.queue[0]
+		fx.queue = fx.queue[1:]
+		fn()
+	}
+}
+
+// open makes the fixture shell show the AI usage page, the way the panel's
+// ear icon does.
+func (fx *usageFixture) open() {
+	if !fx.f.Enabled() {
+		fx.a.page = "tray"
+		return
+	}
+	fx.a.page = PageID
+	fx.a.visible = true
+	fx.a.level = 2
+}
+
+// setTab switches the page and retires the feature's work when it leaves,
+// as the shell's switchTab does.
+func (fx *usageFixture) setTab(page string) {
+	if fx.a.page == PageID && page != PageID {
+		fx.f.StopWork()
+	}
+	fx.a.page = page
+}
+
+// hide folds the panel and cancels in-flight work, as the shell does.
+func (fx *usageFixture) hide() {
+	fx.a.visible = false
+	fx.a.hidden++
+	fx.f.StopWork()
+}
+
+// draw renders the page as the panel does: a band row with the page's ear
+// icon and actions, then the fixed 416 × 174 content.
+func (fx *usageFixture) draw(c *ui.Context) {
+	head := ui.Row(c.Key("usage-test-head")).FillWidth().Height(22).Gap(6).AlignItems(ui.Center)
+	head.Children(func() {
+		if !fx.f.Enabled() {
+			return
+		}
+		title := fx.f.Label()
+		b := ui.ButtonBase(c.Key("usage-test-open")).Height(20).Radius(6).
+			Padding(0, 8).AlignItems(ui.Center).Label(title)
+		b.Children(func() {
+			fx.f.Icon(c, false)
+		})
+		if b.Clicked() {
+			fx.open()
+		}
+		ui.Box(c).Grow(1)
+		fx.f.Actions(c)
+	})
+	ui.Box(c.Key("usage-test-gap")).Height(6)
+	ui.Column(c.Key("usage-test-body")).Width(theme.SheetW).Height(theme.SheetH - 28).
+		Children(func() {
+			fx.f.Body(c, false, false)
+		})
+}
+
+// fakePace is the even-pace seam: 40% expected remaining, always lasting
+// until reset.
+func fakePace(w aiusage.Window, now time.Time) aiusage.PaceInfo {
+	return aiusage.PaceInfo{ExpectedLeftPct: 40, LastsUntilReset: true}
+}
+
+// okQuota is a healthy quota answer: 5% used on the 5-hour window, 30% on
+// the weekly one.
+func okQuota(tool aiusage.Tool, plan string, now time.Time) aiusage.Quota {
+	return aiusage.Quota{
+		Tool:      tool,
+		Plan:      plan,
+		Status:    aiusage.QuotaOK,
+		FetchedAt: now,
+		Windows: []aiusage.Window{
+			{Name: "5 hours", UsedPct: 5, Length: 5 * time.Hour, ResetsAt: now.Add(4*time.Hour + 25*time.Minute)},
+			{Name: "7 days", UsedPct: 30, Length: 7 * 24 * time.Hour, ResetsAt: now.Add(30 * time.Hour)},
+		},
+	}
+}
+
+// windowUsed sets one window's used share on a fixture answer.
+func windowUsed(q aiusage.Quota, index int, used float64) aiusage.Quota {
+	q.Windows[index].UsedPct = used
+	return q
+}
+
+func TestUsageDisabledShowsNothingAndFetchesNothing(t *testing.T) {
+	fx := newUsageFixture(t, false)
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if _, found := fx.view.Find("AI 用量"); found {
+		t.Fatal("AI 用量 ear icon must not show while the feature is off")
+	}
+	if fx.codex.calls != 0 || fx.claude.calls != 0 || fx.scan.scans != 0 {
+		t.Fatalf("disabled feature must not fetch or scan: %d %d %d",
+			fx.codex.calls, fx.claude.calls, fx.scan.scans)
+	}
+	// Even while hidden the tick must stay idle.
+	for i := range 10 {
+		fx.f.Tick(fx.now.Add(time.Duration(i) * time.Hour))
+	}
+	if fx.codex.calls != 0 || fx.scan.scans != 0 {
+		t.Fatal("tick on a disabled feature did work")
+	}
+}
+
+func TestUsagePageSwitchTriggersOneFetchAndScan(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	if _, found := fx.view.Find("AI 用量"); !found {
+		t.Fatal("AI 用量 ear icon missing while the feature is on")
+	}
+	if err := fx.view.Click("AI 用量"); err != nil {
+		t.Fatalf("switch to AI 用量: %v", err)
+	}
+	fx.f.Tick(*fx.now)
+	if fx.codex.calls != 1 || fx.claude.calls != 1 {
+		t.Fatalf("one fetch per enabled quota tool expected, got %d %d", fx.codex.calls, fx.claude.calls)
+	}
+	if fx.scan.scans != 1 {
+		t.Fatalf("one local scan expected, got %d", fx.scan.scans)
+	}
+	fx.view.Frame()
+	for _, want := range []string{"Codex", "Plus", "Claude Code", "Pro", "5%", "4:25 后", "本机用量", "刚刚更新"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("page missing %q; texts=%v", want, fx.view.Texts())
+		}
+	}
+	// Staying visible does not refetch before the intervals pass.
+	for i := 1; i <= 3; i++ {
+		fx.f.Tick(fx.now.Add(time.Duration(i) * 15 * time.Second))
+	}
+	if fx.codex.calls != 1 || fx.scan.scans != 1 {
+		t.Fatal("early refetch while visible")
+	}
+	// Local usage refreshes after its 60s, quota only after 5 minutes.
+	fx.f.Tick(fx.now.Add(61 * time.Second))
+	if fx.scan.scans != 2 {
+		t.Fatalf("local refresh after 60s expected, scans=%d", fx.scan.scans)
+	}
+	if fx.codex.calls != 1 {
+		t.Fatal("quota must not refetch before 5 minutes")
+	}
+	fx.f.Tick(fx.now.Add(5 * time.Minute))
+	if fx.codex.calls != 2 || fx.claude.calls != 2 {
+		t.Fatalf("quota refetch after 5 minutes expected, got %d %d", fx.codex.calls, fx.claude.calls)
+	}
+}
+
+func TestUsageRefreshButtonForcesWithinLimits(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	// A manual refresh inside the same minute still only scans locally.
+	if err := fx.view.Click("刷新"); err != nil {
+		t.Fatalf("refresh button: %v", err)
+	}
+	if fx.codex.calls != 1 || fx.claude.calls != 1 || fx.scan.scans != 2 {
+		t.Fatalf("manual refresh: codex=%d claude=%d scans=%d (want 1, 1, 2)",
+			fx.codex.calls, fx.claude.calls, fx.scan.scans)
+	}
+	// At +31s Claude Code's 30-second floor has passed; Codex's 60-second
+	// manual gap has not.
+	*fx.now = fx.now.Add(31 * time.Second)
+	fx.view.Click("刷新")
+	if fx.codex.calls != 1 || fx.claude.calls != 2 {
+		t.Fatalf("manual refresh at 31s: codex=%d claude=%d (want 1, 2)", fx.codex.calls, fx.claude.calls)
+	}
+	// At +61s Codex may be asked too.
+	fx.codex.q = aiusage.Quota{Tool: aiusage.ToolCodex, Status: aiusage.QuotaRateLimited,
+		FetchedAt: *fx.now, RetryAfter: 90 * time.Second}
+	*fx.now = fx.now.Add(30 * time.Second)
+	fx.view.Click("刷新")
+	if fx.codex.calls != 2 || fx.claude.calls != 3 {
+		t.Fatalf("manual refresh at 61s: codex=%d claude=%d (want 2, 3)", fx.codex.calls, fx.claude.calls)
+	}
+	// The 429's Retry-After holds Codex past its own 60-second gap: receipt
+	// + 90s, while Claude's floor is already over at +91s.
+	*fx.now = fx.now.Add(30 * time.Second) // +91s
+	fx.view.Click("刷新")
+	if fx.codex.calls != 2 || fx.claude.calls != 4 {
+		t.Fatalf("Retry-After must hold Codex: codex=%d claude=%d (want 2, 4)", fx.codex.calls, fx.claude.calls)
+	}
+	*fx.now = fx.now.Add(60 * time.Second) // +151s: past the 90s deadline
+	fx.view.Click("刷新")
+	if fx.codex.calls != 3 {
+		t.Fatalf("Codex refetch after Retry-After expected, calls=%d", fx.codex.calls)
+	}
+}
+
+// A refresh click the limits hold back says when the next look is due
+// instead of doing nothing visible.
+func TestUsageRefreshClickSaysWhenHeldBack(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	*fx.now = fx.now.Add(10 * time.Second)
+	fx.view.Click("刷新")
+	if fx.codex.calls != 1 || fx.claude.calls != 1 {
+		t.Fatalf("inside the minimum gaps nothing may be asked: %d %d", fx.codex.calls, fx.claude.calls)
+	}
+	// Claude's 30-second floor is the binding one at this moment.
+	if !strings.Contains(fx.a.lastToast(), "刚查过") || !strings.Contains(fx.a.lastToast(), "20 秒") {
+		t.Fatalf("status = %q, want 刚查过，20 秒后可再刷新", fx.a.lastToast())
+	}
+}
+
+// The refresh status stays visible even when old data is already present.
+func TestUsageRefreshClickShowsProgress(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now) // inline seams: both answered, data on screen
+	flush := fx.queueWork()
+	*fx.now = fx.now.Add(5 * time.Minute)
+	fx.view.Click("刷新")
+	if fx.a.lastToast() != "正在刷新…" {
+		t.Fatalf("a click must show progress, status=%q", fx.a.lastToast())
+	}
+	flush()
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if fx.view.HasText("正在更新…") {
+		t.Fatal("finished work must settle back to the data stamp")
+	}
+	if !fx.view.HasText("刚刚更新") {
+		t.Fatalf("the back row lost the data stamp after the refresh; texts %v", fx.view.Texts())
+	}
+}
+
+func TestUsageRetryAfterRespected(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = aiusage.Quota{
+		Tool: aiusage.ToolCodex, Status: aiusage.QuotaRateLimited,
+		FetchedAt: *fx.now, RetryAfter: 10 * time.Minute,
+	}
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	if fx.codex.calls != 1 {
+		t.Fatalf("first fetch expected, got %d", fx.codex.calls)
+	}
+	// Both the 5-minute interval and the refresh button must yield to
+	// the server's RetryAfter.
+	fx.f.Tick(fx.now.Add(5 * time.Minute))
+	fx.f.requestRefresh()
+	if fx.codex.calls != 1 {
+		t.Fatalf("RetryAfter was not respected, calls=%d", fx.codex.calls)
+	}
+	if fx.claude.calls != 2 {
+		t.Fatalf("the other tool still refetches on its own schedule, calls=%d", fx.claude.calls)
+	}
+	fx.f.Tick(fx.now.Add(10 * time.Minute))
+	if fx.codex.calls != 2 {
+		t.Fatalf("fetch allowed after RetryAfter, calls=%d", fx.codex.calls)
+	}
+}
+
+func TestUsageQuotaStates(t *testing.T) {
+	cases := []struct {
+		name   string
+		status aiusage.QuotaStatus
+		want   string
+	}{
+		{"not-logged-in", aiusage.QuotaNotLoggedIn, "未登录 Codex"},
+		{"expired", aiusage.QuotaExpired, "登录已过期"},
+		{"rate-limited", aiusage.QuotaRateLimited, "额度查询暂时被限流"},
+		{"failed", aiusage.QuotaFailed, "暂时查不到额度"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newUsageFixture(t, true)
+			fx.codex.q = aiusage.Quota{Tool: aiusage.ToolCodex, Status: tc.status, FetchedAt: *fx.now}
+			fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+			fx.view.Click("AI 用量")
+			fx.f.Tick(*fx.now)
+			fx.view.Frame()
+			if !fx.view.HasText(tc.want) {
+				t.Fatalf("missing %q; texts=%v", tc.want, fx.view.Texts())
+			}
+		})
+	}
+}
+
+// A stale card keeps the last good numbers (dimmed) when the newest fetch
+// failed, and the module bar adds 「· 网络不通」.
+func TestUsageStaleDataWithOfflineMarker(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.qs = []aiusage.Quota{
+		okQuota(aiusage.ToolCodex, "Plus", *fx.now),
+		{Tool: aiusage.ToolCodex, Status: aiusage.QuotaFailed, FetchedAt: fx.now.Add(5 * time.Minute)},
+	}
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	*fx.now = fx.now.Add(5 * time.Minute)
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	for _, want := range []string{"5%", "网络不通", "5 分钟前的数据"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("stale view missing %q; texts=%v", want, fx.view.Texts())
+		}
+	}
+}
+
+func TestUsageLowRemainingWarns(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	q := okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	q = windowUsed(q, 0, 94) // 6% left → 快用完了
+	fx.claude.q = q
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if !fx.view.HasText("快用完了") {
+		t.Fatalf("low remaining must warn; texts=%v", fx.view.Texts())
+	}
+}
+
+func TestUsagePaceRunsOut(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.f.deps.Pace = func(w aiusage.Window, now time.Time) aiusage.PaceInfo {
+		return aiusage.PaceInfo{ExpectedLeftPct: 60, AheadPct: 17, RunsOutIn: time.Hour + 42*time.Minute, LastsUntilReset: false}
+	}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if !fx.view.HasText("5 小时 · 1:42 后用完") {
+		t.Fatalf("depletion line missing; texts=%v", fx.view.Texts())
+	}
+}
+
+func TestUsageRangeSwitchRequestsNewSummary(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if got := fx.scan.ranges; len(got) != 1 || got[0] != aiusage.RangeToday {
+		t.Fatalf("first summary must be 今天, got %v", got)
+	}
+	if err := fx.view.Click("7 天"); err != nil {
+		t.Fatalf("range segment: %v", err)
+	}
+	fx.view.Frame()
+	if got := fx.scan.ranges; len(got) < 2 || got[len(got)-1] != aiusage.Range7d {
+		t.Fatalf("switching must summarise 7 天, ranges=%v", got)
+	}
+}
+
+// The first pass over local records shows the progress card while the
+// scan is in flight.
+func TestUsageFirstScanProgress(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	// Re-stub work queued: the view can render while the scan is out.
+	flush := fx.queueWork()
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if !fx.view.HasText("第一次统计本机记录") {
+		t.Fatalf("progress card missing; texts=%v", fx.view.Texts())
+	}
+	flush()
+	fx.view.Frame()
+	if fx.view.HasText("第一次统计本机记录") {
+		t.Fatal("progress card must leave once the summary is in")
+	}
+}
+
+// Numbers on the KPI row follow the compact formats: ≤3 significant digits,
+// a decimal only under 100 of the unit (164M / 4.7M / 626 / ≈$+ / %), and
+// the token split must fit its cell at real-world magnitudes.
+func TestUsageKpiFormats(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	now := *fx.now
+	fx.scan.summaries = map[aiusage.Range]aiusage.Summary{
+		aiusage.RangeToday: {
+			Range: aiusage.RangeToday,
+			Total: aiusage.Totals{Input: 2_500_000, Output: 467_000, CacheRead: 161_000_000, Requests: 626, Cost: 42.96, Unpriced: 143},
+			ByTool: map[aiusage.Tool]aiusage.Totals{
+				aiusage.ToolOmp:    {Input: 400_000, Output: 67_000, CacheRead: 119_933_000, Requests: 600, Cost: 42.96},
+				aiusage.ToolClaude: {Input: 2_000_000, Output: 300_000, CacheRead: 1_000_000, Requests: 20},
+				aiusage.ToolCodex:  {Output: 100_000, CacheRead: 40_000_000, Requests: 6, Unpriced: 143},
+			},
+			Buckets: []aiusage.Bucket{{Start: now.Add(-time.Hour), Tokens: map[aiusage.Tool]int64{aiusage.ToolOmp: 120_000_000, aiusage.ToolCodex: 40_000_000, aiusage.ToolClaude: 3_200_000}}},
+		},
+	}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	for _, want := range []string{"164M", "626", "≈$42.96+", "98%"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("KPI %q missing; texts=%v", want, fx.view.Texts())
+		}
+	}
+}
+
+// usageTokens caps at 3 significant digits: one decimal under 100 of the
+// unit, none at ≥100 — the shapes that appear in real session logs.
+func TestUsageTokensFormat(t *testing.T) {
+	for in, want := range map[int64]string{
+		0:             "0",
+		999:           "999",
+		1_500:         "1.5K",
+		39_300:        "39.3K",
+		100_000:       "100K",
+		467_000:       "467K",
+		1_300_000:     "1.3M",
+		4_700_000:     "4.7M",
+		98_940_000:    "98.9M",
+		99_960_000:    "100M",
+		290_628_159:   "291M",
+		2_217_105_299: "2.2B",
+	} {
+		if got := aiusage.FormatTokens(in); got != want {
+			t.Errorf("usageTokens(%d) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Quota switches hide their card; local usage has no switch and stays.
+func TestUsageQuotaCardSettings(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.a.settings.AIUsage.QuotaCodex = false
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if fx.codex.calls != 0 {
+		t.Fatal("disabled quota source must not be fetched")
+	}
+	if fx.claude.calls != 1 {
+		t.Fatal("the enabled source still fetches")
+	}
+	if !fx.view.HasText("Claude Code") {
+		t.Fatal("enabled card missing")
+	}
+	if !fx.view.HasText("本机用量") {
+		t.Fatal("local usage must stay visible; it has no switch")
+	}
+}
+
+// The settings page writes through applySettings: the running copy and
+// settings.json change together. It has 显示 and 套餐额度, then one note
+// explaining that local usage is summed automatically.
+
+// With the master off the quota switches are locked: clicks flip nothing.
+// The local-usage note stays visible because it is not a control.
+
+// The quota row's caption is the plan name when the last answer had one.
+
+// The card's logo sits on the ring's centre: render one quotaRing, find
+// the logo's ink pixels by colour and check their centroid is the circle
+// centre — (25, 25) inside the 50pt box at the view's origin.
+func TestQuotaRingLogoCentred(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tool aiusage.Tool
+		// match reports whether an 8-bit pixel is logo ink
+		match func(r, g, b uint32) bool
+	}{
+		{"codex", aiusage.ToolCodex, func(r, g, b uint32) bool {
+			// white Blossom ink, under the #FFF of the pace ticks
+			return r+g+b > 640 && min(min(r, g), b) < 253
+		}},
+		{"claude", aiusage.ToolClaude, func(r, g, b uint32) bool {
+			// #D97757 spark ink: g<140 and b>50 keep the #FF9F0A ring
+			// (g=159, b=10) and the white ticks out.
+			return r > 170 && g > 80 && g < 140 && b > 50 && b < 130
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newUsageFixture(t, true)
+			now := *fx.now
+			view := ui.NewTester(func(c *ui.Context) {
+				fx.f.quotaRing(c, tc.tool, okQuota(tc.tool, "Plus", now), false)
+			}, RingSize, RingSize)
+			view.Frame()
+			img := view.Image()
+			b := img.Bounds()
+			var sx, sy, n float64
+			// Only the middle square: the ring's arcs and pace ticks change
+			// with the used/left setting, so counting them would test the
+			// meter, not the logo.
+			const mid = 9
+			for y := b.Min.Y + RingSize/2 - mid; y < b.Min.Y+RingSize/2+mid; y++ {
+				for x := b.Min.X + RingSize/2 - mid; x < b.Min.X+RingSize/2+mid; x++ {
+					r, g, bl, _ := img.At(x, y).RGBA()
+					r, g, bl = r>>8, g>>8, bl>>8
+					if tc.match(r, g, bl) {
+						sx += float64(x - b.Min.X)
+						sy += float64(y - b.Min.Y)
+						n++
+					}
+				}
+			}
+			if n == 0 {
+				t.Fatalf("no %s logo pixels found", tc.name)
+			}
+			cx, cy := sx/n, sy/n
+			if math.Abs(cx-RingSize/2) > 1.5 || math.Abs(cy-RingSize/2) > 1.5 {
+				t.Fatalf("%s logo centroid (%.1f, %.1f) is not the ring centre (25, 25); %d ink px",
+					tc.name, cx, cy, int(n))
+			}
+		})
+	}
+}
+
+// A disabled feature must never appear on the ear even though it is
+// registered; the current page falls back to the tray.
+func TestUsageDisabledFallsBackToTray(t *testing.T) {
+	fx := newUsageFixture(t, false)
+	fx.open()
+	fx.view.Frame()
+	if got := fx.a.page; got != "tray" {
+		t.Fatalf("current page must fall back to tray, got %s", got)
+	}
+}
+
+// Disabling the feature, hiding the panel, or leaving the page cancels
+// in-flight work at once — on the transition itself, not the next tick:
+// queued workers see a cancelled context and their results are dropped
+// instead of written into the page state.
+func TestUsageHidingCancelsWork(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork() // override the fixture's inline stubs
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	if !fx.f.localBusy && !fx.f.quotaState(aiusage.ToolCodex).busy && !fx.f.quotaState(aiusage.ToolClaude).busy {
+		t.Fatal("expected work in flight")
+	}
+
+	// hide() itself retires everything — no tick in between: the queued
+	// workers then run with a cancelled context and are dropped.
+	fx.hide()
+	if fx.f.localBusy || fx.f.quotaState(aiusage.ToolCodex).busy || fx.f.quotaState(aiusage.ToolClaude).busy {
+		t.Fatal("busy flags must clear synchronously on hide")
+	}
+	flush()
+	if fx.codex.calls != 1 || fx.claude.calls != 1 || fx.scan.scans != 1 {
+		t.Fatalf("queued work still ran: %d %d %d", fx.codex.calls, fx.claude.calls, fx.scan.scans)
+	}
+	if fx.codex.cancelledAt != 1 || fx.claude.cancelledAt != 1 || !fx.scan.cancelled {
+		t.Fatal("workers must see a cancelled context")
+	}
+	if !fx.f.quotaState(aiusage.ToolCodex).latest.FetchedAt.IsZero() || fx.f.hasSummary {
+		t.Fatal("retired results must not publish")
+	}
+
+	// Coming back starts a fresh generation that publishes again.
+	fx.a.visible = true
+	fx.open()
+	fx.f.Tick(*fx.now)
+	flush()
+	if !fx.f.hasSummary || fx.f.quotaState(aiusage.ToolCodex).latest.Status != aiusage.QuotaOK {
+		t.Fatal("the next visibility pass must publish normally")
+	}
+}
+
+// Leaving the usage page cancels work the same way, synchronously in
+// setTab — no tick needed.
+func TestUsageLeavingPageCancelsWork(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork()
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+
+	fx.setTab("tray")
+	if fx.f.localBusy || fx.f.quotaState(aiusage.ToolCodex).busy || fx.f.quotaState(aiusage.ToolClaude).busy {
+		t.Fatal("busy flags must clear synchronously on page departure")
+	}
+	flush()
+	if !fx.scan.cancelled || fx.codex.cancelledAt == 0 || fx.claude.cancelledAt == 0 {
+		t.Fatal("leaving the page must cancel in-flight work")
+	}
+	if fx.f.hasSummary || !fx.f.quotaState(aiusage.ToolCodex).latest.FetchedAt.IsZero() {
+		t.Fatal("results landing after the switch must be dropped")
+	}
+}
+
+// The clipboard-search hotkey jumps straight to pageClipboard — through
+// the same switchTab openClipboardSearch uses — and must retire the usage
+// page's work just like a setTab departure, synchronously.
+func TestUsageSearchShortcutStopsWork(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork()
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+
+	fx.setTab("clipboard") // what openClipboardSearch assigns
+	if fx.a.page != "clipboard" {
+		t.Fatal("switchTab must land on the clipboard page")
+	}
+	if fx.f.localBusy || fx.f.quotaState(aiusage.ToolCodex).busy || fx.f.quotaState(aiusage.ToolClaude).busy {
+		t.Fatal("busy flags must clear synchronously on the shortcut jump")
+	}
+	flush()
+	if !fx.scan.cancelled || fx.codex.cancelledAt == 0 || fx.claude.cancelledAt == 0 {
+		t.Fatal("the search shortcut must cancel in-flight usage work")
+	}
+}
+
+// Switching the feature off mid-flight retires work the same way: the
+// setter itself cancels, before any tick could notice.
+func TestUsageDisableCancelsWork(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork() // override the fixture's inline stubs
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.a.UpdateSettings(func(s *settings.Settings) { s.AIUsage.Enabled = false })
+	fx.f.StopWork()
+	if fx.f.localBusy || fx.f.quotaState(aiusage.ToolCodex).busy || fx.f.quotaState(aiusage.ToolClaude).busy {
+		t.Fatal("busy flags must clear synchronously on disable")
+	}
+	flush()
+	if !fx.scan.cancelled || fx.codex.cancelledAt == 0 || fx.claude.cancelledAt == 0 {
+		t.Fatal("disable must cancel in-flight work")
+	}
+}
+
+// Hiding while a fetch is in flight cancels it; a cancelled attempt must
+// allow a new Codex fetch, but an unasked Claude read still waits for its
+// random 5–15 minute gap.
+func TestUsageReopenRefetchesAfterCancelledAttempt(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork()
+	fx.codex.q = aiusage.Quota{Status: aiusage.QuotaFailed}
+	fx.claude.q = aiusage.Quota{Status: aiusage.QuotaFailed}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+
+	fx.hide()
+	flush()
+	if !fx.f.quotaState(aiusage.ToolCodex).attemptAt.IsZero() {
+		t.Fatal("cancelled Codex work must allow an immediate retry")
+	}
+	if fx.f.quotaState(aiusage.ToolClaude).attemptAt.IsZero() {
+		t.Fatal("cancelled Claude work must keep its attempt time")
+	}
+	if fx.f.quotaState(aiusage.ToolClaude).latest.FetchedAt.IsZero() {
+		t.Fatal("Claude must show its result instead of remaining on 正在查询…")
+	}
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+
+	*fx.now = fx.now.Add(2 * time.Minute) // before Claude's 5-minute gap
+	fx.a.visible = true
+	fx.open()
+	fx.f.Tick(*fx.now)
+	flush()
+	if fx.codex.calls != 2 || fx.claude.calls != 1 {
+		t.Fatalf("reopen must retry Codex but not an unasked Claude read: %d %d", fx.codex.calls, fx.claude.calls)
+	}
+	fx.view.Frame()
+	if fx.view.HasText("正在查询…") {
+		t.Fatal("the refetched answer must replace 正在查询…")
+	}
+	if !fx.view.HasText("5%") {
+		t.Fatalf("the card must show the new numbers; texts=%v", fx.view.Texts())
+	}
+}
+
+// A cancelled refresh keeps the previous answer: hiding mid-refresh must
+// not turn shown quota into QuotaFailed/「网络不通」 (acceptance review).
+func TestUsageCancelledRefreshKeepsPriorAnswer(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork()
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	flush()
+	good := fx.f.quotaState(aiusage.ToolClaude).latest
+	if good.Status != aiusage.QuotaOK {
+		t.Fatal("first look must publish the good answer")
+	}
+
+	*fx.now = (*fx.now).Add(6 * time.Minute) // past both manual refresh floors
+	fx.f.requestRefresh()
+	if !fx.f.quotaState(aiusage.ToolClaude).busy {
+		t.Fatal("the manual refresh must start a Claude fetch")
+	}
+
+	fx.hide() // cancel in flight; the fetch dies with ctx
+	flush()
+	if got := fx.f.quotaState(aiusage.ToolClaude).latest; got.FetchedAt != good.FetchedAt || len(got.Windows) != len(good.Windows) {
+		t.Fatalf("cancelled refresh must keep the previous answer, got %+v", got)
+	}
+	if fx.f.offline() {
+		t.Fatal("a cancelled refresh must not report 网络不通")
+	}
+
+	fx.a.visible = true
+	fx.open()
+	fx.f.Tick(*fx.now)
+	flush()
+	fx.view.Frame()
+	if !fx.view.HasText("5%") {
+		t.Fatalf("reopening must still show the kept answer; texts=%v", fx.view.Texts())
+	}
+	if fx.claude.calls != 2 {
+		t.Fatalf("the floor holds: calls=%d, want 2", fx.claude.calls)
+	}
+}
+
+// A fetch that answered before the panel hid still publishes: the page
+// shows the real result when it comes back instead of a stale
+// 「正在查询…」, and the interval keeps the endpoint from being asked again.
+func TestUsageRetiredAnswerStillPublishes(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	var work, mainQ []func()
+	fx.work = func(fn func()) { work = append(work, fn) }
+	fx.main = func(fn func()) { mainQ = append(mainQ, fn) }
+
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	for _, fn := range work { // the fetches answer, the dispatches queue
+		fn()
+	}
+	work = nil
+	fx.hide() // retires the generation before the answers land
+	for _, fn := range mainQ {
+		fn()
+	}
+	mainQ = nil
+	for _, tool := range fx.f.quotaTools() {
+		st := fx.f.quotaState(tool)
+		if st.latest.FetchedAt.IsZero() {
+			t.Fatalf("%v: an answered fetch must publish even when retired", tool)
+		}
+		if st.busy {
+			t.Fatalf("%v: a retired answer must not leave the card busy", tool)
+		}
+	}
+
+	*fx.now = fx.now.Add(2 * time.Minute)
+	fx.a.visible = true
+	fx.open()
+	fx.f.Tick(*fx.now)
+	if fx.codex.calls != 1 || fx.claude.calls != 1 {
+		t.Fatalf("a published answer must keep the interval: %d %d", fx.codex.calls, fx.claude.calls)
+	}
+	fx.view.Frame()
+	if fx.view.HasText("正在查询…") {
+		t.Fatal("reopened card shows 正在查询… although the fetch answered")
+	}
+	if !fx.view.HasText("5%") {
+		t.Fatalf("reopened card must show the recorded numbers; texts=%v", fx.view.Texts())
+	}
+}
+
+// A late 429 must still back the endpoint off after the panel hides.
+func TestUsageLate429KeepsBackoff(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork()
+	fx.claude.q = aiusage.Quota{
+		Tool: aiusage.ToolClaude, Status: aiusage.QuotaRateLimited,
+		FetchedAt: *fx.now, RetryAfter: 5 * time.Minute,
+	}
+	fx.claude.answerAfterCancel = true
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.hide()
+	flush() // the cancelled fetch's 429 lands, late
+
+	st := fx.f.quotaState(aiusage.ToolClaude)
+	want := fx.now.Add(5 * time.Minute)
+	if !st.retryTill.Equal(want) {
+		t.Fatalf("retryTill = %v, want %v", st.retryTill, want)
+	}
+
+	// Reopen before the backoff ends: no second request.
+	*fx.now = fx.now.Add(3 * time.Minute)
+	fx.a.visible = true
+	fx.open()
+	fx.f.Tick(*fx.now)
+	flush()
+	if fx.claude.calls != 1 {
+		t.Fatalf("RetryAfter was lost with the discarded 429: calls=%d", fx.claude.calls)
+	}
+}
+
+// The depletion line shows the earliest runout across both windows, not
+// whichever the loop visited last.
+func TestUsagePaceEarliestDepletion(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.f.deps.Pace = func(w aiusage.Window, now time.Time) aiusage.PaceInfo {
+		if w.Length == 5*time.Hour {
+			return aiusage.PaceInfo{ExpectedLeftPct: 60, AheadPct: 20, RunsOutIn: 42 * time.Minute, LastsUntilReset: false}
+		}
+		return aiusage.PaceInfo{ExpectedLeftPct: 60, AheadPct: 20, RunsOutIn: 30 * time.Hour, LastsUntilReset: false}
+	}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if !fx.view.HasText("5 小时 · 0:42 后用完") {
+		t.Fatalf("earliest depletion expected; texts=%v", fx.view.Texts())
+	}
+}
+
+// Under a quarter remaining the ring must draw that fraction, not always a
+// quarter-circle: paint where the arc should reach, nothing where it must
+// not.
+func TestUsageRingArcSmallFraction(t *testing.T) {
+	render := func(frac float32) *image.RGBA {
+		view := ui.NewTester(func(c *ui.Context) {
+			e := ui.Box(c).Size(64, 64)
+			e.Draw(func(p *ui.Painter, r ui.Rect) {
+				paint.RingArc(p, r.X+r.W/2, r.Y+r.H/2, 20, 5, frac, ui.RGB(255, 0, 0))
+			})
+		}, 64, 64)
+		return view.Image()
+	}
+	painted := func(img *image.RGBA, x, y int) bool {
+		r, g, b, _ := img.At(x, y).RGBA()
+		r8, g8, b8 := r>>8, g>>8, b>>8
+		return r8 > 150 && g8 < 80 && b8 < 80 // the red arc on the white canvas
+	}
+	cx, cy, rad := 32, 32, 20
+
+	small := render(0.1) // 36° clockwise from 12 o'clock
+	if !painted(small, cx, cy-rad) {
+		t.Fatal("0.1 arc must start at 12 o'clock")
+	}
+	if painted(small, cx+rad, cy) {
+		t.Fatal("0.1 arc must not reach 3 o'clock (was a fixed quarter)")
+	}
+
+	half := render(0.5) // 12 → 6 o'clock, the right half
+	if !painted(half, cx+rad, cy) {
+		t.Fatal("0.5 arc must reach 3 o'clock")
+	}
+	if !painted(half, cx, cy+rad) {
+		t.Fatal("0.5 arc must reach 6 o'clock")
+	}
+	if painted(half, cx-rad, cy) {
+		t.Fatal("0.5 arc must not reach 9 o'clock")
+	}
+}
+
+// --- window lists, display mode, persistence, Claude cadence -------------
+
+// The card states its share with the mode on the number, as Magpie's
+// 「41% used」 does: used by default, left once the setting asks.
+func TestUsageQuotaUsedByDefaultAndLeftSetting(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	for _, want := range []string{"5% 已用", "30% 已用"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("used reading missing %q; texts=%v", want, fx.view.Texts())
+		}
+	}
+	fx.a.settings.AIUsage.QuotaLeft = true
+	fx.view.Frame()
+	for _, want := range []string{"95% 剩余", "70% 剩余"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("left reading missing %q; texts=%v", want, fx.view.Texts())
+		}
+	}
+}
+
+// Magpie's rounding: a whole number stays whole, anything else keeps one
+// decimal.
+func TestUsagePctText(t *testing.T) {
+	for in, want := range map[float64]string{
+		0:     "0%",
+		41:    "41%",
+		12.5:  "12.5%",
+		12.34: "12.3%",
+		99.96: "100.0%", // not a whole number, so one decimal, as Magpie
+		-3:    "0%",
+		120:   "100%",
+	} {
+		if got := QuotaPctText(in); got != want {
+			t.Errorf("quotaPctText(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestUsageQuotaFractionalPercent(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	q := okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	q = windowUsed(q, 0, 12.5)
+	q = windowUsed(q, 1, 41.04)
+	fx.claude.q = q
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	for _, want := range []string{"12.5% 已用", "41.0% 已用"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("fractional reading missing %q; texts=%v", want, fx.view.Texts())
+		}
+	}
+}
+
+// A window at or above 90% used is red whichever share is shown.
+func TestWindowColorMarksHeavyUse(t *testing.T) {
+	week := aiusage.Window{Name: "7 days", UsedPct: 89.9, Length: 7 * 24 * time.Hour}
+	if got := windowColor(week); got.R != WeeklyColor.R || got.G != WeeklyColor.G {
+		t.Fatalf("89.9%% used = %v, want the weekly colour", got)
+	}
+	week.UsedPct = 90
+	if got := windowColor(week); got.R != danger.R || got.G != danger.G {
+		t.Fatalf("90%% used = %v, want danger", got)
+	}
+	five := aiusage.Window{Name: "5 hours", UsedPct: 95, Length: 5 * time.Hour}
+	if got := windowColor(five); got.R != danger.R || got.G != danger.G {
+		t.Fatalf("95%% used = %v, want danger", got)
+	}
+}
+
+// A plan with per-model weekly windows keeps the two rolling ones on the
+// card and lists every window in the hover detail.
+func TestUsageScopedWindowsInHoverDetail(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	q := okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	q.Windows = append(q.Windows,
+		aiusage.Window{Name: "7 days · Opus", Model: "opus", UsedPct: 37, Length: 7 * 24 * time.Hour},
+		aiusage.Window{Name: "7 days · Sonnet", Model: "sonnet", UsedPct: 2, Length: 7 * 24 * time.Hour},
+	)
+	fx.claude.q = q
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if fx.view.HasText("每周 · Opus") {
+		t.Fatal("scoped windows do not fit the card; they belong to the hover detail")
+	}
+	// Hover Claude's card: the second 84pt card of the left column.
+	card, ok := fx.view.Find("Claude Code")
+	if !ok {
+		t.Fatal("missing the Claude card")
+	}
+	cx, cy := center(card)
+	fx.view.Move(cx, cy)
+	fx.view.Frame()
+	fx.view.Frame()
+	for _, want := range []string{"每周 · Opus", "37% 已用", "每周 · Sonnet", "2% 已用"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("hover detail missing %q; texts=%v", want, fx.view.Texts())
+		}
+	}
+}
+
+// Opening the page asks for a fresh Claude reading, but never faster than
+// the 30-second floor.
+func TestUsageClaudeAskFloor(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 1 {
+		t.Fatalf("first visit must read once, calls=%d", fx.claude.calls)
+	}
+	// Reopening 10s later is an ask, but the floor holds it back.
+	*fx.now = fx.now.Add(10 * time.Second)
+	fx.hide()
+	fx.f.Tick(*fx.now)
+	fx.a.visible = true
+	fx.open()
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 1 {
+		t.Fatalf("a reopen inside 30s must not run /usage again, calls=%d", fx.claude.calls)
+	}
+	// Past the floor the ask runs at once, without waiting for the random
+	// 5–15 minute gap. A tick while hidden marks the page as left, as the
+	// monitor loop does every 30ms.
+	*fx.now = fx.now.Add(21 * time.Second)
+	fx.hide()
+	fx.f.Tick(*fx.now)
+	fx.a.visible = true
+	fx.open()
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 2 {
+		t.Fatalf("an ask after 30s must run /usage, calls=%d", fx.claude.calls)
+	}
+}
+
+// An unasked Claude read happens only after the random gap AND only when
+// Claude Code was used since the last attempt. The "was it used" answer is
+// a background projects scan: one starts at most once a minute, and its
+// answer reaches the scheduler on a later tick.
+func TestUsageClaudeAutoReadNeedsUse(t *testing.T) {
+	used := false
+	fx := newUsageFixtureWith(t, true, func(d *Deps) {
+		d.ClaudeUsedSince = func(time.Time) bool { return used }
+	})
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 1 {
+		t.Fatalf("first look calls=%d", fx.claude.calls)
+	}
+	// The gap elapsed; the first tick scans the projects tree, the answer
+	// lands, and the following ticks read it.
+	*fx.now = fx.now.Add(5 * time.Minute)
+	fx.f.Tick(*fx.now)
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 1 {
+		t.Fatalf("an unused allowance must not be re-read, calls=%d", fx.claude.calls)
+	}
+	// Claude Code is used only after the last scan: a new scan is due once
+	// the probe gap has passed, and its answer is read on the next tick.
+	*fx.now = fx.now.Add(time.Minute)
+	used = true
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 1 {
+		t.Fatalf("the scan's answer must reach a later tick, calls=%d", fx.claude.calls)
+	}
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 2 {
+		t.Fatalf("a used allowance must be re-read when due, calls=%d", fx.claude.calls)
+	}
+	*fx.now = fx.now.Add(4 * time.Minute)
+	fx.f.Tick(*fx.now)
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 2 {
+		t.Fatalf("the next random gap is not over yet, calls=%d", fx.claude.calls)
+	}
+	*fx.now = fx.now.Add(time.Minute)
+	fx.f.Tick(*fx.now)
+	fx.f.Tick(*fx.now)
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 3 {
+		t.Fatalf("the next gap elapsed, calls=%d", fx.claude.calls)
+	}
+}
+
+// The automatic gap is a whole minute from 5 to 15.
+func TestDefaultClaudeWaitRange(t *testing.T) {
+	seen := map[time.Duration]bool{}
+	for range 200 {
+		d := defaultClaudeWait()
+		if d%time.Minute != 0 || d < 5*time.Minute || d > 15*time.Minute {
+			t.Fatalf("wait = %v, want a whole 5–15 minutes", d)
+		}
+		seen[d] = true
+	}
+	if len(seen) < 2 {
+		t.Fatalf("the wait never varies: %v", seen)
+	}
+}
+
+// The last good reading loads before the first fetch of a session, so a
+// restart shows numbers instead of a blank card.
+func TestUsageLoadsSavedQuota(t *testing.T) {
+	saved := okQuota(aiusage.ToolClaude, "Pro", fakeSavedAt)
+	fx := newUsageFixtureWith(t, true, func(d *Deps) {
+		d.LoadLast = func() []aiusage.Quota { return []aiusage.Quota{saved} }
+	})
+	fx.open()
+	fx.view.Frame()
+	for _, want := range []string{"Claude Code", "5% 已用", "10 分钟前更新"} {
+		if !fx.view.HasText(want) {
+			t.Fatalf("saved reading missing %q; texts=%v", want, fx.view.Texts())
+		}
+	}
+	if fx.claude.calls != 0 {
+		t.Fatal("drawing the saved reading must not fetch")
+	}
+}
+
+var fakeSavedAt = time.Date(2026, 10, 19, 11, 50, 0, 0, time.Local)
+
+// A good answer is kept for the next start; a failed one never replaces it.
+func TestUsageSavesGoodQuota(t *testing.T) {
+	var saved []aiusage.Quota
+	fx := newUsageFixtureWith(t, true, func(d *Deps) {
+		d.SaveLast = func(q aiusage.Quota) { saved = append(saved, q) }
+	})
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	tools := map[aiusage.Tool]bool{}
+	for _, q := range saved {
+		if q.Status == aiusage.QuotaOK && len(q.Windows) > 0 {
+			tools[q.Tool] = true
+		}
+	}
+	if !tools[aiusage.ToolCodex] || !tools[aiusage.ToolClaude] {
+		t.Fatalf("saved = %+v, want both tools' good readings", saved)
+	}
+	fx.codex.q = aiusage.Quota{Tool: aiusage.ToolCodex, Status: aiusage.QuotaFailed, FetchedAt: *fx.now}
+	*fx.now = fx.now.Add(5 * time.Minute)
+	fx.f.Tick(*fx.now)
+	for _, q := range saved {
+		if q.Status != aiusage.QuotaOK || len(q.Windows) == 0 {
+			t.Fatalf("a failed answer was saved: %+v", q)
+		}
+	}
+}
+
+// A machine without Claude Code says so instead of pretending the account
+// is signed out or the quota is 0%.
+func TestUsageNoClaudeCodeMessage(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = aiusage.Quota{Tool: aiusage.ToolClaude, Status: aiusage.QuotaNoCLI, FetchedAt: *fx.now}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if !fx.view.HasText("未找到 Claude Code") {
+		t.Fatalf("missing the no-CLI message; texts=%v", fx.view.Texts())
+	}
+}
+
+// The Token and 费用 cells hold one number each because the 2 × 2 grid has
+// no room for the parts; resting on them explains the number. Regression:
+// usageCostSub had no call site, so 「N 次请求没有价格」 never reached a screen.
+func TestUsageKpiCellsExplainTheirNumbersOnHover(t *testing.T) {
+	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.Local)
+	draw := func(t *testing.T, unpriced int64) (*usageFixture, *ui.Tester) {
+		t.Helper()
+		fx := newUsageFixture(t, true)
+		fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", now)
+		fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", now)
+		fx.scan.summaries = map[aiusage.Range]aiusage.Summary{
+			aiusage.RangeToday: {
+				Range: aiusage.RangeToday,
+				Total: aiusage.Totals{Input: 8_400_000, Output: 1_100_000, CacheRead: 5_200_000,
+					CacheWrite: 90_000, Requests: 412, Unpriced: unpriced, Cost: 3.72},
+				Buckets: []aiusage.Bucket{{Start: now, Tokens: map[aiusage.Tool]int64{aiusage.ToolOmp: 1_000_000}}},
+			},
+		}
+		fx.open()
+		fx.f.Tick(now)
+		fx.view.Frame()
+		return fx, fx.view
+	}
+	hover := func(t *testing.T, view *ui.Tester, label string) {
+		t.Helper()
+		r, ok := view.Find(label)
+		if !ok {
+			t.Fatalf("the %q cell is missing; texts %v", label, view.Texts())
+		}
+		view.Move(r.X+r.W/2, r.Y+r.H-3)
+		view.Frame()
+		view.Advance(time.Second)
+		view.Frame()
+	}
+	t.Run("token split", func(t *testing.T) {
+		_, view := draw(t, 3)
+		hover(t, view, "Token")
+		if !view.HasText("输入 8.4M · 输出 1.1M · 缓存 5.3M") {
+			t.Fatalf("the Token cell has no split tip; texts %v", view.Texts())
+		}
+	})
+	t.Run("unpriced records", func(t *testing.T) {
+		_, view := draw(t, 7)
+		hover(t, view, "费用")
+		if !view.HasText("7 次请求没有价格") {
+			t.Fatalf("the 费用 cell lost its unpriced tip; texts %v", view.Texts())
+		}
+	})
+	t.Run("all priced", func(t *testing.T) {
+		_, view := draw(t, 0)
+		hover(t, view, "费用")
+		if !view.HasText("按工具记录与模型价目估算") {
+			t.Fatalf("the 费用 cell lost its priced-only tip; texts %v", view.Texts())
+		}
+	})
+}
+
+func TestUsageShowsUnreadableTools(t *testing.T) {
+	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.Local)
+	fx := newUsageFixture(t, true)
+	fx.scan.unreadable = []aiusage.Tool{aiusage.ToolCursor}
+	fx.scan.summaries = map[aiusage.Range]aiusage.Summary{
+		aiusage.RangeToday: {
+			Range:  aiusage.RangeToday,
+			Total:  aiusage.Totals{Input: 1000, Output: 200, Requests: 1, Cost: 0.01},
+			ByTool: map[aiusage.Tool]aiusage.Totals{aiusage.ToolClaude: {Input: 1000, Output: 200, Requests: 1, Cost: 0.01}},
+		},
+	}
+	fx.open()
+	fx.f.Tick(now)
+	fx.view.Frame()
+	if !fx.view.HasText("读不到：Cursor") {
+		t.Fatalf("expected unreadable tools hint on usage page; texts %v", fx.view.Texts())
+	}
+}
+
+// The "was Claude Code used since the last read" answer costs a walk of
+// ~/.claude/projects: it must run off the tick's thread, once at a time,
+// and no faster than once a minute, however many 30ms ticks pass.
+func TestUsageClaudeUsedProbeThrottledAndOffThread(t *testing.T) {
+	scans, started := 0, 0
+	var background []func()
+	fx := newUsageFixtureWith(t, true, func(d *Deps) {
+		d.ClaudeUsedSince = func(time.Time) bool { scans++; return false }
+		d.ClaudeProbe = func(fn func()) {
+			started++
+			background = append(background, fn)
+		}
+	})
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.q = okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	if fx.claude.calls != 1 {
+		t.Fatalf("first look calls=%d", fx.claude.calls)
+	}
+	// Due now: the random gap and the floor are behind it.
+	st := fx.f.quotaState(aiusage.ToolClaude)
+	st.attemptAt = fx.now.Add(-time.Hour)
+	st.nextAt = *fx.now
+	base := *fx.now
+	for i := 0; i < 100; i++ {
+		fx.f.Tick(base.Add(time.Duration(i) * 30 * time.Millisecond))
+	}
+	if scans != 0 {
+		t.Fatalf("the projects scan ran on the tick's goroutine %d times", scans)
+	}
+	if started != 1 {
+		t.Fatalf("100 ticks over 3s started %d projects scans, want 1", started)
+	}
+	background[0]() // the background scan runs
+	if scans != 1 {
+		t.Fatalf("the queued scan ran %d times, want 1", scans)
+	}
+	if !st.usedFor.Equal(st.attemptAt) {
+		t.Fatalf("the scan's answer belongs to %v, want the attempt at %v", st.usedFor, st.attemptAt)
+	}
+	// The answer is picked up by later ticks; none of them scans again
+	// inside the minute.
+	for i := 0; i < 100; i++ {
+		fx.f.Tick(base.Add(3*time.Second + time.Duration(i)*30*time.Millisecond))
+	}
+	if started != 1 {
+		t.Fatalf("a scan started inside the probe gap (%d)", started)
+	}
+	if fx.claude.calls != 1 {
+		t.Fatalf("an unused allowance must not be re-read, calls=%d", fx.claude.calls)
+	}
+	// A minute later the tree may have changed: one fresh scan.
+	fx.f.Tick(base.Add(65 * time.Second))
+	if started != 2 {
+		t.Fatalf("no scan after the probe gap: started=%d", started)
+	}
+}
+
+// An account limit is the answer, not a failed reading: it must replace the
+// previous healthy numbers instead of being hidden behind them, and it
+// names when the allowance returns.
+func TestUsageAccountLimitReplacesLastGood(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	limit := aiusage.Quota{
+		Tool: aiusage.ToolClaude, Status: aiusage.QuotaLimitReached,
+		FetchedAt:     fx.now.Add(31 * time.Second),
+		LimitResetsAt: fx.now.Add(2*time.Hour + 7*time.Minute),
+		Err:           "You've hit your session limit · resets 3pm",
+	}
+	fx.claude.qs = []aiusage.Quota{
+		windowUsed(okQuota(aiusage.ToolClaude, "Pro", *fx.now), 0, 42),
+		limit,
+	}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	if !fx.view.HasText("42%") {
+		t.Fatalf("the healthy reading is missing; texts=%v", fx.view.Texts())
+	}
+	*fx.now = fx.now.Add(31 * time.Second)
+	fx.view.Click("刷新")
+	fx.view.Frame()
+	if !fx.view.HasText("已达到额度上限") {
+		t.Fatalf("the account limit is not shown; texts=%v", fx.view.Texts())
+	}
+	if fx.view.HasText("42%") {
+		t.Fatalf("last good numbers hid the account limit; texts=%v", fx.view.Texts())
+	}
+	if want := usageReset(limit.LimitResetsAt, *fx.now); !fx.view.HasText(want) {
+		t.Fatalf("the limit message lost the reset time %q; texts=%v", want, fx.view.Texts())
+	}
+}
+
+// A transient failure — the query itself was rate limited or did not reach
+// the endpoint — keeps the last good numbers, dimmed as stale data.
+func TestUsageTransientFailureKeepsLastGood(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.claude.qs = []aiusage.Quota{
+		windowUsed(okQuota(aiusage.ToolClaude, "Pro", *fx.now), 0, 42),
+		{Tool: aiusage.ToolClaude, Status: aiusage.QuotaRateLimited, FetchedAt: fx.now.Add(31 * time.Second)},
+	}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	*fx.now = fx.now.Add(31 * time.Second)
+	fx.view.Click("刷新")
+	fx.view.Frame()
+	if !fx.view.HasText("42%") {
+		t.Fatalf("a transient failure dropped the last good numbers; texts=%v", fx.view.Texts())
+	}
+	if fx.view.HasText("已达到额度上限") {
+		t.Fatalf("a transient failure must not read as an account limit; texts=%v", fx.view.Texts())
+	}
+}
+
+// The white pace tick follows the displayed share, as the detail bar does:
+// expected used in 已用 mode, expected left in 剩余 mode.
+func TestUsagePaceTickFollowsMode(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	pi := aiusage.PaceInfo{ExpectedLeftPct: 80, LastsUntilReset: true}
+	if got := fx.f.paceTickFraction(pi); math.Abs(got-0.2) > 1e-9 {
+		t.Fatalf("已用 mode tick = %v, want the expected used share 0.2", got)
+	}
+	fx.a.settings.AIUsage.QuotaLeft = true
+	if got := fx.f.paceTickFraction(pi); math.Abs(got-0.8) > 1e-9 {
+		t.Fatalf("剩余 mode tick = %v, want the expected left share 0.8", got)
+	}
+	// An estimate outside 0–100 stops at the ends instead of leaving the
+	// ring.
+	fx.a.settings.AIUsage.QuotaLeft = false
+	if got := fx.f.paceTickFraction(aiusage.PaceInfo{ExpectedLeftPct: 140}); got != 0 {
+		t.Fatalf("over-range tick = %v, want 0", got)
+	}
+	if got := fx.f.paceTickFraction(aiusage.PaceInfo{ExpectedLeftPct: -20}); got != 1 {
+		t.Fatalf("under-range tick = %v, want 1", got)
+	}
+}
+
+// The ring's white pace tick must sit where the arc's mode puts it: at the
+// expected used share in 已用 mode, at the expected left share in 剩余
+// mode. The tick is the only #FFF pixel in a one-window ring, so its
+// centroid angle is the fraction drawn.
+func TestQuotaRingPaceTickFollowsMode(t *testing.T) {
+	tickFraction := func(left bool, expectedLeftPct float64) float64 {
+		t.Helper()
+		fx := newUsageFixtureWith(t, true, func(d *Deps) {
+			d.Pace = func(aiusage.Window, time.Time) aiusage.PaceInfo {
+				return aiusage.PaceInfo{ExpectedLeftPct: expectedLeftPct, LastsUntilReset: true}
+			}
+		})
+		fx.a.settings.AIUsage.QuotaLeft = left
+		q := okQuota(aiusage.ToolClaude, "Pro", *fx.now)
+		q.Windows = q.Windows[:1] // one ring, so one tick
+		// A dark card behind the ring: the standalone tester paints its own
+		// background, which would otherwise be counted as tick pixels.
+		view := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).FillWidth().FillHeight().Background(ui.RGB(10, 10, 12)).Children(func() {
+				fx.f.quotaRing(c, aiusage.ToolClaude, q, false)
+			})
+		}, RingSize, RingSize)
+		view.Frame()
+		img := view.Image()
+		b := img.Bounds()
+		cx, cy := float64(RingSize)/2, float64(RingSize)/2
+		var sx, sy, n float64
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				r, g, bl, a := img.At(x, y).RGBA()
+				if a>>8 < 250 || r>>8 < 250 || g>>8 < 250 || bl>>8 < 250 {
+					continue
+				}
+				// Only the 5-hour ring's band: nothing else is #FFF.
+				if d := math.Hypot(float64(x-b.Min.X)-cx, float64(y-b.Min.Y)-cy); d < 10 || d > 20 {
+					continue
+				}
+				sx += float64(x - b.Min.X)
+				sy += float64(y - b.Min.Y)
+				n++
+			}
+		}
+		if n == 0 {
+			t.Fatalf("no pace tick pixels at all (left=%v)", left)
+		}
+		// The tick is drawn at angle frac*2π − π/2 from the centre.
+		frac := (math.Atan2(sy/n-cy, sx/n-cx) + math.Pi/2) / (2 * math.Pi)
+		if frac < 0 {
+			frac++
+		}
+		return frac
+	}
+	// Expected left 60% is expected used 40%: the tick must cross from one
+	// reading to the other with the mode.
+	if got := tickFraction(false, 60); math.Abs(got-0.4) > 0.04 {
+		t.Fatalf("已用 mode tick at %.2f of the ring, want 0.40 (expected used)", got)
+	}
+	if got := tickFraction(true, 60); math.Abs(got-0.6) > 0.04 {
+		t.Fatalf("剩余 mode tick at %.2f of the ring, want 0.60 (expected left)", got)
+	}
+}
+
+// The local chart is one summed series: no per-agent chips or legend are
+// drawn, even when every reader has data.
+func TestUsageChartHasNoLegend(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	now := *fx.now
+	tools := []aiusage.Tool{
+		aiusage.ToolOmp, aiusage.ToolCodex, aiusage.ToolClaude,
+		aiusage.ToolPi, aiusage.ToolOpencode, aiusage.ToolGrok,
+	}
+	byTool := map[aiusage.Tool]aiusage.Totals{}
+	tokens := map[aiusage.Tool]int64{}
+	for i, tool := range tools {
+		byTool[tool] = aiusage.Totals{Input: int64(100 * (i + 1)), Requests: 1}
+		tokens[tool] = int64(100 * (i + 1))
+	}
+	fx.scan.summaries = map[aiusage.Range]aiusage.Summary{
+		aiusage.RangeToday: {
+			Total:   aiusage.Totals{Requests: 6},
+			ByTool:  byTool,
+			Buckets: []aiusage.Bucket{{Start: now.Add(-time.Hour), Tokens: tokens}},
+		},
+	}
+	fx.view.Click("AI 用量")
+	fx.f.Tick(now)
+	fx.view.Frame()
+	fx.view.Frame()
+	if !fx.view.HasText("本机用量") {
+		t.Fatal("local usage section missing")
+	}
+	for _, gone := range []string{"omp", "pi", "opencode", "Grok"} {
+		if fx.view.HasText(gone) {
+			t.Fatalf("per-agent legend %q is still drawn; texts=%v", gone, fx.view.Texts())
+		}
+	}
+}
+
+// A reset being consumed freezes refreshes: an automatic or manual one
+// started after the confirm would land with a sequence number the busy
+// guard cannot tell from the post-consume refresh, and unlock the button
+// while the consume is still in flight.
+func TestCodexResetFreezesRefreshesWhileBusy(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	stubCodexReset(fx.f)
+	// The consume runs on a queued worker, so the test can look at the
+	// state while it is still in flight.
+	flush := fx.queueWork()
+	q := okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	q = windowUsed(q, 0, 50)
+	q.ResetCredits = &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"}
+	st := fx.f.quotaState(aiusage.ToolCodex)
+	st.latest, st.good = q, q
+	fx.f.requestUseCodexReset()
+	fx.f.confirmUseCodexReset()
+	if !fx.f.codexResetBusy {
+		t.Fatal("confirm did not take the busy guard")
+	}
+	if st.minSeq != st.seq+1 {
+		t.Fatalf("minSeq = %d after confirm, want seq+1 = %d", st.minSeq, st.seq+1)
+	}
+	calls := fx.codex.calls
+	// A five-minute tick and a manual refresh both stay out of the way.
+	*fx.now = (*fx.now).Add(6 * time.Minute)
+	fx.f.ensureFresh(*fx.now)
+	fx.f.requestRefresh()
+	if fx.codex.calls != calls {
+		t.Fatalf("a refresh started while the reset was in flight (%d calls, want %d)", fx.codex.calls, calls)
+	}
+	flush()
+}
+
+// A finished reset spends the credit on screen at once: when the refresh
+// after it fails, the old count must not come back and invite a second
+// consume of a finite resource.
+func TestCodexResetSpendsCreditBeforeRefresh(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	stubCodexReset(fx.f)
+	q := okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	q = windowUsed(q, 0, 50)
+	q.ResetCredits = &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"}
+	// The refresh after the consume fails on the way.
+	fx.codex.qs = []aiusage.Quota{{Tool: aiusage.ToolCodex, Status: aiusage.QuotaFailed, Err: "offline", FetchedAt: *fx.now}}
+	st := fx.f.quotaState(aiusage.ToolCodex)
+	st.latest, st.good = q, q
+	fx.f.requestUseCodexReset()
+	fx.f.confirmUseCodexReset()
+	if fx.f.codexResetBusy {
+		t.Fatal("the consume should have finished")
+	}
+	shown, stale := fx.f.QuotaShown(aiusage.ToolCodex)
+	if !stale {
+		t.Fatal("the failed refresh should leave the last good numbers up, dimmed")
+	}
+	if shown.ResetCredits == nil || shown.ResetCredits.Count != 1 {
+		t.Fatalf("shown credits = %+v, want the consumed credit gone (1 left)", shown.ResetCredits)
+	}
+}
+
+// A fold or a page switch drops the reset confirmation: it belongs to the
+// page it was opened on, and must not pop back with old numbers.
+func TestCodexResetConfirmClearedWhenWorkStops(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.f.codexResetConfirm = true
+	fx.f.StopWork()
+	if fx.f.codexResetConfirm {
+		t.Fatal("the confirmation survived a page leave")
+	}
+}
+
+// A quota answer whose credit sub-call failed keeps the count Rakko last
+// knew: the row must not vanish as if the account had none.
+func TestCodexCreditsSurviveAFailedSubCall(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	good := okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	good.ResetCredits = &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"}
+	st := fx.f.quotaState(aiusage.ToolCodex)
+	st.latest, st.good = good, good
+	later := (*fx.now).Add(time.Minute)
+	q := okQuota(aiusage.ToolCodex, "Plus", later)
+	q.ResetCreditsStale = true
+	fx.f.gotQuota(q, st.generation, st.seq, st.attemptAt, false)
+	if st.latest.ResetCredits == nil || st.latest.ResetCredits.Count != 2 {
+		t.Fatalf("credits = %+v after an unreadable sub-call, want the last known 2", st.latest.ResetCredits)
+	}
+	// A readable answer with no credits clears the row for real.
+	empty := okQuota(aiusage.ToolCodex, "Plus", later.Add(time.Minute))
+	fx.f.gotQuota(empty, st.generation, st.seq, st.attemptAt, false)
+	if st.latest.ResetCredits != nil {
+		t.Fatalf("credits = %+v after a readable empty answer, want none", st.latest.ResetCredits)
+	}
+}
+
+// With no quota card on, the page keeps the full sheet and the local
+// panel takes the whole content width (DESIGN.md: only local usage on
+// -> it fills the page): no narrow shell, no empty left column.
+func TestUsagePageFullWidthWhenNoQuotaCardOn(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	for _, tool := range fx.a.settings.AIUsage.SelectedQuotaTools() {
+		fx.a.settings.AIUsage.SetQuotaCard(tool, false)
+	}
+	if got := fx.f.Width(); got != theme.SheetW {
+		t.Fatalf("width with no quota card = %v, want %v", got, theme.SheetW)
+	}
+	fx.view.Click("AI 用量")
+	fx.view.Frame()
+	fx.view.Frame()
+	if !fx.view.HasText("本机用量") {
+		t.Fatalf("local usage missing: %v", fx.view.Texts())
+	}
+	if fx.view.HasText("Codex") || fx.view.HasText("Claude Code") {
+		t.Fatalf("a quota card is still drawn: %v", fx.view.Texts())
+	}
+	// The local card fills the content width: its range segment's last
+	// button hugs the sheet's right edge (a 197pt column would leave it
+	// near the middle of the sheet).
+	seg, ok := fx.view.Find("全部")
+	if !ok {
+		t.Fatalf("local usage range segment missing: %v", fx.view.Texts())
+	}
+	if right := seg.X + seg.W; theme.SheetW-60 > right {
+		t.Fatalf("local panel right edge = %.0f, want near the sheet edge %v (full content width)", right, theme.SheetW)
+	}
+}
+
+// A lapsed key asks for a fresh key in Settings; only the app-based tools
+// talk about reopening.
+func TestUsageExpiredWordingFollowsTheSource(t *testing.T) {
+	fx := newUsageFixtureWith(t, true, func(d *Deps) {
+		d.FetchMore = map[aiusage.Tool]func(context.Context) aiusage.Quota{
+			aiusage.ToolGLM: func(context.Context) aiusage.Quota {
+				return aiusage.Quota{Tool: aiusage.ToolGLM, Status: aiusage.QuotaExpired}
+			},
+		}
+	})
+	fx.a.settings.AIUsage.SetQuotaCard(aiusage.ToolGLM, true)
+	fx.a.settings.AIUsage.SetQuotaCard(aiusage.ToolCodex, false)
+	fx.a.settings.AIUsage.SetQuotaCard(aiusage.ToolClaude, false)
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	fx.view.Frame()
+	fx.view.Frame()
+	if !fx.view.HasText("在设置里粘贴 API Key") {
+		t.Fatalf("a lapsed GLM key still asks to reopen the app: %v", fx.view.Texts())
+	}
+	if fx.view.HasText("重新打开 GLM") {
+		t.Fatalf("the reopen wording reached a key tool: %v", fx.view.Texts())
+	}
+}
+
+// The hover detail carries the staleness the card shows: dimmed numbers
+// and the same 「N 分钟前的数据」 note, not a fresh-looking panel.
+func TestCodexPopoverShowsStaleData(t *testing.T) {
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
+	a, f := makeCodexPopFixture(t, "zh-Hans", []aiusage.Tool{aiusage.ToolCodex}, now)
+	stubCodexReset(f)
+	// A transient failure after a good answer: the card falls back to the
+	// last numbers, dimmed and dated.
+	good := okQuota(aiusage.ToolCodex, "Plus", now.Add(-10*time.Minute))
+	good.ResetCredits = &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"}
+	good.Windows[0].UsedPct = 50
+	st := f.quotaState(aiusage.ToolCodex)
+	st.good = good
+	st.latest = aiusage.Quota{Tool: aiusage.ToolCodex, Status: aiusage.QuotaRateLimited, FetchedAt: now.Add(-time.Minute)}
+	view := ui.NewTester(a.view, theme.SheetW, theme.SheetH)
+	view.SetLocale("zh-Hans")
+	view.Move(theme.SheetW-4, theme.SheetH-4)
+	view.Frame()
+	codex, ok := view.Find("Codex")
+	if !ok {
+		t.Fatal("missing Codex card")
+	}
+	cx, cy := center(codex)
+	view.Move(cx, cy)
+	view.Frame()
+	view.Frame()
+	if !view.HasText("的数据") {
+		t.Fatalf("the detail dresses stale numbers as fresh: %v", view.Texts())
+	}
+}
+
+// A refresh cancelled by folding the panel must not leave the reset guard
+// behind: once the consume has answered, the next visit refreshes Codex
+// and the button follows the credit count again.
+func TestCodexResetSurvivesAFoldedPanel(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	stubCodexReset(fx.f)
+	// Two queues, because the two kinds of work are not interchangeable:
+	// a worker task runs on its own goroutine, while anything the feature
+	// posts for the main thread must run on this one — the state it touches
+	// (the quota it records) is only safe under one thread, exactly as the
+	// app's own main thread makes it.
+	type queued struct {
+		fn   func()
+		main bool
+	}
+	var (
+		mu      sync.Mutex
+		pending []queued
+		calls   int
+		release = make(chan struct{})
+		arrived = make(chan struct{})
+		gateOne sync.Once
+		workers sync.WaitGroup
+	)
+	oldWork, oldMain := fx.work, fx.main
+	fx.work = func(fn func()) {
+		workers.Add(1)
+		mu.Lock()
+		pending = append(pending, queued{fn: func() { defer workers.Done(); fn() }})
+		mu.Unlock()
+	}
+	fx.main = func(fn func()) {
+		mu.Lock()
+		pending = append(pending, queued{fn: fn, main: true})
+		mu.Unlock()
+	}
+	t.Cleanup(func() {
+		// Cancel and drain every worker before the seams go back: a worker
+		// still running would read the restored dispatch while the next
+		// test's is being put in place.
+		fx.f.StopWork()
+		done := make(chan struct{})
+		go func() { workers.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Errorf("a queued worker did not finish after the fold")
+		}
+		fx.work, fx.main = oldWork, oldMain
+	})
+	pop := func(wantMain bool) (func(), bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		for i, q := range pending {
+			if q.main != wantMain {
+				continue
+			}
+			pending = append(pending[:i], pending[i+1:]...)
+			return q.fn, true
+		}
+		return nil, false
+	}
+	wait := func(wantMain bool) func() {
+		t.Helper()
+		for i := 0; i < 400; i++ {
+			if fn, ok := pop(wantMain); ok {
+				return fn
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("no queued work arrived")
+		return nil
+	}
+
+	fx.f.deps.FetchCodex = func(ctx context.Context) aiusage.Quota {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		gateOne.Do(func() { close(arrived) })
+		<-release
+		if ctx.Err() != nil {
+			return aiusage.Quota{Tool: aiusage.ToolCodex, Status: aiusage.QuotaFailed, Err: ctx.Err().Error()}
+		}
+		return okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	}
+	q := okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	q = windowUsed(q, 0, 50)
+	q.ResetCredits = &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"}
+	st := fx.f.quotaState(aiusage.ToolCodex)
+	st.latest, st.good = q, q
+
+	fx.f.requestUseCodexReset()
+	fx.f.confirmUseCodexReset()
+	// The consume answers; the post-consume refresh starts and blocks.
+	consume := wait(false)
+	go consume()
+	remote := wait(true) // the consume's answer, posted for the main thread
+	remote()
+	refresh, ok := pop(false)
+	if !ok {
+		t.Fatal("the post-consume refresh did not start")
+	}
+	go refresh()
+	<-arrived
+	if !fx.f.codexResetBusy {
+		t.Fatal("the guard is down while the post-consume refresh is in flight")
+	}
+	// Folding the panel cancels that refresh before it answers.
+	fx.f.StopWork()
+	if fx.f.codexResetBusy {
+		t.Fatal("the busy guard outlived the finished consume")
+	}
+	close(release)
+	late := wait(true)
+	late() // the cancelled answer reports nothing for Codex
+
+	// The next visit refreshes Codex again and the button follows the
+	// remaining credit.
+	*fx.now = (*fx.now).Add(6 * time.Minute)
+	mu.Lock()
+	before := calls
+	mu.Unlock()
+	fx.view.Click("AI 用量")
+	fx.f.Tick(*fx.now)
+	// Run whatever the visit queued until the Codex answer has landed on
+	// this thread: the page may queue other work (the credential probe, a
+	// scan) first, and the answer arrives through the main-thread queue.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		// The call count is read before any queued answer runs: the answer
+		// to this refresh carries no credit count, and running it first
+		// would erase the number the button reads.
+		mu.Lock()
+		after := calls
+		mu.Unlock()
+		if after > before {
+			break
+		}
+		if fn, ok := pop(true); ok {
+			fn()
+			continue
+		}
+		if fn, ok := pop(false); ok {
+			go fn()
+			continue
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Codex did not refresh after the fold (calls %d → %d)", before, after)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ok, reason := fx.f.canUseCodexReset(); !ok {
+		t.Fatalf("the reset button did not come back: %s", reason)
+	}
+	// Drain the answer that refresh posts, so no goroutine outlives the
+	// test and writes into its fixture afterwards.
+	drain := time.Now().Add(2 * time.Second)
+	for time.Now().Before(drain) {
+		if fn, ok := pop(true); ok {
+			fn()
+			continue
+		}
+		break
+	}
+}
+
+// Esc leaves the page for the search bar: the quota must stop refreshing
+// and the local scan must stop redrawing the panel there.
+func TestUsageDoesNotFetchAtSearchBarLevel(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	fx.codex.q = okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	fx.open()
+	fx.a.visible = true
+	fx.a.level = 2
+	fx.f.Tick(*fx.now)
+	calls := fx.codex.calls
+	if calls == 0 {
+		t.Fatal("the page did not fetch while visible")
+	}
+	fx.a.level = 1 // the search bar
+	*fx.now = (*fx.now).Add(6 * time.Minute)
+	fx.f.Tick(*fx.now)
+	if fx.codex.calls != calls {
+		t.Fatalf("the search bar still refreshes quota cards (%d → %d)", calls, fx.codex.calls)
+	}
+}
+
+// 正在显示的是过期数字（latest 失败、good 还有卡）时，重置成功也要把用户
+// 看得到的那份卡数扣掉：否则 toast 说已重置，卡片仍是旧张数，可以再消费一次。
+func TestCodexResetSpendsCreditOnTheStaleGoodAnswer(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	good := okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	good = windowUsed(good, 0, 50)
+	good.ResetCredits = &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"}
+	failed := aiusage.Quota{Tool: aiusage.ToolCodex, Status: aiusage.QuotaFailed, Err: "offline", FetchedAt: (*fx.now).Add(time.Minute)}
+	st := fx.f.quotaState(aiusage.ToolCodex)
+	st.good, st.latest = good, failed
+	fx.f.spendLocalResetCredit()
+	if st.good.ResetCredits == nil || st.good.ResetCredits.Count != 1 {
+		t.Fatalf("the shown count = %+v, want 1 after the reset", st.good.ResetCredits)
+	}
+	if st.latest.ResetCredits != nil {
+		t.Fatalf("the failed answer grew credits out of nowhere: %+v", st.latest.ResetCredits)
+	}
+	// 同一份答案（同一个指针）只扣一次。
+	shared := okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	shared = windowUsed(shared, 0, 50)
+	shared.ResetCredits = &aiusage.ResetCredits{Count: 3, FirstID: "cr-2"}
+	st.good, st.latest = shared, shared
+	fx.f.spendLocalResetCredit()
+	if st.good.ResetCredits == nil || st.good.ResetCredits.Count != 2 {
+		t.Fatalf("a shared answer was spent twice: %+v", st.good.ResetCredits)
+	}
+}
+
+// 确认重置时有一次刷新在途，随后 consume 失败：那次刷新的答案被 minSeq
+// 丢掉，Codex 不能一直显示「正在刷新」，下一次手动刷新必须发得出去。
+func TestCodexResetFailureReleasesTheInFlightRefresh(t *testing.T) {
+	fx := newUsageFixture(t, true)
+	flush := fx.queueWork()
+	q := okQuota(aiusage.ToolCodex, "Plus", *fx.now)
+	q = windowUsed(q, 0, 50)
+	q.ResetCredits = &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"}
+	st := fx.f.quotaState(aiusage.ToolCodex)
+	st.latest, st.good = q, q
+	st.busy, st.attemptAt, st.seq = true, *fx.now, 7
+	fx.f.deps.UseCodexReset = func(context.Context) (aiusage.ResetOutcome, error) {
+		return aiusage.ResetOutcome{}, errors.New("network is down")
+	}
+	fx.f.requestUseCodexReset()
+	fx.f.confirmUseCodexReset()
+	flush()
+	if fx.f.codexResetBusy {
+		t.Fatal("the consume guard outlived its failure")
+	}
+	if st.busy || !st.attemptAt.IsZero() {
+		t.Fatalf("the dropped refresh still looks in flight (busy=%v, attemptAt=%v)", st.busy, st.attemptAt)
+	}
+	before := fx.codex.calls
+	fx.f.requestRefresh()
+	flush()
+	if fx.codex.calls != before+1 {
+		t.Fatalf("the manual refresh did not reach Codex (%d calls, want %d)", fx.codex.calls, before+1)
+	}
+}

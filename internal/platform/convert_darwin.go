@@ -593,12 +593,12 @@ func ImagesToPDF(srcs []string, dst string) (err error) {
 	return nil
 }
 
-// RecognizeText runs Vision text recognition (accurate level, languages
+// recognizeText runs Vision text recognition (accurate level, languages
 // zh-Hans/zh-Hant/en-US, language correction on) on the upright image and
 // returns the recognized lines in reading order — top to bottom, then
 // left to right within a row. No recognized text yields (nil, nil).
-// Safe to call on any goroutine.
-func RecognizeText(src string) (lines []string, err error) {
+// Callers use RecognizeText, which serializes every request.
+func recognizeText(src string) (lines []string, err error) {
 	if err := loadConvert(); err != nil {
 		return nil, err
 	}

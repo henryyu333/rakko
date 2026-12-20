@@ -22,6 +22,13 @@ import (
 // FileName is the preferences file inside the data directory.
 const FileName = "settings.json"
 
+// RetentionChoices are the periods offered in the menu-bar and settings
+// menus; 0 (keep everything) is offered separately by the callers.
+var RetentionChoices = []int{1, 7, 30}
+
+// ClipboardLimits are the unpinned text limits offered in the menus.
+var ClipboardLimits = []int{30, 100, 300}
+
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // Settings are the user-adjustable preferences. Every field must have its

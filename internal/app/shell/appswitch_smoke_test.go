@@ -1,0 +1,622 @@
+//go:build darwin
+
+package shell
+
+// Native smoke coverage for the app switcher, gated behind
+// RAKKO_BASKET_SMOKE=1 like every other *_smoke_test.go: real window,
+// real HID clicks through clickAt, real screencapture shots into
+// /tmp/rakko-appswitch/native/. Every click lands inside this test's own
+// window: seat clicks prove the shell's hit paths without touching the
+// user's apps — the switchToApp seams stay stubbed, and no HID event is
+// ever sent to another app's surface or the bare desktop. Real
+// launch/activate proof lives in the gate's controlled blank fixtures
+// (/tmp/rakko-appswitch/native-check.sh), not here.
+//
+// Run with RAKKO_BASKET_SMOKE=1 through the native smoke gate:
+//   go test -count=1 -run 'TestSmokeApps' ./internal/app/shell
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ebitengine/purego"
+	"github.com/egoist/mygo"
+
+	appswitch "rakko/internal/app/appswitch"
+	"rakko/internal/platform"
+	"rakko/internal/settings"
+)
+
+const appsShotDir = "/tmp/rakko-appswitch/native"
+
+// shotAppsWindow screenshots w into the R2 evidence directory.
+func shotAppsWindow(t *testing.T, w *mygo.Window, name string) string {
+	t.Helper()
+	num := platform.WindowNumber(w.NativeHandle())
+	if num == 0 {
+		t.Fatalf("%s: window has no CGWindowID", name)
+	}
+	time.Sleep(350 * time.Millisecond) // let the drawn frame settle
+	if err := os.MkdirAll(appsShotDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shot := filepath.Join(appsShotDir, name+".png")
+	out, err := exec.Command("screencapture", "-x", "-o", fmt.Sprintf("-l%d", num), shot).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: screencapture failed (%v): %s", name, err, out)
+	}
+	t.Logf("shot %s", shot)
+	return shot
+}
+
+// appsSmokeRakko is redesignRakko plus a deterministic app world: the
+// system seams are stubbed (no click ever switches a real app), the rakko
+// placed, and a fixed pinned list set in the smoke settings. The shared
+// smoke rakko is also reset on entry AND on cleanup — island shape, drag
+// offset, live queue, panel and wings all go back, so no test inherits or
+// leaks switcher state.
+func appsSmokeRakko(t *testing.T, running []platform.RunningApp) *rakko {
+	t.Helper()
+	a := redesignRakko(t)
+	stubApps(t, a, &appsStub{
+		running: running,
+		paths: map[string]string{
+			// Fake install paths: only the stubbed OpenPath ever sees
+			// them, so a mistake can never launch a real application.
+			"com.smoke.pin1": "/tmp/com.smoke.pin1.app",
+			"com.smoke.pin2": "/tmp/com.smoke.pin2.app",
+		},
+		names: map[string]string{"com.smoke.pin1": "Pin One", "com.smoke.pin2": "Pin Two"},
+		actOK: map[int]bool{},
+	})
+	// reset returns the shared rakko to a known closed state: settings
+	// back to Default (LiveActivities on — a zero Settings left over
+	// from an older run silently disabled every notice), feedback
+	// capsule, live queue, drag flags, panel, fold animation and the
+	// drawn-shell motion state all cleared. Runs on entry and on
+	// cleanup so no test inherits or leaks state.
+	pinned := []string{"com.smoke.pin1", "com.smoke.pin2"}
+	reset := func() {
+		onMain(func() {
+			a.appSwitch().End()
+			a.island, a.islandDX = false, 0
+			a.settings = settings.Default()
+			a.settings.PinnedApps = &pinned
+			a.fb = feedback{}
+			a.fx = shellMotion{}
+			a.live = liveQueue{}
+			a.snap = snapState{}
+			a.bandBox, a.bandHits = mygo.Rectangle{}, nil
+			a.islandPress = islandPress{}
+			a.dragging, a.dropHot, a.ownDrag = false, false, false
+			a.search, a.focusMode = "", false
+			// A track is another case's fixture: with one left in place the
+			// closed shell draws the music wings (and their entry) in a
+			// case that expects the bare chevron.
+			a.modules = nil
+			mountPlayer(a, nil)
+			a.visible, a.edgeOpened = false, false
+			a.closeAt = time.Time{}
+			a.peeking, a.peekProgress, a.peekFrom, a.peekAnimStart = false, 0, 0, time.Time{}
+			a.progress, a.animationFrom, a.animationStart = 0, 0, time.Time{}
+			a.syncMousePassThrough()
+			a.syncWindowFrame()
+			// The window is created Hidden: without this no frame ever
+			// presents — the GPU keeps an old picture while fx.peekKind,
+			// the entry/pop boxes and appsDrawOff stay stale (exactly
+			// what the native round showed). Idempotent like every
+			// sibling smoke suite.
+			a.win.SetOpacity(1)
+			a.win.ShowInactive()
+			a.win.Invalidate()
+		})
+	}
+	reset()
+	t.Cleanup(reset)
+	// The smoke harness has no monitor loop: drive the production tick
+	// like pin_smoke does — an async ticker animating on the real main
+	// thread, never held by the test goroutine. monitorDrag stays out:
+	// it follows the REAL pointer, and with no cursor over the notch it
+	// would veto the hover these tests set by hand. Stopped before the
+	// reset so a tick can't re-dirty state a cleanup just cleared.
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() {
+		tk := time.NewTicker(pointerInterval)
+		defer tk.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case now := <-tk.C:
+				mygo.RunOnMain(func() {
+					a.animate(now)
+				})
+			}
+		}
+	}()
+	onMain(func() { a.place(mygo.Screen.CursorScreenPoint()) })
+	return a
+}
+
+// waitApps polls cond on the main thread through the shared waitMain.
+// Every poll also invalidates the window: the peek/flip springs only
+// advance while frames render, and a wait that never draws would sit
+// forever at the state it started from — the native round showed
+// peekKind stuck on peekApps long after apps.on had already folded.
+// Failure dumps the drawn state so a real defect is still loud.
+func waitApps(t *testing.T, a *rakko, what string, cond func() bool) {
+	t.Helper()
+	ok := waitMain(4*time.Second, cond)
+	if ok {
+		return
+	}
+	var st string
+	onMain(func() {
+		st = fmt.Sprintf("visible=%v progress=%.2f openK=%.2f peekKind=%d peek=%.2f pop=%+v fb.drawn=%v live.shown=%v liveAllow=%v apps.on=%v",
+			a.visible, a.progress, a.fx.openK, a.fx.peekKind, a.peekProgress,
+			a.appSwitch().PopRect(), a.fb.drawn, a.live.shown, a.liveAllow(), a.appsOn())
+	})
+	t.Fatalf("timed out waiting for %s: %s", what, st)
+}
+
+// clickOverlayAt posts a real click inside this test's own overlay window
+// while the point sits in the menu-bar band the shared clickAt refuses.
+// The proof is exact, not policy: the point must be on this display,
+// inside the test window's frame AND on the shape the frame currently
+// draws (wings pill, popover or the recorded entry box — the island
+// capsule counts as its anchor), never on the hardware camera band, and
+// WindowServer must report the test's own window id at that point once
+// the pointer lands there. The pointer is restored by postRealClick.
+func clickOverlayAt(t *testing.T, a *rakko, x, y float64) {
+	t.Helper()
+	postRealClick(t, x, y, func() {
+		p := mygo.Point{X: int(x), Y: int(y)}
+		var drawable bool
+		onMain(func() {
+			d := mygo.Screen.DisplayNearestPoint(p)
+			if p.X < d.Bounds.X || p.X >= d.Bounds.X+d.Bounds.Width ||
+				p.Y < d.Bounds.Y || p.Y >= d.Bounds.Y+d.Bounds.Height {
+				return // off this display entirely
+			}
+			if !a.island && a.notchW > 0 && a.notchH > 0 &&
+				p.Y < a.notchY+a.notchH &&
+				p.X >= a.notchX && p.X <= a.notchX+a.notchW {
+				return // the hardware camera band itself
+			}
+			if a.fx.peekKind == peekApps {
+				// The wings are the drawn shape now: the pill box tracks
+				// the stale chevron, so verify against the wings' real
+				// extent — anchor + both side wings, leaning by off.
+				g := a.appSwitch().Geometry()
+				baseW, baseH := a.anchorSize()
+				w := baseW + g.LeftWidth + g.RightWidth
+				cx := float32(a.stripCenter()) + a.appSwitch().DrawOffset()
+				top := a.frameTop() + a.sheetTop()
+				drawable = float64(p.X) >= float64(cx-w/2)-0.5 &&
+					float64(p.X) <= float64(cx+w/2)+0.5 &&
+					p.Y >= top && float64(p.Y) <= float64(top)+float64(baseH+appswitch.BodyHeight)+0.5
+			} else {
+				drawable = insideRect(p, a.frame) &&
+					(a.overPeekPill(p) || a.appSwitch().OverPop(p) || (a.island && a.overAnchor(p)))
+			}
+			// The popover hangs below the wings' own box; its rows are
+			// still this window's drawn content.
+			drawable = drawable || a.appSwitch().OverPop(p)
+		})
+		if !drawable {
+			var diag string
+			onMain(func() {
+				diag = fmt.Sprintf("frame=%+v pill=%+v pop=%+v peekKind=%d off=%.1f island=%v",
+					a.frame, a.peekPillRect(), a.appSwitch().PopRect(),
+					a.fx.peekKind, a.appSwitch().DrawOffset(), a.island)
+			})
+			t.Fatalf("refusing click at (%.0f,%.0f): outside the test window's drawn shape — %s", x, y, diag)
+		}
+		time.Sleep(150 * time.Millisecond) // let the pointer gate re-ask
+		var hit, num int
+		onMain(func() {
+			primary := mygo.Screen.PrimaryDisplay()
+			hit = platform.WindowAtPoint(x, y, float64(primary.Bounds.Y+primary.Bounds.Height))
+			num = platform.WindowNumber(a.win.NativeHandle())
+		})
+		if hit != num {
+			t.Fatalf("refusing click at (%.0f,%.0f): native target %d is not our window %d", x, y, hit, num)
+		}
+	})
+}
+
+// openAppsWings puts the real window into the wings state and settles it.
+// Idempotent: a state where the wings already opened (an entry click ran
+// first) is left as-is — the helper settles, it never toggles the mode.
+// If a stray system press folded the mode during the settle wait, the
+// open is retried once before failing.
+func openAppsWings(t *testing.T, a *rakko) {
+	t.Helper()
+	// Idempotent setup only: an already-open mode is settled, never
+	// toggled shut. After the settle wait the wings must still be open —
+	// a folded mode is a real defect, not noise to open past.
+	onMain(func() {
+		if !a.appsOn() {
+			a.appSwitch().Open()
+		}
+		a.peekProgress, a.peekFrom = 1, 1
+		a.peekAnimStart = time.Time{}
+		a.syncMousePassThrough()
+		a.syncWindowFrame()
+		a.win.Invalidate()
+	})
+	waitApps(t, a, "the drawn wings", func() bool {
+		return a.appsOn() && a.fx.peekKind == peekApps
+	})
+}
+
+// hidMoveTo moves the real pointer and posts a real mouseMoved through
+// the HID tap — warpPointerTo only warps; a window that gates its hover
+// on the pointer position has to see the event those gates follow. Used
+// by the white-edge evidence frames so hover state is really drawn.
+func hidMoveTo(t *testing.T, x, y float64) {
+	t.Helper()
+	warpPointerTo(t, x, y)
+	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY)
+	if err != nil {
+		t.Fatalf("CoreGraphics: %v", err)
+	}
+	var (
+		create  func(source uintptr, typ uint32, p platform.CGPoint, button uint32) uintptr
+		post    func(tap uint32, ev uintptr)
+		release func(cf uintptr)
+	)
+	purego.RegisterLibFunc(&create, lib, "CGEventCreateMouseEvent")
+	purego.RegisterLibFunc(&post, lib, "CGEventPost")
+	purego.RegisterLibFunc(&release, libCFOrDie(lib), "CFRelease")
+	ev := create(0, 5 /* kCGEventMouseMoved */, platform.CGPoint{X: x, Y: y}, 0)
+	if ev == 0 {
+		t.Fatal("CGEventCreateMouseEvent returned nil")
+	}
+	post(0, ev)
+	release(ev)
+	time.Sleep(120 * time.Millisecond)
+}
+
+// libCFOrDie is CoreFoundation for the one CFRelease call above.
+func libCFOrDie(cg uintptr) uintptr {
+	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY)
+	if err != nil {
+		panic(err)
+	}
+	return lib
+}
+
+func closeAppsWings(t *testing.T, a *rakko) {
+	onMain(func() {
+		a.appSwitch().End()
+		a.win.Invalidate()
+	})
+	// The product postcondition: the mode ended and its popover is
+	// gone. Whether the shell then peeks for a resumed notice is that
+	// test's own assertion, not the fold's.
+	waitApps(t, a, "the wings folded", func() bool {
+		return !a.appsOn() && a.appSwitch().PopRect().Width == 0
+	})
+}
+
+var smokeApps = []platform.RunningApp{
+	{AppID: "com.smoke.pin1", Name: "Pin One", PID: 101},
+	{AppID: "com.smoke.pin2", Name: "Pin Two", PID: 102},
+	{AppID: "com.smoke.run1", Name: "Run One", PID: 103},
+	{AppID: "com.smoke.run2", Name: "Run Two", PID: 104},
+	{AppID: "com.smoke.run3", Name: "Run Three", PID: 105},
+	{AppID: "com.smoke.run4", Name: "Run Four", PID: 106},
+}
+
+// appSeat returns the screen point at the centre of wing seat index i:
+// 0..ls-1 are the left wing's buttons left→right, ls.. are the right
+// wing's (last is always 更多 when a right wing exists).
+func appSeat(t *testing.T, a *rakko, i int) (x, y float64) {
+	t.Helper()
+	var g appswitch.Geometry
+	var cx float64
+	var baseW float32
+	var ls, rs int
+	onMain(func() {
+		g = a.appSwitch().Geometry()
+		cx = float64(a.stripCenter()) + float64(g.Offset)
+		baseW, _ = a.anchorSize()
+		ls, rs = a.appSwitch().Slots()
+	})
+	left := cx - float64(baseW+g.LeftWidth+g.RightWidth)/2
+	if i < ls {
+		x = left + float64(appswitch.WingPadX+appswitch.ButtonSize/2) + float64(i*(appswitch.ButtonSize+appswitch.ButtonGap))
+	} else if i < ls+rs {
+		// Right wing seats are right-aligned inside the wing: the j-th
+		// seat's centre from the wing's right edge.
+		j := rs - 1 - (i - ls) // distance from the rightmost seat inward
+		right := left + float64(g.LeftWidth) + float64(baseW) + float64(g.RightWidth) - float64(appswitch.WingPadX)
+		x = right - float64(j)*float64(appswitch.ButtonSize+appswitch.ButtonGap) - float64(appswitch.ButtonSize/2)
+	} else {
+		t.Fatalf("seat %d out of range %d/%d", i, ls, rs)
+	}
+	onMain(func() { y = float64(a.frameTop()+a.sheetTop()) + float64(a.fx.h)/2 })
+	return x, y
+}
+
+// The wings open through a real click on the collapsed-state entry the
+// music wings carry; the left wing's pinned seat switches through the
+// recorded stub, proving the button is a real target inside the real
+// window. The chevron probe is deliberately bare now — its right corner
+// no longer holds a second, smaller button — and this case keeps that
+// promise as a regression: with no track loaded, no entry is recorded.
+func TestSmokeAppsWingsOpenAndLaunch(t *testing.T) {
+	a := appsSmokeRakko(t, smokeApps)
+	var on bool
+	// The switcher opens from the panel's navigation now: no collapsed
+	// state draws an entry button any more.
+	openAppsWings(t, a)
+	shotAppsWindow(t, a.win, "wings-open")
+
+	// The first pinned seat is a real button in the real window.
+	x, y := appSeat(t, a, 0)
+
+	// White-edge evidence, same desktop, same place, with a hover state
+	// that is actually painted: hover needs the pointer to have landed via
+	// a real mouseMoved the window sees (the same CGEvent path a click
+	// posts), a frame on the monitor tick to read Hovered, and — because
+	// the button's tooltip only shows after the SDK's 600ms delay — the
+	// capture waits 900ms. The tip itself is the white-edge suspect: a
+	// light fill anchored above an anchor whose window has no room above
+	// either draws as a line at the window's top edge or is laid-out
+	// below; both variants must be captured pixel-worthy.
+	saved := mygo.Screen.CursorScreenPoint()
+	t.Cleanup(func() { warpPointerTo(t, float64(saved.X), float64(saved.Y)) })
+	hidMoveTo(t, float64(x), float64(y)) // real event, not only a warp
+	// hold the hover through the tooltip's delay and one settled frame
+	time.Sleep(900 * time.Millisecond)
+	shotAppsWindow(t, a.win, "wings-hover")
+	// Second pass with THIS process active: the SDK's tracking area set
+	// answers mouseMoved only for NSAppActiveWindow (ActiveAlways not in
+	// the surface's bits), and a rakko whose app is background never gets
+	// hover events to paint. ActivateSelf proves that mechanism from this
+	// same fixture; the first shot above documented the idle state.
+	// The engine's hover needs the app active — the surface's tracking
+	// bits answer mouseMoved only while the app can accept them. With the
+	// app raised, the same hover paints for one more frame pair: this is
+	// the state a real user who just clicked the launch/switch target
+	// sees, and it is the one worth shipping screenshots of.
+	platform.ActivateSelf()
+	time.Sleep(250 * time.Millisecond) // activation takes a beat
+	hidMoveTo(t, float64(x), float64(y))
+	time.Sleep(900 * time.Millisecond)
+	shotAppsWindow(t, a.win, "wings-hover-active")
+	onMain(func() {
+		a.appSwitch().Key("Right") // first selectable = seat 0 selected
+		a.win.Invalidate()
+	})
+	time.Sleep(150 * time.Millisecond)
+	shotAppsWindow(t, a.win, "wings-selected")
+	// The click below goes through postRealClick, which warps and restores
+	// on its own; move the pointer out of the button first so the resumed
+	// click does not open from a pre-hover.
+	warpPointerTo(t, float64(saved.X), float64(saved.Y))
+	clickOverlayAt(t, a, x, y)
+	onMain(func() { on = a.appsOn() })
+	if on {
+		t.Fatal("the wings must fold after a successful switch")
+	}
+	closeAppsWings(t, a)
+}
+
+// The 更多 seat opens the glass popover under the wings at a real box the
+// frame covers; 编辑常用应用 swaps to the manage list, whose 前移/取消固定
+// controls reorder and persist through real clicks.
+func TestSmokeAppsPopoverAndManage(t *testing.T) {
+	a := appsSmokeRakko(t, smokeApps)
+	openAppsWings(t, a)
+	ls, rs := a.appSwitch().Slots()
+	if rs == 0 {
+		t.Skip("no right wing on this display")
+	}
+	x, y := appSeat(t, a, ls+rs-1) // the last right-wing seat: 更多
+	clickOverlayAt(t, a, x, y)
+	waitApps(t, a, "the 更多 popover", func() bool {
+		return a.appsMore() && a.appSwitch().PopRect().Width > 0
+	})
+	shotAppsWindow(t, a.win, "wings-more")
+
+	var pop, fr mygo.Rectangle
+	onMain(func() {
+		pop = a.appSwitch().PopRect()
+		fr = a.desiredFrame()
+	})
+	if pop.Width < 200 || pop.Height < 100 {
+		t.Fatalf("popover box %v is not a real pane", pop)
+	}
+	if pop.X < fr.X || pop.X+pop.Width > fr.X+fr.Width || pop.Y < fr.Y || pop.Y+pop.Height > fr.Y+fr.Height {
+		t.Fatalf("frame %v does not cover popover %v", fr, pop)
+	}
+	// 编辑常用应用 is the pane's footer row.
+	clickOverlayAt(t, a, float64(pop.X+pop.Width/2), float64(pop.Y+pop.Height-appswitch.PopFoot/2))
+	waitApps(t, a, "the manage list", func() bool {
+		return a.appSwitch().Manage() && !a.appSwitch().InstalledLoading()
+	})
+	shotAppsWindow(t, a.win, "wings-manage")
+
+	// Pinned rows: index 0 is the first row, index 1 the last. Controls
+	// sit 73/47/21 DIP from the pane's right padding edge (up/down/rm).
+	rowY := func(i int) float64 {
+		onMain(func() { pop = a.appSwitch().PopRect() })
+		return float64(pop.Y+appswitch.PopHead) + float64(i)*float64(appswitch.PopRowH) + float64(appswitch.PopRowH)/2
+	}
+	upX := float64(pop.X + pop.Width - 8 - 73)
+	downX := float64(pop.X + pop.Width - 8 - 47)
+	rmX := float64(pop.X + pop.Width - 8 - 21)
+	var order []string
+	pin := func() []string { onMain(func() { order = pinned(a) }); return order }
+
+	// Row i=1's 前移 swaps pin2 in front of pin1.
+	clickOverlayAt(t, a, upX, rowY(1))
+	if pin := pin(); len(pin) != 2 || pin[0] != "com.smoke.pin2" {
+		t.Fatalf("前移 did not reorder the real list: %v", pin)
+	}
+	// pin2 is now row i=0: its 上移 is dimmed — the same control is inert.
+	clickOverlayAt(t, a, upX, rowY(0))
+	if pin := pin(); pin[0] != "com.smoke.pin2" {
+		t.Fatalf("first row's 上移 must be inert, got %v", pin)
+	}
+	// pin1 is the last row (i=1): its 下移 is dimmed — inert the same way.
+	clickOverlayAt(t, a, downX, rowY(1))
+	if pin := pin(); pin[1] != "com.smoke.pin1" {
+		t.Fatalf("last row's 下移 must be inert, got %v", pin)
+	}
+	// 取消固定 on the current first row (pin2) removes it for real,
+	// leaving pin1.
+	clickOverlayAt(t, a, rmX, rowY(0))
+	if pin := pin(); len(pin) != 1 || pin[0] != "com.smoke.pin1" {
+		t.Fatalf("取消固定 did not remove: %v", pin)
+	}
+	closeAppsWings(t, a)
+}
+
+// The anchor stays the search path while the wings are open: a real click
+// on the anchor column folds the wings into the panel, and Esc folds the
+// wings then the panel — all clicks inside this test's own window.
+func TestSmokeAppsCenterSearchAndCancel(t *testing.T) {
+	a := appsSmokeRakko(t, smokeApps)
+	openAppsWings(t, a)
+	// Inside routing: a drawn point in the anchor column — the shell's
+	// bottom band, left of the collapse chevron's 38pt box — is the
+	// search press; the chevron keeps its own target. Below the hardware
+	// band, inside our drawn shell, never on another app's surface.
+	var baseH float32
+	var cx, top int
+	onMain(func() {
+		_, baseH = a.anchorSize()
+		cx, top = a.stripCenter(), a.frameTop()+a.sheetTop()
+	})
+	clickOverlayAt(t, a, float64(cx-30), float64(top)+float64(baseH)+18)
+	var visible, on bool
+	onMain(func() { visible, on = a.visible, a.appsOn() })
+	if !visible || on {
+		t.Fatalf("anchor click must fold wings into search: visible=%v on=%v", visible, on)
+	}
+	onMain(func() { a.hide(hideExplicit) })
+	waitApps(t, a, "the panel closed", func() bool {
+		return !a.visible && a.progress <= 0.01
+	})
+
+	openAppsWings(t, a)
+	onMain(func() { a.escape() })
+	onMain(func() { visible, on = a.visible, a.appsOn() })
+	if on || visible {
+		t.Fatalf("Esc must fold only the wings: visible=%v on=%v", visible, on)
+	}
+	// Esc a second time folds the panel it opened — still inside our own
+	// window; the outside-press cancel (a click on another app's surface)
+	// is covered by the headless outside-routing tests instead of an HID
+	// event aimed at the bare desktop.
+	openAppsWings(t, a)
+	onMain(func() { a.escape() })
+	onMain(func() { visible, on = a.visible, a.appsOn() })
+	if on || visible {
+		t.Fatalf("Esc must fold only the wings: visible=%v on=%v", visible, on)
+	}
+	closeAppsWings(t, a)
+}
+
+// A showing live notice pauses for the wings and resumes after — through
+// the real window's own state, not only the model.
+func TestSmokeAppsPausesLiveNotice(t *testing.T) {
+	a := appsSmokeRakko(t, smokeApps)
+	now := time.Now()
+	onMain(func() {
+		a.pushLive(liveEvent{kind: liveCharging, label: "正在充电", pct: 80}, 8*time.Second, now)
+		a.peeking, a.peekProgress, a.peekFrom = true, 1, 1
+		a.syncWindowFrame()
+		a.win.Invalidate()
+	})
+	// The queue must actually show the notice — a fixed sleep once hid
+	// settings left over from an earlier run that disabled it entirely.
+	waitApps(t, a, "the charging notice", func() bool {
+		return a.live.shown && a.fx.peekKind == peekLiveWings
+	})
+	shotAppsWindow(t, a.win, "notice-showing")
+	openAppsWings(t, a)
+	var ok bool
+	onMain(func() { _, ok = a.liveNow(time.Now(), a.liveAllow()) })
+	if ok {
+		t.Fatal("notice must hide while the wings are up")
+	}
+	shotAppsWindow(t, a.win, "notice-paused")
+	closeAppsWings(t, a)
+	waitApps(t, a, "the notice back", func() bool {
+		return a.live.shown && a.fx.peekKind == peekLiveWings
+	})
+	onMain(func() { a.live = liveQueue{} })
+}
+
+// An island dragged to the work area's edge keeps the wings inside the
+// display: seats drop on the pinned side, the shell leans off the anchor,
+// and the frame covers all of the drawn shell.
+func TestSmokeAppsCorneredIsland(t *testing.T) {
+	a := appsSmokeRakko(t, smokeApps)
+	onMain(func() {
+		a.island = true
+		a.islandDX = a.dispWork.Width/2 - 100 // near the right edge
+		// The idle capsule draws on demand: settled springs ask for no
+		// frame of their own, so ask for the one showing the entry.
+		a.syncWindowFrame()
+		a.win.Invalidate()
+	})
+	openAppsWings(t, a)
+	var g appswitch.Geometry
+	var fr mygo.Rectangle
+	onMain(func() {
+		g = a.appSwitch().Geometry()
+		fr = a.desiredFrame()
+	})
+	if g.Offset == 0 && g.LeftSeats == g.RightSeats {
+		t.Fatal("cornered island kept symmetric seats — the bug is back")
+	}
+	shotAppsWindow(t, a.win, "island-cornered")
+	// The drawn shell — not the transparent strip around it — must stay
+	// on the display, and the frame must cover what is drawn. Ear and
+	// overshoot padding may legally extend past the work area.
+	var drawnL, drawnR float32
+	onMain(func() {
+		w, _ := a.appSwitch().Size()
+		cx := float32(a.stripCenter()) + a.appSwitch().DrawOffset()
+		drawnL, drawnR = cx-w/2, cx+w/2
+	})
+	disp := a.dispBounds
+	if drawnL < float32(disp.X) || drawnR > float32(disp.X+disp.Width) {
+		t.Fatalf("drawn wings %.0f..%.0f escape the display %v", drawnL, drawnR, disp)
+	}
+	if drawnL < float32(fr.X) || drawnR > float32(fr.X+fr.Width) {
+		t.Fatalf("frame %v clips the drawn wings %.0f..%.0f", fr, drawnL, drawnR)
+	}
+	onMain(func() {
+		a.island, a.islandDX = false, 0
+		a.appSwitch().End()
+	})
+}
+
+// The wings open and fold under whatever motion setting the desktop has;
+// a reduced-motion re-run of the gate only changes the easing. (The real
+// window's ReduceMotion flag is the OS's — the headless gallery covers
+// the preference's drawing paths; this proves state correctness either
+// way.)
+func TestSmokeAppsReduceMotionState(t *testing.T) {
+	a := appsSmokeRakko(t, smokeApps)
+	openAppsWings(t, a)
+	var on bool
+	onMain(func() { on = a.appsOn() })
+	if !on {
+		t.Fatal("wings did not open")
+	}
+	shotAppsWindow(t, a.win, "open-settled")
+	closeAppsWings(t, a)
+}

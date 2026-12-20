@@ -52,11 +52,12 @@ const (
 // own MaxImageDimension is the harder limit for the installed language.
 const recognizeMaxSide = 6144
 
-// RecognizeText runs the system OCR engine on the upright image at src and
+// recognizeText runs the system OCR engine on the upright image at src and
 // returns the recognized lines in reading order. No recognized text yields
 // (nil, nil). A machine without a recognizer language pack reports an error
-// naming the missing feature.
-func RecognizeText(src string) (lines []string, err error) {
+// naming the missing feature. Callers use RecognizeText, which serializes
+// every request.
+func recognizeText(src string) (lines []string, err error) {
 	err = wiApartment(func() error {
 		img, e := decodeImage(src)
 		if e != nil {

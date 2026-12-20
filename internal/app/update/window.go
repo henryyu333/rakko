@@ -1,0 +1,447 @@
+package update
+
+// The Sparkle-style update window: one titled window that shows every face
+// of an update — the found version with its notes, the download, the
+// ready-to-restart state, and the results of a manual check (up to date,
+// failed). A manual check always opens it (starting on the short-lived
+// 正在检查更新 face); an automatic check opens the found face only when the
+// version was neither skipped nor deferred and UpdateAutoInstall is off.
+// The window follows the system appearance: two palettes, one like the
+// Settings window's dark chrome and one in system light, picked per frame
+// from c.Theme().Dark so flipping the appearance repaints without a
+// rebuild.
+//
+// Window management (open/close/keyboard handover) lives in updater.go
+// with the rest of the update state; this file owns how the window looks
+// and the small pure helpers around it.
+
+import (
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"rakko/internal/icons"
+	"rakko/internal/l10n"
+	"rakko/locales"
+)
+
+const (
+	updateFoundW   = 520
+	updateFoundH   = 420
+	updateFoundMin = 420 - 224 // found without notes: no 206pt card and its 18pt gap
+	updateSmallW   = 400
+	updateSmallH   = 146
+	updateBarH     = 28 // the self-drawn title strip under the traffic lights
+	updateNotesH   = 206
+	// updateWindowsTitleExtra is the page's title strip on Windows before
+	// the view has measured one: mygo's caption row defaults to 32 DIP
+	// where the faces budget the macOS strip (28). The first frame
+	// replaces the guess with the measured height (updateTitleExtra).
+	updateWindowsTitleExtra = 4
+)
+
+// updateTitleExtra is the page points the Windows caption row adds over
+// the faces' updateBarH budget: the measured title bar height once the
+// view has drawn, the documented default until then. Zero on any height
+// at or under the budget.
+func updateTitleExtra(titleBarH float32) int {
+	if titleBarH <= 0 {
+		return updateWindowsTitleExtra
+	}
+	return max(0, int(math.Ceil(float64(titleBarH)))-updateBarH)
+}
+
+// updateStage is which face the update window shows.
+type updateStage int
+
+const (
+	updateStageChecking updateStage = iota
+	updateStageFound
+	updateStageDownloading
+	updateStageReady
+	updateStageLatest
+	updateStageFailed
+)
+
+// updatePalette is one appearance's colors, assembled after the design's
+// .theme-dark / .theme-light variables (design/explore/update/index.html).
+type updatePalette struct {
+	win, bar, barEdge     ui.Color
+	ink, ink2, ink3       ui.Color
+	card, cardEdge, dot   ui.Color
+	ctl, ctlHover, ghost  ui.Color
+	boxBg, boxEdge, track ui.Color
+	accent, danger        ui.Color
+	btnRadius             float32 // 7 in dark, a capsule in light
+	btnPadX               float32
+}
+
+var (
+	updateDark = updatePalette{
+		win: updatePanel, bar: ui.Hex("#17181B"), barEdge: ui.RGBA(255, 255, 255, 0.07),
+		ink: ink, ink2: ink2, ink3: ink3,
+		card: updateCard, cardEdge: setCardEdge, dot: ui.RGBA(245, 245, 247, 0.42),
+		ctl: setCtl, ctlHover: setCtlHover, ghost: fill1,
+		boxBg: setCtl, boxEdge: ui.RGBA(255, 255, 255, 0.22), track: ui.RGBA(255, 255, 255, 0.12),
+		accent: accent, danger: danger, btnRadius: 7, btnPadX: 14,
+	}
+	updateLight = updatePalette{
+		win: ui.Hex("#FFFFFF"), bar: ui.Hex("#F3F3F4"), barEdge: ui.RGBA(0, 0, 0, 0.12),
+		ink: ui.Hex("#1D1D1F"), ink2: ui.Hex("#55555A"), ink3: ui.Hex("#86868B"),
+		card: ui.Hex("#FFFFFF"), cardEdge: ui.Hex("#D9D9DE"), dot: ui.Hex("#97979D"),
+		ctl: ui.Hex("#F0F0F2"), ctlHover: ui.Hex("#E6E6E9"), ghost: ui.RGBA(0, 0, 0, 0.05),
+		boxBg: ui.Hex("#FFFFFF"), boxEdge: ui.Hex("#C9C9CE"), track: ui.Hex("#E3E3E7"),
+		accent: ui.Hex("#007AFF"), danger: ui.Hex("#D70015"), btnRadius: 999, btnPadX: 16,
+	}
+)
+
+// updatePal picks the palette of the current appearance.
+func updatePal(c *ui.Context) updatePalette {
+	if c.Theme().Dark {
+		return updateDark
+	}
+	return updateLight
+}
+
+// updateWindowTitle is the window's native title (Mission Control and
+// assistive technology read it) and the small faces' title-strip text.
+func (f *Feature) updateWindowTitle() string {
+	return updateWindowTitleIn(f.host.Loc(), f.updateWinStage)
+}
+
+// updateWindowTitleIn is updateWindowTitle's message-table form for the
+// view, which reads the window's own language.
+func updateWindowTitleIn(l locales.Messages, stage updateStage) string {
+	switch stage {
+	case updateStageDownloading, updateStageReady:
+		return l.UpdateUpdatingWindowTitle()
+	default:
+		return l.UpdateWindowTitle()
+	}
+}
+
+// updateView is the window's whole content, rebuilt every frame.
+func (f *Feature) updateView(c *ui.Context) {
+	l := l10n.Loc(c)
+	p := updatePal(c)
+	if f.updateWin != nil {
+		c.OnShortcut(0, ui.KeyEscape, f.updateEscape)
+		c.OnShortcut(ui.Cmd, ui.KeyW, func() { f.closeUpdateWindow() })
+	}
+	root := ui.Column(c.Key("win")).Fill().Background(p.win)
+	root.Children(func() {
+		f.updateBar(c, l, p)
+		if f.updateWinStage == updateStageFound {
+			f.updateFoundBody(c, l, p)
+		} else {
+			f.updateSmallBody(c, l, p)
+		}
+	})
+}
+
+// updateEscape is Esc on the window: while downloading it means cancel,
+// anywhere else it just closes.
+func (f *Feature) updateEscape() {
+	if f.updateWinStage == updateStageDownloading {
+		f.cancelUpdateInstall()
+		return
+	}
+	f.closeUpdateWindow()
+}
+
+// updateBar is the strip the AppKit traffic lights sit over (they are
+// positioned at TrafficLightPosition, inside it). It drags the window;
+// only the small faces carry a title, as the design draws it. On Windows
+// the strip is at least as tall as MyGo's caption controls, which take the
+// top-right corner of the page, and the title starts at the left: there
+// are no lights to leave room for.
+func (f *Feature) updateBar(c *ui.Context, l locales.Messages, p updatePalette) {
+	height := float32(updateBarH)
+	if l10n.ForWindows {
+		height = max(height, c.TitleBar().Height)
+		if extra := updateTitleExtra(c.TitleBar().Height); extra != updateTitleExtra(f.updateWinTitleH) {
+			// The caption row is taller (or shorter) than the height the
+			// window was opened with. Remember the measured one and fit the
+			// page to it once this frame is done — a resize from inside a
+			// frame would re-enter the layout that is drawing it.
+			f.updateWinTitleH = c.TitleBar().Height
+			f.seams.Schedule(func() {
+				if f.updateWin != nil {
+					f.updateSetStage(f.updateWinStage)
+				}
+			})
+		}
+	}
+	bar := ui.Row(c.Key("bar")).FillWidth().Height(height).
+		AlignItems(ui.Center).Padding(0, 20, 0, 20).Background(p.bar).DragWindow()
+	bar.Children(func() {
+		if f.updateWinStage != updateStageFound {
+			// The traffic lights float over this strip (20 in, three 12pt
+			// circles 8 apart); the title starts 14pt after them, as the
+			// design draws it.
+			if !l10n.ForWindows {
+				ui.Box(c.Key("lights")).Width(66)
+			}
+			ui.Text(c, updateWindowTitleIn(l, f.updateWinStage)).SingleLine().FontSize(13).FontWeight(600).TextColor(p.ink)
+		}
+	})
+	ui.Box(c.Key("bar-edge")).FillWidth().Height(0.5).Background(p.barEdge)
+}
+
+// updateIcon is the app icon at the size one face asks for, or nothing
+// when the icon is missing (dev builds without resources draw text only).
+func (f *Feature) updateIcon(c *ui.Context, size float32) {
+	if b := f.seams.AppIcon(); b != nil {
+		ui.Image(c.Key("icon"), b).Size(size, size).Fit(ui.Contain)
+	}
+}
+
+// updateFoundBody is the tall face: headline, one version sentence, the
+// notes card, the auto-install checkbox and the three actions.
+func (f *Feature) updateFoundBody(c *ui.Context, l locales.Messages, p updatePalette) {
+	if f.update == nil {
+		// The offer the face announced is gone (a background check found
+		// nothing new while the window was open): there is no version or
+		// notes left to draw.
+		return
+	}
+	ui.Column(c.Key("found")).Fill().Padding(18, 22, 20, 22).Children(func() {
+		ui.Row(c.Key("head")).Gap(16).Children(func() {
+			f.updateIcon(c, 56)
+			ui.Column(c.Key("head-txt")).Padding(1, 0, 0, 0).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, l.UpdateFoundTitle()).SingleLine().FontSize(15).FontWeight(600).TextColor(p.ink)
+				ui.Text(c, l.UpdateFoundBody(f.update.Version, f.seams.AppVersion())).
+					FontSize(13).TextColor(p.ink2).LineHeight(1.45).Padding(5, 0, 0, 0)
+			})
+		})
+		if strings.TrimSpace(f.update.Notes) != "" {
+			f.updateNotesCard(c, p)
+		}
+		f.updateAutoRow(c, l, p)
+		f.updateFoundButtons(c, l, p)
+	})
+}
+
+// updateNotesCard is the 206pt release-notes card: a scrolling Markdown
+// view that fades at its bottom edge while more content sits below.
+func (f *Feature) updateNotesCard(c *ui.Context, p updatePalette) {
+	box := ui.Column(c.Key("notes")).FillWidth().Height(updateNotesH).Margin(18, 0, 0, 0).
+		Radius(10).Background(p.card).Border(0.5, p.cardEdge).Clip()
+	box.Children(func() {
+		sc := ui.Scroll(c.Key("scroll")).Fill().TrackScroll(&f.updateNotes)
+		// While content continues below, fade the last 42pt to transparent —
+		// the same language as the clipboard page's scroll edge.
+		if f.updateNotes.MaxY > 1 {
+			black := ui.RGB(0, 0, 0)
+			sc.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: black, At: 0},
+				{Color: black, At: float32(updateNotesH-42-12) / updateNotesH},
+				{Color: ui.Transparent, At: float32(updateNotesH-12) / updateNotesH},
+			}})
+		}
+		sc.Children(func() {
+			ui.Column(c.Key("notes-pad")).FillWidth().Padding(12, 20, 12, 12).Children(func() {
+				markdown.View(c, f.update.Notes, f.updateMarkdownOptions(p))
+			})
+		})
+	})
+}
+
+// updateMarkdownOptions builds the release notes' look from the palette:
+// 12pt callout text in ink2, strong in ink, links in accent, and ### as a
+// small section name, the CHANGELOG's bilingual separator. Rebuilt per
+// frame, so an appearance change restyles the notes with the window.
+func (f *Feature) updateMarkdownOptions(p updatePalette) *markdown.Options {
+	th := markdown.DefaultTheme(ui.DarkTheme())
+	if !paletteIsDark(p) {
+		th = markdown.DefaultTheme(ui.LightTheme())
+	}
+	th.FontSize = 12
+	th.LineHeight = 1.6
+	th.Text, th.Muted = p.ink2, p.ink3
+	th.Link = p.accent
+	th.Strong, th.StrongWeight = p.ink, 600
+	th.Code, th.CodeBackground = p.ink, p.ghost
+	th.Headings[2] = markdown.HeadingStyle{Size: 0.92, Weight: 600, Color: p.ink3, Top: 0.85, Bottom: 0.4}
+	return &markdown.Options{Theme: th, OnLink: func(u string) { _ = f.seams.OpenExternal(u) }}
+}
+
+// paletteIsDark reports whether p is the dark set — the palettes are
+// package values, so comparing the window color is exact.
+func paletteIsDark(p updatePalette) bool { return p.win == updateDark.win }
+
+// updateAutoRow is the 以后自动下载并安装更新 checkbox: the setting's value,
+// unchecked by default, written through applySettings like every
+// preference.
+func (f *Feature) updateAutoRow(c *ui.Context, l locales.Messages, p updatePalette) {
+	on := f.host.Settings().UpdateAutoInstall
+	row := ui.ToggleBase(c.Key("auto"), &on).
+		FillWidth().AlignItems(ui.Center).Justify(ui.Start).Gap(9).Margin(15, 0, 0, 0).
+		Disabled(f.host.SettingsBroken()).Label(l.UpdateAutoInstallRow())
+	row.Children(func() {
+		box := ui.Box(c.Key("box")).Size(16, 16).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+		if on {
+			box.Background(p.accent)
+		} else {
+			box.Background(p.boxBg).Border(1, p.boxEdge)
+		}
+		box.Children(func() {
+			if on {
+				ui.Icon(c.Key("tick"), icons.Check16).Size(16, 16).TextColor(ui.Hex("#FFFFFF"))
+			}
+		})
+		ui.Text(c, l.UpdateAutoInstallRow()).FontSize(12).TextColor(p.ink2)
+	})
+	if row.Changed() {
+		f.setUpdateAutoInstall(on)
+	}
+}
+
+// updateFoundButtons is the row 跳过这个版本 · · · 稍后提醒我 [安装更新].
+func (f *Feature) updateFoundButtons(c *ui.Context, l locales.Messages, p updatePalette) {
+	ui.Row(c.Key("buttons")).FillWidth().Margin(16, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+		ghost := ui.ButtonBase(c.Key("skip")).Height(28).Padding(0, 10, 0, 10).
+			AlignItems(ui.Center).Label(l.UpdateSkipVersion())
+		if ghost.Hovered() {
+			ghost.Background(p.ghost).Radius(p.btnRadius)
+		}
+		ghost.Children(func() {
+			ui.Text(c, l.UpdateSkipVersion()).SingleLine().FontSize(13).FontWeight(500).TextColor(p.ink2)
+		})
+		if ghost.Clicked() {
+			f.skipUpdateVersion()
+		}
+		ui.Box(c.Key("spacer")).Grow(1)
+		if f.updateButton(c, "later", l.UpdateLater(), false, p).Clicked() {
+			f.remindUpdateLater()
+		}
+		if f.updateButton(c, "install", l.UpdateInstallNow(), true, p).Clicked() {
+			f.installFromWindow()
+		}
+	})
+}
+
+// updateButton is one 28pt control: the secondary kind on ctl, the primary
+// on accent with white text. The light palette's capsule radius is carried
+// in p.btnRadius.
+func (f *Feature) updateButton(c *ui.Context, key, label string, primary bool, p updatePalette) ui.Element {
+	b := ui.ButtonBase(c.Key("btn-"+key)).Height(28).Radius(p.btnRadius).
+		Padding(0, p.btnPadX, 0, p.btnPadX).AlignItems(ui.Center).Label(label)
+	fg := p.ink
+	if primary {
+		b.Background(p.accent)
+		fg = ui.Hex("#FFFFFF")
+	} else {
+		b.Background(p.ctl)
+		if b.Hovered() {
+			b.Background(p.ctlHover)
+		}
+	}
+	b.Children(func() {
+		t := ui.Text(c, label).SingleLine().FontSize(13).TextColor(fg)
+		if primary {
+			t.FontWeight(500)
+		}
+	})
+	return b
+}
+
+// updateSmallBody is the compact face shared by checking, downloading,
+// ready, latest and failed: icon left, status + detail + progress +
+// actions right.
+func (f *Feature) updateSmallBody(c *ui.Context, l locales.Messages, p updatePalette) {
+	ui.Row(c.Key("body")).Fill().AlignItems(ui.Center).Gap(20).Padding(0, 22, 0, 22).Children(func() {
+		f.updateIcon(c, 48)
+		ui.Column(c.Key("col")).Grow(1).MinWidth(0).Children(func() {
+			f.updateSmallText(c, l, p)
+			if f.updateWinStage == updateStageDownloading {
+				f.updateProgressBar(c, p)
+			}
+			f.updateSmallActions(c, l, p)
+		})
+	})
+}
+
+// updateSmallText is the status line and, where the face has one, the
+// detail line under it.
+func (f *Feature) updateSmallText(c *ui.Context, l locales.Messages, p updatePalette) {
+	var status, detail string
+	statusColor := p.ink
+	switch f.updateWinStage {
+	case updateStageChecking:
+		status = l.UpdateCheckingShort()
+	case updateStageDownloading:
+		status = l.UpdateDownloadingShort()
+	case updateStageReady:
+		status = l.UpdateReadyShort()
+	case updateStageLatest:
+		status = l.UpdateUpToDateTitle()
+		detail = l.UpdateUpToDateMeta(f.seams.AppVersion(), l10n.ClockIn(c.Locale(), c.Region(), f.updateLastCheck))
+	case updateStageFailed:
+		status = l.UpdateFailedTitle()
+		statusColor = p.danger
+		detail = f.updateFailDetail
+		if detail == "" {
+			detail = l.UpdateFailedDetail()
+		}
+	}
+	ui.Text(c, status).SingleLine().FontSize(13).FontWeight(600).TextColor(statusColor)
+	if detail != "" {
+		ui.Text(c, detail).MaxLines(2).FontSize(12).TextColor(p.ink3).Padding(4, 0, 0, 0)
+	}
+}
+
+// updateProgressBar is the download's track and fill under the status
+// line; a negative progress would draw mygo's moving bar, so only the
+// known fraction fills.
+func (f *Feature) updateProgressBar(c *ui.Context, p updatePalette) {
+	ui.Box(c.Key("track")).FillWidth().Height(6).Radius(3).Background(p.track).Margin(12, 0, 0, 0).Clip().Children(func() {
+		if f.updateProgress > 0 {
+			ui.Box(c.Key("fill")).Height(6).Radius(3).Background(p.accent).WidthPercent(float32(math.Min(f.updateProgress, 1) * 100))
+		}
+	})
+}
+
+// updateSmallActions is the foot row of every compact face: the bytes (or
+// nothing) left, buttons right.
+func (f *Feature) updateSmallActions(c *ui.Context, l locales.Messages, p updatePalette) {
+	ui.Row(c.Key("foot")).FillWidth().Margin(14, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+		if f.updateWinStage == updateStageDownloading && f.updateTotal > 0 {
+			ui.Text(c, l.UpdateDownloadBytes(l10n.FormatBytes(l, f.updateBytes), l10n.FormatBytes(l, f.updateTotal))).
+				SingleLine().FontSize(12).TextColor(p.ink2)
+		}
+		ui.Box(c.Key("spacer")).Grow(1)
+		switch f.updateWinStage {
+		case updateStageChecking:
+			if f.updateButton(c, "cancel-check", l.UpdateCancel(), false, p).Clicked() {
+				f.cancelUpdateCheck()
+			}
+		case updateStageDownloading:
+			if f.updateButton(c, "cancel", l.UpdateCancel(), false, p).Clicked() {
+				f.cancelUpdateInstall()
+			}
+		case updateStageReady:
+			if f.updateButton(c, "relaunch", l.UpdateInstallAndRelaunch(), true, p).Clicked() {
+				f.seams.RelaunchApp()
+			}
+		case updateStageLatest:
+			if f.updateButton(c, "ok", l.UpdateOK(), true, p).Clicked() {
+				f.closeUpdateWindow()
+			}
+		case updateStageFailed:
+			if f.updateButton(c, "dismiss", l.UpdateOK(), false, p).Clicked() {
+				f.closeUpdateWindow()
+			}
+			if f.updateButton(c, "retry", l.UpdateRetry(), true, p).Clicked() {
+				f.checkUpdates(true)
+			}
+		}
+	})
+}
+
+// nextRemindUntil is the end of 稍后提醒我's quiet period: a day out, which
+// covers exactly one automatic-check round. Pure; unit-tested.
+func nextRemindUntil(now time.Time) time.Time { return now.Add(24 * time.Hour) }

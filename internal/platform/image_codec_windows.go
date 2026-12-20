@@ -25,6 +25,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"rakko/internal/atomicfile"
+	"rakko/internal/photo"
 )
 
 // convertQuality is the lossy quality ConvertImage writes (the Mac build's
@@ -57,7 +58,7 @@ func goDecode(path string) (*image.RGBA, error) {
 	}
 	img := rgbaOf(src)
 	if format == "jpeg" {
-		img = upright(img, exifOrientation(data))
+		img = upright(img, photo.Orientation(bytes.NewReader(data)))
 	}
 	return img, nil
 }
@@ -136,96 +137,6 @@ func upright(img *image.RGBA, o int) *image.RGBA {
 		}
 	}
 	return dst
-}
-
-// exifOrientation reads the orientation tag of a JPEG's EXIF block (1 when
-// absent or malformed). WIC normally answers this; the parser serves the
-// Go fallback decoder.
-func exifOrientation(data []byte) int {
-	if len(data) < 4 || data[0] != 0xFF || data[1] != 0xD8 {
-		return 1
-	}
-	i := 2
-	for i+4 <= len(data) {
-		if data[i] != 0xFF {
-			return 1
-		}
-		marker := data[i+1]
-		if marker == 0xD9 || marker == 0xDA {
-			return 1
-		}
-		size := int(data[i+2])<<8 | int(data[i+3])
-		if size < 2 || i+2+size > len(data) {
-			return 1
-		}
-		seg := data[i+4 : i+2+size]
-		if marker == 0xE1 && len(seg) > 6 && string(seg[:6]) == "Exif\x00\x00" {
-			return tiffOrientation(seg[6:])
-		}
-		i += 2 + size
-	}
-	return 1
-}
-
-// tiffOrientation walks the TIFF directory inside an Exif block for tag
-// 0x0112 (Orientation).
-func tiffOrientation(b []byte) int {
-	if len(b) < 8 {
-		return 1
-	}
-	var bo binaryByteOrder
-	switch {
-	case b[0] == 'I' && b[1] == 'I':
-		bo = littleEndian{}
-	case b[0] == 'M' && b[1] == 'M':
-		bo = bigEndian{}
-	default:
-		return 1
-	}
-	if bo.u16(b[2:]) != 42 {
-		return 1
-	}
-	off := int(bo.u32(b[4:]))
-	if off < 8 || off+2 > len(b) {
-		return 1
-	}
-	n := int(bo.u16(b[off:]))
-	for k := range n {
-		e := off + 2 + k*12
-		if e+12 > len(b) {
-			return 1
-		}
-		if bo.u16(b[e:]) != 0x0112 {
-			continue
-		}
-		if bo.u16(b[e+2:]) != 3 { // SHORT
-			return 1
-		}
-		o := int(bo.u16(b[e+8:]))
-		if o >= 1 && o <= 8 {
-			return o
-		}
-		return 1
-	}
-	return 1
-}
-
-// binaryByteOrder reads the TIFF block's numbers.
-type binaryByteOrder interface {
-	u16([]byte) uint16
-	u32([]byte) uint32
-}
-
-type littleEndian struct{}
-type bigEndian struct{}
-
-func (littleEndian) u16(b []byte) uint16 { return uint16(b[0]) | uint16(b[1])<<8 }
-func (littleEndian) u32(b []byte) uint32 {
-	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
-}
-func (bigEndian) u16(b []byte) uint16 { return uint16(b[1]) | uint16(b[0])<<8 }
-func (bigEndian) u32(b []byte) uint32 {
-	return uint32(b[3]) | uint32(b[2])<<8 | uint32(b[1])<<16 | uint32(b[0])<<24
 }
 
 // encodeImageData encodes img in format at quality (0.5 when the format is

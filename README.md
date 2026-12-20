@@ -100,7 +100,8 @@ On macOS 26 or later, enable Liquid Glass in the appearance settings and choose 
 <details>
 <summary>Repository layout &amp; checks</summary>
 
-- `cmd/rakko/` — application panels, pages, tools, whiteboard window and tests
+- `cmd/rakko/` — launch, data migration and release checks
+- `internal/app/` — the panel shell and individual features, with their tests
 - `internal/platform/` — OS integration (`_darwin.go` / `_windows.go`)
 - `internal/board/` — whiteboard document, editor core and geometry
 - `internal/` — storage, settings, layout, notes, AI usage, agent hooks, document export

@@ -49,6 +49,15 @@ const (
 // SourceClipboard marks items captured from the system clipboard.
 const SourceClipboard = "clipboard"
 
+// SourceOCR is the SourceApp marker of clipboard rows Rakko produced by
+// recognizing text. It is not a bundle id; it is persisted in state.json,
+// so the value may never drift.
+const SourceOCR = "shelf:ocr"
+
+// SourceShot is the SourceApp marker of screenshots Rakko produced. Like
+// SourceOCR it is not a bundle id and may never drift.
+const SourceShot = "shelf:shot"
+
 // ErrLocked reports that another live process already holds this data
 // directory. Open returns it wrapped with the root path; callers must
 // exit instead of sharing the directory, so a second instance can never
@@ -132,10 +141,13 @@ type stateFile struct {
 
 var idCounter atomic.Uint64
 
+// DirName is the app's directory name under the user's config and log roots.
+const DirName = "Rakko"
+
 // DefaultRoot returns the default support directory
 // (os.UserConfigDir()/Rakko).
 func DefaultRoot() (string, error) {
-	return configRoot("Rakko")
+	return configRoot(DirName)
 }
 
 // LegacyRoots returns the support directories earlier names of the app used,
