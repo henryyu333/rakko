@@ -103,22 +103,65 @@ func TestNoMatchWaitsForTheQuery(t *testing.T) {
 // asked for on the main thread. The icon fetch goes through the main-thread
 // seam; the PNG decode stays in the background goroutine.
 func TestSpotIconAsksTheMainThread(t *testing.T) {
-	oldIcon, oldRun := launchSeams.FileIcon, launchSeams.RunOnMain
-	t.Cleanup(func() { launchSeams.FileIcon, launchSeams.RunOnMain = oldIcon, oldRun })
+	oldIcon, oldRun, oldWork := launchSeams.FileIcon, launchSeams.RunOnMain, launchSeams.GoWork
 	asked := make(chan bool, 1)
 	inRun := false
+	workerDone := make(chan struct{})
+	mainQ := make(chan func(), 4)
+	launchSeams.GoWork = func(fn func()) {
+		go func() {
+			defer close(workerDone)
+			fn()
+		}()
+	}
 	launchSeams.RunOnMain = func(fn func()) {
-		inRun = true
-		fn()
-		inRun = false
+		done := make(chan struct{})
+		mainQ <- func() {
+			defer close(done)
+			fn()
+		}
+		<-done
 	}
 	launchSeams.FileIcon = func(string, int) []byte {
 		asked <- inRun
 		return nil
 	}
+	t.Cleanup(func() {
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		for {
+			select {
+			case run := <-mainQ:
+				inRun = true
+				run()
+				inRun = false
+			case <-workerDone:
+				launchSeams.FileIcon, launchSeams.RunOnMain, launchSeams.GoWork = oldIcon, oldRun, oldWork
+				return
+			case <-deadline.C:
+				launchSeams.FileIcon, launchSeams.RunOnMain, launchSeams.GoWork = oldIcon, oldRun, oldWork
+				return
+			}
+		}
+	})
 	a := &rakko{win: &mygo.Window{}, spotPending: map[string]bool{}}
 	if got := a.spotIcon("/tmp/rakko-icon-probe"); got != nil {
 		t.Fatalf("the first paint returned an icon instead of the file glyph")
+	}
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+waitWorker:
+	for {
+		select {
+		case run := <-mainQ:
+			inRun = true
+			run()
+			inRun = false
+		case <-workerDone:
+			break waitWorker
+		case <-deadline.C:
+			t.Fatal("the icon worker did not finish")
+		}
 	}
 	select {
 	case onMainThread := <-asked:

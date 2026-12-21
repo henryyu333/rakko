@@ -157,13 +157,24 @@ func TestToolsDeferredWriteCoalescesAndFlushesLatest(t *testing.T) {
 func TestToolsDeferredWriteReportsErrorOnMain(t *testing.T) {
 	oldDispatch := launchSeams.RunOnMain
 	var dispatched bool
-	dispatchedDone := make(chan struct{})
+	mainQ := make(chan func(), 4)
+	stop := make(chan struct{})
 	launchSeams.RunOnMain = func(fn func()) {
 		dispatched = true
-		fn()
-		close(dispatchedDone)
+		done := make(chan struct{})
+		mainQ <- func() {
+			defer close(done)
+			fn()
+		}
+		select {
+		case <-done:
+		case <-stop:
+		}
 	}
-	t.Cleanup(func() { launchSeams.RunOnMain = oldDispatch })
+	t.Cleanup(func() {
+		close(stop)
+		launchSeams.RunOnMain = oldDispatch
+	})
 
 	a := parityWindow()
 	a.setTab(pageTools)
@@ -184,7 +195,8 @@ func TestToolsDeferredWriteReportsErrorOnMain(t *testing.T) {
 	a.flushToolsLayout()
 
 	select {
-	case <-dispatchedDone:
+	case run := <-mainQ:
+		run()
 	case <-time.After(2 * time.Second):
 		t.Fatal("failed deferred write did not dispatch to main thread")
 	}
