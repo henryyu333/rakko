@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.19.11
+
+- macOS 26 及以上：可在外观设置中开启液态玻璃，选择「标准」或「深邃」。默认关闭；开启系统「降低透明度」后仍使用不透明背景。感谢 @StarsHermion 的贡献。
+- macOS 和 Windows：更新了界面引擎，保留原有设置和本地数据。
+
+### English
+
+- macOS 26 and later: turn on Liquid Glass in Appearance settings and choose Standard or Deep. It’s off by default. With Reduce Transparency enabled, the background stays opaque. Thanks to @StarsHermion for contributing this feature.
+- macOS and Windows: updated the UI engine while keeping your existing settings and local data.
+
 ## 1.19.10
 
 - Windows：网易云音乐 3.1.43 上播放进度不动、歌词乱跳的问题已修复，进度和歌词重新跟着播放走。

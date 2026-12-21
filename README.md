@@ -32,6 +32,8 @@
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/MANUAL.zh-CN.md">Manual (中文)</a>
 </p>
 
+Rakko 1.x is in maintenance mode: updates are limited to critical stability and compatibility fixes. Please open an issue before submitting a large pull request.
+
 ---
 
 ## What it is

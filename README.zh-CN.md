@@ -32,6 +32,8 @@
   <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="docs/MANUAL.zh-CN.md">使用手册</a>
 </p>
 
+Rakko 1.x 已进入低频维护阶段，仅处理关键稳定性与兼容性问题；提交大改动 PR 前，请先开 Issue 讨论。
+
 ---
 
 ## 这是什么
