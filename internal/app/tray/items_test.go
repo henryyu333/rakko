@@ -5,28 +5,53 @@ package tray
 // title.
 
 import (
+	"image"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// spanHasHighlight renders one run and reports whether its background shows
-// the accent tint the highlight span carries.
+// highlightProbe is two equal letters far apart: its middle is blank
+// pixels, never glyph edges, which subpixel antialiasing tints on Windows.
+const highlightProbe = "A\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0A"
+
+// spanHasHighlight renders one run, with its text replaced by the wide
+// probe, and reports whether the blank pixels between the letters show
+// the accent tint the highlight span carries. Comparing the same run
+// without its background keeps glyph-edge antialiasing out of the result.
 func spanHasHighlight(t *testing.T, span ui.Span) bool {
 	t.Helper()
-	v := ui.NewTester(func() { ui.Spans([]ui.Span{span}) }, 140, 28)
-	v.SetDark(true)
-	v.Frame()
-	img := v.Image()
-	if img == nil {
-		t.Fatal("span render produced no image")
+	render := func(st s.Attr) *image.RGBA {
+		v := ui.NewTester(func() {
+			ui.Column().Style(
+				s.Width(140), s.Height(28),
+				s.Align(s.Center), s.Justify(s.Center),
+			).Children(func() {
+				ui.Spans([]ui.Span{{Text: highlightProbe, Style: st}})
+			})
+		}, 140, 28)
+		v.SetDark(true)
+		v.Frame()
+		img := v.Image()
+		if img == nil {
+			t.Fatal("span render produced no image")
+		}
+		return img
 	}
+	plain := render(s.Of(span.Style, s.Background(s.Transparent)))
+	hit := render(span.Style)
+	b := hit.Bounds()
+	mid := image.Pt(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2)
 	n := 0
-	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
-		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
-			c := img.RGBAAt(x, y)
-			if int(c.B) > int(c.R)+12 && c.B > 40 {
+	for y := mid.Y - 2; y <= mid.Y+2; y++ {
+		for x := mid.X - 2; x <= mid.X+2; x++ {
+			p := image.Pt(x, y)
+			if !p.In(b) {
+				continue
+			}
+			c, base := hit.RGBAAt(x, y), plain.RGBAAt(x, y)
+			if c != base && int(c.B) > int(c.R)+12 && c.B > 40 {
 				n++
 			}
 		}
