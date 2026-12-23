@@ -7,6 +7,7 @@ package usage
 // the deny-reason state offers cancel and deny.
 
 import (
+	"image/color"
 	"testing"
 	"time"
 
@@ -103,5 +104,53 @@ func TestApprovalRiskyHoldCancel(t *testing.T) {
 	case d := <-ap.done:
 		t.Fatalf("cancelled hold sent a decision: %+v", d)
 	default:
+	}
+}
+
+// Holding a risky allow must visibly respond: the press darkens the button
+// at once and the fill moves across it while the pointer stays down. The
+// button used to keep its old pixels because nothing asked it to repaint
+// until the hold completed.
+func TestApprovalRiskyHoldShowsProgress(t *testing.T) {
+	_, f := approvalTestRakko(t)
+	l := locales.In("zh-Hans")
+	ap := testApproval(t, f, testID(8), "pi", `{"command":"echo rm -rf"}`)
+	if !f.enqueue(ap) {
+		t.Fatal("enqueue refused")
+	}
+	view := ui.NewTester(func() {
+		w, h := ap.Size()
+		ap.Draw(w, h, 1)
+	}, 420, 360)
+	view.SetLocale("zh-Hans")
+	view.Frame()
+	view.Frame()
+	btn, ok := view.AccessByRole(ui.RoleButton, l.LiveApprovalHold())
+	if !ok {
+		t.Fatal("risky hold button missing")
+	}
+	// Sample away from the label, near the left edge where the fill starts.
+	pt := ui.Point{X: btn.Bounds.X + 8, Y: btn.Bounds.Y + btn.Bounds.H/2}
+	pixel := func() color.RGBA {
+		return color.RGBAModel.Convert(view.Image().At(int(pt.X), int(pt.Y))).(color.RGBA)
+	}
+	before := pixel()
+	view.PressButton(btn.Bounds.Center(), 0, 1)
+	view.Frame()
+	pressed := pixel()
+	if pressed == before {
+		t.Fatalf("press did not repaint the allow button: still %v", pressed)
+	}
+	if ap.state != approvalHolding {
+		t.Fatalf("after press state = %v, want holding", ap.state)
+	}
+	view.Advance(180 * time.Millisecond)
+	view.Frame()
+	mid := pixel()
+	if mid == pressed {
+		t.Fatalf("hold fill did not advance after 180 ms: still %v", mid)
+	}
+	if ap.state != approvalHolding {
+		t.Fatalf("state after 180 ms = %v, want still holding", ap.state)
 	}
 }

@@ -100,6 +100,9 @@ type ApprovalCard struct {
 	reasonSig   *ui.Signal[string]
 	holdGen     int
 	holdTicking bool
+	// allowBtn is the mounted risky-allow button; the hold ticker repaints
+	// it directly so progress moves without rebuilding the card.
+	allowBtn ui.Element
 }
 
 // approvalFeature owns the waiting requests and the settings group's last

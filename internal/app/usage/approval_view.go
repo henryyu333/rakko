@@ -101,19 +101,29 @@ func (ap *ApprovalCard) startHoldTicker() {
 		return
 	}
 	ap.holdTicking = true
+	clockNow := ctx.Now
 	var tick func()
 	tick = func() {
 		if ap.state != approvalHolding {
 			ap.holdTicking = false
 			return
 		}
-		if ap.owner.approvalFeature().holdTick(ap, time.Now()) {
+		if ap.owner.approvalFeature().holdTick(ap, clockNow()) {
 			ap.holdTicking = false
 			return
 		}
+		ap.repaintAllowButton()
 		ctx.After(16*time.Millisecond, tick)
 	}
 	ctx.After(16*time.Millisecond, tick)
+}
+
+// repaintAllowButton marks the mounted risky-allow button for redraw without
+// remounting it, which would drop its pointer release.
+func (ap *ApprovalCard) repaintAllowButton() {
+	if ap.allowBtn.Valid() {
+		ap.allowBtn.Repaint()
+	}
 }
 
 // Size is the shell a card needs: the notch band plus the body, or the
@@ -518,6 +528,7 @@ func (ap *ApprovalCard) allow(now time.Time) {
 		base = approvalHoldBase
 	}
 	btn := ui.Box().Key("approval-allow").Style(s.Height(approvalBtnH), s.MinWidth(92), s.Radius(approvalBtnR), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center)).Role(ui.RoleButton).Label(label)
+	ap.allowBtn = btn
 	btn.Draw(func(p *ui.Painter, r ui.Rect) {
 		holdBase := base
 		if ap.state == approvalHolding {
@@ -539,8 +550,8 @@ func (ap *ApprovalCard) allow(now time.Time) {
 		btn.OnPress(func(down bool) {
 			if down {
 				if ap.state == approvalShown || ap.state == approvalArmed {
-					ap.BeginHold(time.Now())
-					ap.owner.host.Invalidate()
+					ap.BeginHold(clockNow())
+					ap.repaintAllowButton()
 					ap.startHoldTicker()
 				}
 				return
