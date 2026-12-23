@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.19.12
+
+- Windows：修复鼠标移到刘海、点开面板时特别卡顿的问题。
+- Windows：修复 Agent 完成提醒变成一整块黑色、看不到工具和任务的问题。
+- Agent 完成提醒：卡片内容完整显示，不再挤成一团；连续两次完成时也会显示最新一次的任务。
+
+### English
+
+- Windows: fixed heavy lag when moving the pointer onto the notch and when opening the panel.
+- Windows: fixed Agent completion reminders appearing as a solid black block with no tool or task text.
+- Agent completion reminders: the card content now shows in full instead of being squeezed, and a second completion shows its own task.
+
 ## 1.19.11
 
 - macOS 26 及以上：可在外观设置中开启液态玻璃，选择「标准」或「深邃」。默认关闭；开启系统「降低透明度」后仍使用不透明背景。感谢 @StarsHermion 的贡献。

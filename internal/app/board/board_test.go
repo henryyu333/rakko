@@ -29,10 +29,10 @@ import (
 // are elements, so the last accessible node carrying the label is the row.
 func chooseMenu(v *ui.Tester, path ...string) error {
 	for step, label := range path {
-		nodes := v.Access().Nodes
+		nodes := v.AccessAll()
 		idx := -1
 		for i := len(nodes) - 1; i >= 0; i-- {
-			if nodes[i].Label == label && nodes[i].Bounds.W > 0 && nodes[i].Bounds.H > 0 {
+			if nodes[i].Name == label && nodes[i].Bounds.W > 0 && nodes[i].Bounds.H > 0 {
 				idx = i
 				break
 			}

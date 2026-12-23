@@ -404,7 +404,10 @@ func (f *Feature) updateMarkdownOptions(p updatePalette) *markdown.Options {
 		).Role(ui.RoleHeading).Level(b.Level)
 		return true
 	}
-	return &markdown.Options{Theme: th, Block: block, OnLink: func(u string) { _ = f.seams.OpenExternal(u) }}
+	return &markdown.Options{Theme: th, Block: block, OnLink: func(u string) bool {
+		_ = f.seams.OpenExternal(u)
+		return true
+	}}
 }
 
 // paletteIsDark reports whether p is the dark set — the palettes are

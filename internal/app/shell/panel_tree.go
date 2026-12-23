@@ -729,7 +729,11 @@ func (a *rakko) buildPanelPeek(geom *ui.Memo[panelGeom]) {
 		case peekLiveWings, peekLiveCapsule:
 			ev := d.liveEv
 			if d.liveOK || g.peekKind == peekLiveCapsule {
-				return fmt.Sprintf("%d|%d|%s|%d|%v|%v", g.peekKind, ev.kind, ev.label, ev.pct, ev.levels, ev.paths)
+				card := ""
+				if ev.card != nil {
+					card = fmt.Sprintf("%p", ev.card)
+				}
+				return fmt.Sprintf("%d|%d|%s|%d|%v|%v|%s", g.peekKind, ev.kind, ev.label, ev.pct, ev.levels, ev.paths, card)
 			}
 		case peekWings:
 			if np := a.playerWidget(); np != nil {
@@ -774,7 +778,16 @@ func (a *rakko) buildPeekKind(geom *ui.Memo[panelGeom], kind peekKind) {
 		if !a.panelD.liveOK {
 			return
 		}
-		a.liveView(g.shellW, g.shellH, 1, a.panelD.liveEv)
+		ev := a.panelD.liveEv
+		w, h := a.liveShape(ev)
+		justify := s.End
+		if a.island {
+			justify = s.Center
+		}
+		if ev.kind == liveAgentAsk {
+			justify = s.Start
+		}
+		a.liveClip(geom, justify, func() { a.liveRetainedView(w, h, ev) })
 		return
 	case peekAlarm:
 		if !a.clockAlarmUp(now) {

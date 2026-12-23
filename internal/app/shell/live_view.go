@@ -291,50 +291,92 @@ func (a *rakko) liveCapsule(shellW, shellH, k float32, ev liveEvent) {
 	}
 	// 刘海的提示条长在下沿 22pt 的带里；灵动岛是完整的 36 高胶囊，
 	// 内容垂直居中（没有摄像头要避让）。
-	rowH, justify := float32(fbBody), style.End
+	_, justify := float32(fbBody), style.End
 	if a.island {
-		rowH, justify = float32(a.capsuleBodyH()), style.Center
+		_, justify = float32(a.capsuleBodyH()), style.Center
 	}
-	// TODO(mygo 1.0): .Margin(float32(a.sheetTop())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	clip := ui.Column().Key("live-capsule").Style(style.Width(shellW), style.Height(shellH), style.Overflow(style.Clip), style.Justify(justify), style.Align(style.Center), style.Margin(float32(a.sheetTop()), 0, 0, 0))
 	clip.Children(func() {
-		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		body := ui.Row().Key("live-cap-body").Style(style.Width(w), style.Height(rowH), style.Gap(fbGap), style.Justify(style.Center), style.Align(style.Center), style.Opacity(min(max(k*k, 0), 1))).
-			Label(ev.statusLineIn(l))
-		body.Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			switch ev.kind {
-			case liveHeadset:
-				ui.Text(ev.label).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink), style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"))
-				if len(ev.levels) == 0 {
-					a.headsetGlyph(ev.label)
-					ui.Text(l.LiveConnected()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
-				}
-				for _, lv := range ev.levels {
-					a.batteryBadge(ev.label, lv)
-				}
-			case liveHeadsetOff:
-				ui.Box().Key("live-off-dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(ink))
-				ui.Text(ev.label).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
-				ui.Text(l.LiveDisconnected()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
-			case liveDownloadDone:
-				ui.Icon(liveFileSym).Style(style.Width(13), style.Height(16))
-				ui.Text(l.LiveDownloaded()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
-				verbW := ui.ShapeText(l.LiveDownloaded(), style.Of(style.FontSize(12), style.FontWeight(600)), 0).Width
-				ui.Text(middleEllipsis(ev.label, w-13-2*fbPadX-verbW-7-fbGap*3-7)).
-					Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
-				ui.Box().Key("live-done-dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(liveGreen))
-			case liveAgentBack:
-				// One quiet line: requests the queue could not show were
-				// answered back in the terminal, and that is the whole of
-				// the news.
-				ui.Text(l.LiveAgentBack(ev.pct)).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
+		a.liveCapsuleBody(ev, w, k)
+	})
+}
+
+// liveCapsuleBody is the live capsule's content row at its final width.
+func (a *rakko) liveCapsuleBody(ev liveEvent, w, k float32) ui.Element {
+	l := l10n.Loc()
+	rowH := float32(fbBody)
+	if a.island {
+		rowH = float32(a.capsuleBodyH())
+	}
+	body := ui.Row().Key("live-cap-body").Style(style.Width(w), style.Height(rowH), style.Gap(fbGap), style.Justify(style.Center), style.Align(style.Center), style.Opacity(min(max(k*k, 0), 1))).
+		Label(ev.statusLineIn(l))
+	body.Children(func() {
+		switch ev.kind {
+		case liveHeadset:
+			ui.Text(ev.label).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink), style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"))
+			if len(ev.levels) == 0 {
+				a.headsetGlyph(ev.label)
+				ui.Text(l.LiveConnected()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
 			}
-		})
-		if ev.kind == liveDownloadDone {
-			body.OnClick(func() { a.openDownloaded(ev) })
+			for _, lv := range ev.levels {
+				a.batteryBadge(ev.label, lv)
+			}
+		case liveHeadsetOff:
+			ui.Box().Key("live-off-dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(ink))
+			ui.Text(ev.label).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
+			ui.Text(l.LiveDisconnected()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
+		case liveDownloadDone:
+			ui.Icon(liveFileSym).Style(style.Width(13), style.Height(16))
+			ui.Text(l.LiveDownloaded()).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
+			verbW := ui.ShapeText(l.LiveDownloaded(), style.Of(style.FontSize(12), style.FontWeight(600)), 0).Width
+			ui.Text(middleEllipsis(ev.label, w-13-2*fbPadX-verbW-7-fbGap*3-7)).
+				Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(500), style.TextColor(ink2))
+			ui.Box().Key("live-done-dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(liveGreen))
+		case liveAgentBack:
+			// One quiet line: requests the queue could not show were
+			// answered back in the terminal, and that is the whole of
+			// the news.
+			ui.Text(l.LiveAgentBack(ev.pct)).Style(style.SingleLine(true), style.FontSize(12), style.FontWeight(600), style.TextColor(ink))
 		}
 	})
+	if ev.kind == liveDownloadDone {
+		body.OnClick(func() { a.openDownloaded(ev) })
+	}
+	return body
+}
+
+// liveClip pins a live card to the animated shell box: the content is laid
+// out at its final shape and clipped to the shell as it grows.
+func (a *rakko) liveClip(geom *ui.Memo[panelGeom], justify style.Alignment, children func()) {
+	wrap := ui.Column().Key("live-capsule-wrap").Style(style.Dynamic(func() style.Attr {
+		g := geom.Get()
+		return style.Of(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(g.top), style.Height(g.shellH), style.Align(style.Center), style.Justify(justify))
+	})).PassThrough(true)
+	wrap.Children(func() {
+		clip := ui.Column().Key("live-capsule").Style(style.Dynamic(func() style.Attr {
+			g := geom.Get()
+			return style.Of(style.Width(g.shellW), style.Height(g.shellH), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(justify))
+		}))
+		clip.Children(children)
+	})
+}
+
+// liveRetainedView draws a live capsule event at its final shape inside the
+// dynamic shell clip of the retained tree.
+func (a *rakko) liveRetainedView(w, h float32, ev liveEvent) {
+	switch {
+	case ev.kind == liveAgentAsk && ev.card != nil:
+		ev.card.Draw(w, h, 1)
+	case ev.kind == liveAgentDone && ev.card != nil:
+		ev.card.Draw(w, h, 1).OnClick(func() { a.clearLive() })
+	default:
+		baseW, _ := a.anchorSize()
+		width := ev.width
+		if width <= 0 {
+			width = liveCapsuleWidth(l10n.Loc(), ev, baseW)
+		}
+		a.liveCapsuleBody(ev, width, 1)
+	}
 }
 
 // middleEllipsis shortens a file name in the middle, keeping both ends.
