@@ -89,7 +89,9 @@ func (ap *ApprovalCard) scrollState() *ui.ScrollState {
 }
 
 // startHoldTicker advances the deliberate hold while the risky allow
-// button is pressed, repainting the fill each frame.
+// button is pressed. The button's own Draw repaints the fill through
+// RepaintNext; rebuilding the card here would replace the pressed button
+// and drop its release, so a cancelled hold would still complete.
 func (ap *ApprovalCard) startHoldTicker() {
 	if ap.holdTicking || ap.state != approvalHolding {
 		return
@@ -109,7 +111,6 @@ func (ap *ApprovalCard) startHoldTicker() {
 			ap.holdTicking = false
 			return
 		}
-		ap.bumpView()
 		ctx.After(16*time.Millisecond, tick)
 	}
 	ctx.After(16*time.Millisecond, tick)
@@ -231,7 +232,11 @@ func (ap *ApprovalCard) Draw(shellW, shellH, k float32) ui.Element {
 			if ap.state == approvalArmed && clockNow().After(ap.armedUntil) {
 				ap.state = approvalShown
 			}
-			ap.bumpView()
+			// While the risky allow button is held, rebuilding the card
+			// would drop the pointer's release event.
+			if ap.state != approvalHolding {
+				ap.bumpView()
+			}
 			cancel = ctx.After(time.Second, tick)
 		}
 		cancel = ctx.After(time.Second, tick)
@@ -514,7 +519,11 @@ func (ap *ApprovalCard) allow(now time.Time) {
 	}
 	btn := ui.Box().Key("approval-allow").Style(s.Height(approvalBtnH), s.MinWidth(92), s.Radius(approvalBtnR), s.Padding(0, 12), s.Align(s.Center), s.Justify(s.Center)).Role(ui.RoleButton).Label(label)
 	btn.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.FillPath(paint.RoundPath(r.X, r.Y, r.W, r.H, approvalBtnR), base)
+		holdBase := base
+		if ap.state == approvalHolding {
+			holdBase = approvalHoldBase
+		}
+		p.FillPath(paint.RoundPath(r.X, r.Y, r.W, r.H, approvalBtnR), holdBase)
 		progress := ap.holdProgress(clockNow())
 		if progress > 0 {
 			p.FillPath(paint.RoundPath(r.X, r.Y, r.W*progress, r.H, approvalBtnR), approvalHoldFill)

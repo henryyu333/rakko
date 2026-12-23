@@ -757,7 +757,6 @@ func PreviewQueue(f *Feature, n int) {
 func (ap *ApprovalCard) BeginHold(now time.Time) {
 	ap.state = approvalHolding
 	ap.holdFrom = now
-	ap.bumpView()
 }
 
 // SetExpanded shows or hides the raw detail.

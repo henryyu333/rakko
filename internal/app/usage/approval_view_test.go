@@ -62,3 +62,46 @@ func TestApprovalCardButtonAccessibleNames(t *testing.T) {
 		})
 	}
 }
+
+// A risky allow asks for a deliberate hold. Releasing the pointer before
+// the hold fills must cancel it instead of letting the progress bar finish
+// on its own: the pressed button has to stay mounted until the release.
+func TestApprovalRiskyHoldCancel(t *testing.T) {
+	_, f := approvalTestRakko(t)
+	l := locales.In("zh-Hans")
+	ap := testApproval(t, f, testID(7), "pi", `{"command":"echo rm -rf"}`)
+	if !f.enqueue(ap) {
+		t.Fatal("enqueue refused")
+	}
+	view := ui.NewTester(func() {
+		w, h := ap.Size()
+		ap.Draw(w, h, 1)
+	}, 420, 360)
+	view.SetLocale("zh-Hans")
+	view.Frame()
+	view.Frame()
+	btn, ok := view.AccessByRole(ui.RoleButton, l.LiveApprovalHold())
+	if !ok {
+		t.Fatal("risky hold button missing")
+	}
+	p := btn.Bounds.Center()
+	view.PressButton(p, 0, 1)
+	if ap.state != approvalHolding {
+		t.Fatalf("after press state = %v, want holding", ap.state)
+	}
+	view.ReleaseButton(p, 0)
+	if ap.state != approvalShown {
+		t.Fatalf("after release state = %v, want shown (cancelled hold)", ap.state)
+	}
+	if !ap.holdFrom.IsZero() {
+		t.Fatal("cancelled hold kept its start time")
+	}
+	if f.holdTick(ap, time.Now().Add(2*time.Second)) {
+		t.Fatal("cancelled hold completed")
+	}
+	select {
+	case d := <-ap.done:
+		t.Fatalf("cancelled hold sent a decision: %+v", d)
+	default:
+	}
+}

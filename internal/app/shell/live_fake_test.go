@@ -61,3 +61,23 @@ func TestLiveQueueTellsTheCardItLeftTheScreen(t *testing.T) {
 }
 
 var _ appusage.LiveAsk = (*fakeAskCard)(nil)
+
+// A finished approval keeps its result on the notch for a short window;
+// the shell keeps stepping frames for that window so the fold happens even
+// if the single wake timer is late.
+func TestPanelBusyKeepsFramesForApprovalResult(t *testing.T) {
+	now := time.Now()
+	card := &fakeAskCard{active: false}
+	a := liveRakko()
+	a.live = liveQueue{
+		cur:   liveEvent{kind: liveAgentAsk, card: card},
+		until: now.Add(800 * time.Millisecond),
+		shown: true,
+	}
+	if !a.panelBusy(now) {
+		t.Fatal("panelBusy is false while an approval result is still showing")
+	}
+	if a.panelBusy(now.Add(900 * time.Millisecond)) {
+		t.Fatal("panelBusy stayed true after the approval result window")
+	}
+}

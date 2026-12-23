@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	apptray "rakko/internal/app/tray"
+	appusage "rakko/internal/app/usage"
 	"rakko/internal/platform"
 )
 
@@ -698,6 +699,15 @@ func (a *rakko) panelBusy(now time.Time) bool {
 	}
 	if a.panelD.warmShown != "" {
 		return true
+	}
+	if a.live.shown && a.live.cur.kind == liveAgentAsk && now.Before(a.live.until) {
+		if ask, ok := a.live.cur.card.(appusage.LiveAsk); ok && !ask.Active() {
+			// An answered or expired approval shows its result for a short
+			// hold before the notch folds. Keep stepping frames for that
+			// window, so the fold does not depend on the one-shot wake
+			// timer alone reaching the window.
+			return true
+		}
 	}
 	if a.status != "" && a.visible {
 		rem := a.statusRemaining(now)
