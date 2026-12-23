@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.19.13
+
+- Windows：修复 Agent 完成提醒和审批卡片只显示黑色块、看不到内容的问题。
+- Agent 完成提醒和审批卡片：修复内容显示不全，以及处理完成后卡片不自动收回的问题。
+- Agent 审批：补上 omp 支持。
+- Agent 审批：按住允许时显示填满进度，松开即取消；修复短按却被允许的问题。
+
+### English
+
+- Windows: fixed Agent completion reminders and approval cards showing only a black block with no content.
+- Agent completion reminders and approval cards: fixed clipped content and the card staying open after it was handled.
+- Agent approval: added omp support.
+- Agent approval: holding Allow now shows a filling progress indicator and releasing cancels the hold; fixed short presses being allowed.
+
 ## 1.19.12
 
 - Windows：修复鼠标移到刘海、点开面板时特别卡顿的问题。
