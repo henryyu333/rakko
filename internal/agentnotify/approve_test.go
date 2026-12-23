@@ -55,14 +55,14 @@ func TestApproveTimeouts(t *testing.T) {
 			t.Errorf("%s: no approval event", tool)
 		}
 	}
-	if n != 11 {
-		t.Fatalf("%d approvable tools, want 11 (claude, codex, copilot, devin, antigravity, opencode, pi, qwen, droid, hermes, dsh)", n)
+	if n != 12 {
+		t.Fatalf("%d approvable tools, want 12 (claude, codex, copilot, devin, antigravity, opencode, pi, omp, qwen, droid, hermes, dsh)", n)
 	}
 }
 
 func TestApproveRefusesUnsupported(t *testing.T) {
 	home, data := t.TempDir(), t.TempDir()
-	for _, tool := range []Tool{ToolCursor, ToolGemini, ToolGrok, ToolKiro, ToolOmp, ToolAugment} {
+	for _, tool := range []Tool{ToolCursor, ToolGemini, ToolGrok, ToolKiro, ToolAugment} {
 		if tool.Approvable() {
 			t.Errorf("%s should not be approvable", tool)
 		}
@@ -83,6 +83,45 @@ func TestApproveRefusesUnsupported(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".pi", "agent", "extensions", "rakko-agent-completion.ts")); !os.IsNotExist(err) {
 		t.Fatalf("connecting approval wrote the completion module too")
+	}
+}
+
+// omp gets its own approval hook beside the completion hook, in the same
+// hooks/pre directory; either switch leaves the other's file alone.
+func TestOmpApproveModuleWiring(t *testing.T) {
+	home, data := t.TempDir(), t.TempDir()
+	exe := "/tmp/Rakko.app/Contents/MacOS/Rakko"
+	if err := Connect(home, data, exe, ToolOmp); err != nil {
+		t.Fatalf("connect omp completion: %v", err)
+	}
+	if err := ConnectApprove(home, data, exe, ToolOmp); err != nil {
+		t.Fatalf("connect omp approval: %v", err)
+	}
+	approvePath := filepath.Join(home, ".omp", "agent", "hooks", "pre", "rakko-agent-approval.ts")
+	body, err := os.ReadFile(approvePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"tool_approval_requested", "resolveToolApproval", "--agent-approve", `const TOOL = "omp";`} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("omp approval module is missing %q:\n%s", want, body)
+		}
+	}
+	completionPath := filepath.Join(home, ".omp", "agent", "hooks", "pre", "rakko-agent-completion.ts")
+	if _, err := os.Stat(completionPath); err != nil {
+		t.Fatalf("connecting omp approval removed or missed the completion module: %v", err)
+	}
+	if st, note := StatusApprove(home, data, ToolOmp); st != StateInjected {
+		t.Fatalf("omp approval status %v %s", st, note)
+	}
+	if err := DisconnectApprove(home, data, ToolOmp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(approvePath); !os.IsNotExist(err) {
+		t.Fatalf("omp approval file survived DisconnectApprove")
+	}
+	if _, err := os.Stat(completionPath); err != nil {
+		t.Fatalf("DisconnectApprove removed the omp completion module: %v", err)
 	}
 }
 

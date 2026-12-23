@@ -369,7 +369,7 @@ func ApproveOutput(tool Tool, decision, message string) string {
 				Reason   string `json:"reason"`
 			}{"deny", msg})
 		}
-	case ToolOpencode, ToolPi, ToolHermes, ToolDsh:
+	case ToolOpencode, ToolPi, ToolHermes, ToolDsh, ToolOmp:
 		if allow {
 			out = marshal(struct {
 				Decision string `json:"decision"`
@@ -514,6 +514,69 @@ export default function (pi) {
         return { block: true, reason: d.message || "Denied by the user in Rakko." };
       }
       return;
+    });
+  } catch (_) {}
+}
+`
+
+// ompApproveModule answers omp's own approval prompts. omp emits
+// tool_approval_requested only when it was going to ask the operator, and
+// that event carries the tool name but not its arguments, so the module
+// remembers each tool_call input. The handler returns before asking Rakko
+// so omp's terminal dialog stays available; the first answer wins.
+const ompApproveModule = `// ` + approveModuleMarker + `: written by Rakko. Removed when its switch is off.
+import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+
+const EXE = __RAKKO_EXE__;
+const DATA = __RAKKO_DATA__;
+const TOOL = __RAKKO_TOOL__;
+
+function askRakko(payload) {
+  return new Promise((resolve) => {
+    if (!existsSync(EXE)) return resolve(null);
+    const args = ["--agent-approve", "--tool", TOOL];
+    if (DATA) args.push("--data-dir", DATA);
+    const child = execFile(EXE, args,
+      { timeout: 114000, maxBuffer: 1 << 20 }, (err, out) => {
+        if (err || !out) return resolve(null);
+        try { resolve(JSON.parse(out)); } catch { resolve(null); }
+      });
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify(payload));
+  });
+}
+
+export default function (pi) {
+  const inputs = new Map();
+  try {
+    pi.on("tool_call", (event) => {
+      if (!event || !event.toolCallId) return;
+      if (inputs.size > 500) inputs.clear();
+      inputs.set(event.toolCallId, event.input || {});
+    });
+    pi.on("tool_result", (event) => {
+      if (event && event.toolCallId) inputs.delete(event.toolCallId);
+    });
+    pi.on("tool_approval_requested", (event, ctx) => {
+      if (!event || !event.answerable) return;
+      const input = inputs.get(event.toolCallId) || {};
+      inputs.delete(event.toolCallId);
+      if (typeof input === "object" && Object.keys(input).length === 0 &&
+          event.prompt && event.prompt.shellCommand) {
+        input.command = event.prompt.shellCommand;
+      }
+      askRakko({
+        tool_name: event.toolName,
+        tool_input: input,
+        session_id: event.sessionId || ("pid:" + process.pid),
+        cwd: (ctx && ctx.cwd) || process.cwd(),
+      }).then((d) => {
+        if (!d || (d.decision !== "allow" && d.decision !== "deny")) return;
+        try {
+          ctx.resolveToolApproval(event.approvalId, d.decision === "allow" ? "once" : "deny");
+        } catch (_) {}
+      });
     });
   } catch (_) {}
 }

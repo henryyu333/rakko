@@ -253,7 +253,7 @@ func Analyze(tool Tool, toolName string, input json.RawMessage) (Analysis, bool)
 // tool's own flow.
 func NeedsHuman(tool Tool, a Analysis) bool {
 	switch tool {
-	case ToolClaude, ToolCodex, ToolQwen, ToolDevin, ToolOpencode, ToolHermes, ToolDsh:
+	case ToolClaude, ToolCodex, ToolQwen, ToolDevin, ToolOpencode, ToolHermes, ToolDsh, ToolOmp:
 		return true
 	case ToolCopilot, ToolFactory, ToolAntigravity, ToolPi:
 		if len(a.Risks) > 0 || a.ToolName == "ask_permission" {

@@ -327,6 +327,13 @@ var specs = []spec{
 			return join(home, ".omp", "agent", "hooks", "pre", "rakko-agent-completion.ts")
 		},
 		module: ompModule,
+		approve: &approveSpec{
+			event: "tool_approval_requested", timeout: approveTimeout,
+			config: func(home string) string {
+				return join(home, ".omp", "agent", "hooks", "pre", "rakko-agent-approval.ts")
+			},
+			module: ompApproveModule,
+		},
 	},
 	{
 		tool: ToolPi,

@@ -272,6 +272,72 @@ func approveModuleHarness(t *testing.T, tool Tool, driver string) string {
 	return dir
 }
 
+// omp's tool_approval_requested handler answers with the denial/allowance
+// from Rakko and returns before the child finishes, so omp's own dialog
+// stays available. The input comes from the earlier tool_call event.
+func TestOmpApproveModule(t *testing.T) {
+	dir := approveModuleHarness(t, ToolOmp, `
+import mod from "./module.mjs";
+const handlers = {};
+const resolved = [];
+const ctx = {
+  cwd: "/tmp/proj",
+  resolveToolApproval(id, answer) { resolved.push([id, answer]); return true; },
+};
+mod({ on(name, fn) { handlers[name] = fn; } });
+handlers["tool_call"]({type:"tool_call", toolCallId:"c1", toolName:"bash", input:{command:"rm -rf build"}}, ctx);
+const returned = handlers["tool_approval_requested"]({
+  type:"tool_approval_requested", answerable:true, approvalId:"a1",
+  toolCallId:"c1", toolName:"bash", sessionId:"s1",
+}, ctx);
+handlers["tool_call"]({type:"tool_call", toolCallId:"c2", toolName:"bash", input:{command:"ls"}}, ctx);
+handlers["tool_approval_requested"]({
+  type:"tool_approval_requested", answerable:true, approvalId:"a2",
+  toolCallId:"c2", toolName:"bash", sessionId:"s1",
+}, ctx);
+handlers["tool_approval_requested"]({
+  type:"tool_approval_requested", answerable:false, approvalId:"a3",
+  toolCallId:"c3", toolName:"bash", sessionId:"s1",
+}, ctx);
+for (let i = 0; i < 100 && resolved.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+await new Promise((r) => setTimeout(r, 100));
+console.log(JSON.stringify({ returned: returned === undefined ? "undefined" : typeof returned, resolved }));
+`)
+	out := runNodeDriver(t, dir)
+	if !strings.Contains(out, `"returned":"undefined"`) {
+		t.Fatalf("tool_approval_requested handler did not return before asking:\n%s", out)
+	}
+	for _, want := range []string{`["a1","deny"]`, `["a2","once"]`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("omp approval did not resolve %s:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, `"a3"`) {
+		t.Fatalf("omp answered an unanswerable approval:\n%s", out)
+	}
+}
+
+// The approval event carries no shellCommand in this test; an empty input
+// falls back to an empty object rather than a crash.
+func TestOmpApproveModuleWithoutRecordedInput(t *testing.T) {
+	dir := approveModuleHarness(t, ToolOmp, `
+import mod from "./module.mjs";
+const handlers = {};
+const resolved = [];
+mod({ on(name, fn) { handlers[name] = fn; } });
+handlers["tool_approval_requested"]({
+  type:"tool_approval_requested", answerable:true, approvalId:"a9",
+  toolCallId:"missing", toolName:"bash", sessionId:"s1",
+}, { cwd: "/tmp/proj", resolveToolApproval(id, answer) { resolved.push([id, answer]); } });
+for (let i = 0; i < 100 && resolved.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
+console.log(JSON.stringify({ resolved }));
+`)
+	out := runNodeDriver(t, dir)
+	if !strings.Contains(out, `["a9","once"]`) {
+		t.Fatalf("omp approval without a tool_call record did not still ask:\n%s", out)
+	}
+}
+
 // pi's tool_call handler blocks only on a deny; an allow returns nothing,
 // which is pi's normal flow.
 func TestPiApproveModule(t *testing.T) {
