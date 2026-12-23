@@ -66,7 +66,7 @@ func flushToolsLayoutOnCleanup(t *testing.T, shelves ...*rakko) {
 // only while the pointer rests on the closed notch, like the music
 // wings: peekTarget asks for it through peeking alone, so an unhovered
 // countdown leaves the shell at its idle size, and moving away folds
-// it back to that size (the frameHold regression of clue #30).
+// it back to that size (a past frameHold regression).
 func TestClosedCountdownShowsItsWings(t *testing.T) {
 	a := parityWindow()
 	a.playerFeature()
