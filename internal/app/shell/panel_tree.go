@@ -729,11 +729,13 @@ func (a *rakko) buildPanelPeek(geom *ui.Memo[panelGeom]) {
 		case peekLiveWings, peekLiveCapsule:
 			ev := d.liveEv
 			if d.liveOK || g.peekKind == peekLiveCapsule {
-				card := ""
+				card, size := "", ""
 				if ev.card != nil {
 					card = fmt.Sprintf("%p", ev.card)
+					w, h := ev.card.Size()
+					size = fmt.Sprintf("%.1fx%.1f", w, h)
 				}
-				return fmt.Sprintf("%d|%d|%s|%d|%v|%v|%s", g.peekKind, ev.kind, ev.label, ev.pct, ev.levels, ev.paths, card)
+				return fmt.Sprintf("%d|%d|%s|%d|%v|%v|%s|%s", g.peekKind, ev.kind, ev.label, ev.pct, ev.levels, ev.paths, card, size)
 			}
 		case peekWings:
 			if np := a.playerWidget(); np != nil {

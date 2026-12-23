@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -20,12 +21,21 @@ type fakeAskCard struct {
 	active    bool
 	deadline  time.Time
 	offscreen int
+	w, h      float32
+	drawnW    float32
+	drawnH    float32
 }
 
-func (c *fakeAskCard) Size() (float32, float32) { return 360, 120 }
+func (c *fakeAskCard) Size() (float32, float32) {
+	if c.w > 0 {
+		return c.w, c.h
+	}
+	return 360, 120
+}
 
 func (c *fakeAskCard) Draw(w, h, k float32) ui.Element {
-	return ui.Box().Key("fake-ask").Style(s.Width(w), s.Height(h))
+	c.drawnW, c.drawnH = w, h
+	return ui.Box().Key("fake-ask").Style(s.Width(w), s.Height(h)).Label("fake-ask")
 }
 
 func (c *fakeAskCard) StatusLine(l locales.Messages) string { return "" }
@@ -79,5 +89,39 @@ func TestPanelBusyKeepsFramesForApprovalResult(t *testing.T) {
 	}
 	if a.panelBusy(now.Add(900 * time.Millisecond)) {
 		t.Fatal("panelBusy stayed true after the approval result window")
+	}
+}
+
+// A card that changes its own size (for example the approval card opening
+// its deny-reason row) must be rebuilt at the new size, not keep the box
+// it was first mounted in.
+func TestLiveCardRebuildsWhenSizeChanges(t *testing.T) {
+	a := liveRakko()
+	a.locale = "zh-Hans"
+	a.island = false
+	a.win = &mygo.Window{}
+	a.settings.Approval.Enabled = true
+	v := newRealTester(a.view, 800, 360)
+	v.SetLocale("zh-Hans")
+	v.Frame()
+	v.Frame()
+	now := time.Now()
+	card := &fakeAskCard{active: true, w: 360, h: 120, deadline: now.Add(45 * time.Second)}
+	a.pushLive(liveEvent{kind: liveAgentAsk, card: card}, 45*time.Second, now)
+	for range 20 {
+		v.Advance(16 * time.Millisecond)
+		v.Frame()
+	}
+	if card.drawnH < 119 || card.drawnH > 121 {
+		t.Fatalf("initial card drawn at height %.1f, want 120", card.drawnH)
+	}
+	card.h = 160
+	a.invalidatePanelView()
+	for range 30 {
+		v.Advance(16 * time.Millisecond)
+		v.Frame()
+	}
+	if card.drawnH != 160 {
+		t.Fatalf("card after growing drawn at height %.1f, want 160", card.drawnH)
 	}
 }
