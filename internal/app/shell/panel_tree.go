@@ -780,6 +780,14 @@ func (a *rakko) buildPeekKind(geom *ui.Memo[panelGeom], kind peekKind) {
 		}
 		ev := a.panelD.liveEv
 		w, h := a.liveShape(ev)
+		if ev.card != nil && (ev.kind == liveAgentAsk || ev.kind == liveAgentDone) {
+			// The card lays itself out in the full shell at its final size.
+			// Do not put it in the bottom-justified clip used for one-line
+			// capsules: on Windows that drew only the shell, with the card
+			// content missing. The centered peek clip draws it correctly.
+			a.peekClip(geom, "live-capsule", true, func() { a.liveRetainedView(w, h, ev) })
+			return
+		}
 		justify := s.End
 		if a.island {
 			justify = s.Center
