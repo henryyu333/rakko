@@ -59,6 +59,53 @@ func TestLiveAgentCardUsesFinalShellWidth(t *testing.T) {
 	}
 }
 
+// A completion card keeps its content mounted while the shell folds back:
+// clearing the event first painted a full-sized black shell with no card.
+func TestLiveAgentCardKeepsContentWhileFolding(t *testing.T) {
+	a := liveRakko()
+	a.locale = "zh-Hans"
+	a.island = false
+	a.win = &mygo.Window{}
+	a.settings.AgentNotify.Enabled = true
+	a.usage = appusage.NewWithSeams(a, appusage.Deps{
+		GoWork: func(fn func()) { fn() },
+	}, usageSeamsWith(func(fn func()) { fn() }))
+	v := newRealTester(a.view, 800, 130)
+	v.SetLocale("zh-Hans")
+	v.Frame()
+	v.Frame()
+	task := "整理发布说明并更新 CHANGELOG"
+	a.usage.PushAgentDone(agentnotify.ToolCodex, task)
+	for range 20 {
+		v.Advance(16 * time.Millisecond)
+		v.Frame()
+	}
+	if !v.HasText(task) {
+		t.Fatalf("completion card is not shown while held")
+	}
+	folding := false
+	for range 500 {
+		v.Advance(16 * time.Millisecond)
+		v.Frame()
+		if !a.panelD.peekFolding {
+			continue
+		}
+		folding = true
+		if a.fx.h > 40 && !v.HasText(task) {
+			t.Fatalf("card content disappeared while the %.0fpt shell was still folding", a.fx.h)
+		}
+		if a.fx.h <= 32.1 {
+			break
+		}
+	}
+	if !folding {
+		t.Fatalf("completion card never folded back")
+	}
+	if v.HasText(task) {
+		t.Fatalf("completion card still rendered after folding")
+	}
+}
+
 // A second completion replaces the first without the peek leaving its
 // capsule shape; the retained view must follow the new card, not keep the
 // first one's content.

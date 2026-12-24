@@ -56,12 +56,14 @@ type panelChannels struct {
 type panelDerived struct {
 	capsule, liveUp, alarmUp, sysmonUp bool
 	liveEv                             liveEvent
-	liveOK                             bool
-	over                               bool
-	peekKind                           peekKind
-	peekFolding                        bool
-	warmShown                          pageID
-	warmReady                          bool
+	// liveShown tells that liveEv is what the peek layer draws: the active
+	// event or the last one kept through the fold.
+	liveShown   bool
+	over        bool
+	peekKind    peekKind
+	peekFolding bool
+	warmShown   pageID
+	warmReady   bool
 }
 
 // panelGeom is the retained tree's drawn geometry for one frame. It is a
@@ -222,6 +224,11 @@ func (a *rakko) panelOpenKAt(c *ui.Context) float32 {
 	return a.panelCh.open.get()
 }
 
+// livePeekKind reports whether kind draws a live activity.
+func livePeekKind(kind peekKind) bool {
+	return kind == peekLiveWings || kind == peekLiveCapsule
+}
+
 // panelPeekKindNow resolves the closed peek's content from the current
 // shell state. Called from the active step before drawing; never per node.
 func (a *rakko) panelPeekKindNow(now time.Time, folding bool, liveEv liveEvent, liveOK bool, capsule, alarmUp bool) peekKind {
@@ -317,7 +324,6 @@ func (a *rakko) stepPanel(now time.Time) {
 
 	// Realtime queue: advance at most once per frame time.
 	ev, liveOK := a.liveNow(now, a.liveAllow() && !a.clockAlarmFree())
-	a.panelD.liveEv, a.panelD.liveOK = ev, liveOK
 	liveUp := liveOK
 	if liveUp {
 		a.schedulePanelLiveWake(now)
@@ -366,6 +372,22 @@ func (a *rakko) stepPanel(now time.Time) {
 	folding := peekTarget == 0
 	d.peekFolding = folding
 	kind := a.panelPeekKindNow(now, folding, ev, liveOK, capsule, alarmUp)
+	// Folding is subtract-only: keep the last live event drawn until the
+	// shell finishes shrinking. Clearing it here removed the mounted
+	// content while the shell was still full-sized, leaving a black block.
+	liveShown := liveOK
+	switch {
+	case liveOK:
+		d.liveEv = ev
+	case folding && !a.visible && d.liveShown && livePeekKind(kind):
+		liveShown = true
+	default:
+		d.liveEv = liveEvent{}
+	}
+	if !livePeekKind(kind) {
+		liveShown = false
+	}
+	d.liveShown = liveShown
 	a.fx.peekKind = kind
 
 	nativeGlass := a.usesNativeNotchGlass()

@@ -363,20 +363,22 @@ func (a *rakko) liveClip(geom *ui.Memo[panelGeom], justify style.Alignment, chil
 
 // liveRetainedView draws a live capsule event at its final shape inside the
 // dynamic shell clip of the retained tree.
-func (a *rakko) liveRetainedView(w, h float32, ev liveEvent) {
+func (a *rakko) liveRetainedView(w, h float32, ev liveEvent) ui.Element {
+	var el ui.Element
 	switch {
 	case ev.kind == liveAgentAsk && ev.card != nil:
-		ev.card.Draw(w, h, 1)
+		el = ev.card.Draw(w, h, 1)
 	case ev.kind == liveAgentDone && ev.card != nil:
-		ev.card.Draw(w, h, 1).OnClick(func() { a.clearLive() })
+		el = ev.card.Draw(w, h, 1).OnClick(func() { a.clearLive() })
 	default:
 		baseW, _ := a.anchorSize()
 		width := ev.width
 		if width <= 0 {
 			width = liveCapsuleWidth(l10n.Loc(), ev, baseW)
 		}
-		a.liveCapsuleBody(ev, width, 1)
+		el = a.liveCapsuleBody(ev, width, 1)
 	}
+	return el.IgnoreInput(func() bool { return a.panelD.peekFolding })
 }
 
 // middleEllipsis shortens a file name in the middle, keeping both ends.

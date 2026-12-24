@@ -728,7 +728,7 @@ func (a *rakko) buildPanelPeek(geom *ui.Memo[panelGeom]) {
 		switch g.peekKind {
 		case peekLiveWings, peekLiveCapsule:
 			ev := d.liveEv
-			if d.liveOK || g.peekKind == peekLiveCapsule {
+			if d.liveShown {
 				card, size := "", ""
 				if ev.card != nil {
 					card = fmt.Sprintf("%p", ev.card)
@@ -770,14 +770,14 @@ func (a *rakko) buildPeekKind(geom *ui.Memo[panelGeom], kind peekKind) {
 		a.buildCapsuleView(geom)
 		return
 	case peekLiveWings:
-		if !a.panelD.liveOK {
+		if !a.panelD.liveShown {
 			return
 		}
 		pw, ph := a.liveShape(a.panelD.liveEv)
 		a.peekClip(geom, "live-clip", true, func() { a.liveView(pw, ph, 1, a.panelD.liveEv) })
 		return
 	case peekLiveCapsule:
-		if !a.panelD.liveOK {
+		if !a.panelD.liveShown {
 			return
 		}
 		ev := a.panelD.liveEv
