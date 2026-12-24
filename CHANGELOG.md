@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.19.14
+
+- Agent 完成提醒和审批卡片：修复在截图、复制等提示出现过之后，卡片只显示黑色块、看不到内容的问题。
+- Agent 审批：修复卡片被其他提示盖住过之后，超时或处理完仍长时间不收回、挡住下一条请求的问题。
+- Agent 完成提醒和审批卡片：修复收起时内容先消失、闪出黑色块的问题。
+
+### English
+
+- Agent completion reminders and approval cards: fixed cards showing only a black block with no content after another notice, such as a screenshot or copy confirmation, had appeared.
+- Agent approval: fixed cards that had been covered by another notice staying open long after they timed out or were handled, which held back the next request.
+- Agent completion reminders and approval cards: fixed the content disappearing before the card finished closing, which flashed a black block.
+
 ## 1.19.13
 
 - Windows：修复 Agent 完成提醒和审批卡片只显示黑色块、看不到内容的问题。
