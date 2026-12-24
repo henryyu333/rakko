@@ -378,7 +378,10 @@ func (a *rakko) liveRetainedView(w, h float32, ev liveEvent) ui.Element {
 		}
 		el = a.liveCapsuleBody(ev, width, 1)
 	}
-	return el.IgnoreInput(func() bool { return a.panelD.peekFolding })
+	return el.IgnoreInput(func() bool {
+		_ = a.panelEpoch.Get()
+		return !a.panelD.liveUp // kept only while the shell shrinks
+	})
 }
 
 // middleEllipsis shortens a file name in the middle, keeping both ends.

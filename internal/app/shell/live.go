@@ -353,6 +353,10 @@ func (a *rakko) liveNow(now time.Time, allow bool) (liveEvent, bool) {
 	// panel: its hook is blocked until the card is answered.
 	if q.shown && !covered && q.cur.kind == liveAgentAsk {
 		if ask, ok := q.cur.card.(appusage.LiveAsk); ok && ask.Active() && now.Before(q.until) {
+			// Its deadline is the hook's own and never moves for a capsule;
+			// a mark left here would stretch the result's hold by the whole
+			// wait since.
+			q.coveredAt = time.Time{}
 			return q.cur, true
 		}
 	}

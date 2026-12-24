@@ -3,6 +3,8 @@
 package shell
 
 import (
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -132,5 +134,135 @@ func TestLiveAgentCardRefreshesForNextCompletion(t *testing.T) {
 	}
 	if v.HasText(first) {
 		t.Fatalf("first completion card is still rendered")
+	}
+}
+
+// keylessAsk is a real approval card that leaves the global shortcut alone:
+// registering one needs the app's main loop, which a headless test has not.
+type keylessAsk struct{ *appusage.ApprovalCard }
+
+func (keylessAsk) OnScreen()  {}
+func (keylessAsk) OffScreen() {}
+
+// askCardProbe is a closed notch with approvals on, plus one real request
+// ready to be pushed.
+func askCardProbe(t *testing.T) (*rakko, *ui.Tester, keylessAsk) {
+	t.Helper()
+	a := liveRakko()
+	a.locale = "zh-Hans"
+	a.island = false
+	a.win = &mygo.Window{}
+	a.settings.AgentNotify.Enabled = true
+	a.settings.Approval.Enabled = true
+	a.usage = appusage.NewWithSeams(a, appusage.Deps{
+		GoWork: func(fn func()) { fn() },
+	}, usageSeamsWith(func(fn func()) { fn() }))
+	v := newRealTester(a.view, 800, 260)
+	v.SetLocale("zh-Hans")
+	v.Frame()
+	v.Frame()
+	ap, ok := appusage.NewApprovalCard(a.usage, agentnotify.Ask{
+		V: 2, Kind: "ask", ID: "0123456789abcdef0123456789abcdef", Tool: agentnotify.ToolOmp,
+		Event: "tool_approval_requested", Session: "s", Cwd: "/tmp/workspace",
+		ToolName: "bash", Input: json.RawMessage(`{"command":"echo rm -rf"}`),
+	}, time.Now())
+	if !ok {
+		t.Fatal("the request was not analyzed")
+	}
+	return a, v, keylessAsk{ap}
+}
+
+// runFrames runs display frames for d.
+func runFrames(v *ui.Tester, d time.Duration) {
+	for range int(d / (16 * time.Millisecond)) {
+		v.Advance(16 * time.Millisecond)
+		v.Frame()
+	}
+}
+
+// foldedNotice shows a status capsule and lets it end; settled says whether
+// its fold finishes too.
+func foldedNotice(t *testing.T, a *rakko, v *ui.Tester, settled bool) {
+	t.Helper()
+	a.toastStatus("已复制", time.Now().Add(3*time.Second), statusOK)
+	grownCapsule(a, v)
+	if !v.HasText("已复制") {
+		t.Fatal("the notice never drew")
+	}
+	a.fb.until = time.Now().Add(-time.Second)
+	a.invalidatePanelView()
+	v.Frame()
+	v.Advance(48 * time.Millisecond)
+	v.Frame()
+	if settled {
+		runFrames(v, 1200*time.Millisecond)
+	}
+}
+
+// A card that follows a status capsule must draw its content, whether the
+// capsule finished folding or is still on its way out. The fold mark used to
+// outlive the fold, and every later card was an empty black shell.
+func TestApprovalCardDrawsAfterNotice(t *testing.T) {
+	for name, settled := range map[string]bool{"folded": true, "mid-fold": false} {
+		t.Run(name, func(t *testing.T) {
+			a, v, ap := askCardProbe(t)
+			foldedNotice(t, a, v, settled)
+			if settled && a.fb.retracting {
+				t.Error("the capsule finished folding and still counts as retracting")
+			}
+			a.PushLive(ap, 45*time.Second, time.Now())
+			runFrames(v, 800*time.Millisecond)
+			if a.fx.h < 100 {
+				t.Fatalf("the card's shell never grew: %.0f", a.fx.h)
+			}
+			if !v.HasText("echo rm -rf") {
+				t.Fatalf("a %.0fx%.0f shell holds no card", a.fx.w, a.fx.h)
+			}
+		})
+	}
+}
+
+// A card that a status capsule covered for a while still leaves after it
+// timed out, with the pointer away from the notch or resting on it, and the
+// shell never shrinks around other content while it is still card-sized.
+func TestExpiredApprovalCardLeaves(t *testing.T) {
+	for _, hover := range []bool{false, true} {
+		for _, covered := range []bool{false, true} {
+			t.Run(fmt.Sprintf("hover=%v/covered=%v", hover, covered), func(t *testing.T) {
+				a, v, ap := askCardProbe(t)
+				a.PushLive(ap, 45*time.Second, time.Now())
+				runFrames(v, 800*time.Millisecond)
+				if covered {
+					a.toastStatus("已截图", time.Now().Add(3*time.Second), statusOK)
+					runFrames(v, 800*time.Millisecond)
+					a.fb.until = time.Now().Add(-time.Second)
+					a.invalidatePanelView()
+					// The wait after the notice must not be added to the
+					// result's own short hold.
+					runFrames(v, 10*time.Second)
+				}
+				if !v.HasText("echo rm -rf") {
+					t.Fatal("the card is not up")
+				}
+				a.peeking = hover
+				ap.Expire(v.Now())
+				a.SetLiveUntil(ap, v.Now().Add(800*time.Millisecond))
+				a.invalidatePanelView()
+				v.Frame()
+				if !v.HasText("已超时 · 已交回终端") {
+					t.Fatal("the card does not say it timed out")
+				}
+				for range 125 {
+					v.Advance(16 * time.Millisecond)
+					v.Frame()
+					if a.fx.h > 100 && !v.HasText("echo rm -rf") {
+						t.Fatalf("a %.0fpt shell lost its card while folding", a.fx.h)
+					}
+				}
+				if a.live.shown || a.fx.h > 60 || v.HasText("echo rm -rf") {
+					t.Fatalf("the timed out card is still up: shown=%v h=%.0f", a.live.shown, a.fx.h)
+				}
+			})
+		}
 	}
 }

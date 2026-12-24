@@ -368,11 +368,15 @@ func (f *feedback) schedule(now time.Time, wake func()) {
 	}
 }
 
-// clearExpired drops a toast whose time ran out once the shell has folded
-// all the way back, so nothing is measured or said about it afterwards.
+// clearExpired ends the fold-back and drops a toast whose time ran out once
+// the shell has folded all the way back, so nothing is measured or said
+// about it afterwards.
 // The played stamp remembers what already ran: a status still carrying
 // that text must not grow the capsule again.
 func (f *feedback) clearExpired(now time.Time, folded bool) {
+	if folded {
+		f.retracting = false
+	}
 	if folded && !f.up(now) {
 		if f.text != "" {
 			f.played = f.text

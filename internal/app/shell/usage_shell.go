@@ -207,6 +207,11 @@ func (a *rakko) PreemptLive(at time.Time) {
 func (a *rakko) SetLiveUntil(card appusage.LiveCard, until time.Time) {
 	if a.live.shown && a.live.cur.card == card {
 		a.live.until = until
+		if !a.live.coveredAt.IsZero() {
+			// The new hold starts now: only the cover from here on is
+			// given back.
+			a.live.coveredAt = time.Now()
+		}
 	}
 }
 

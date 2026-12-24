@@ -371,15 +371,29 @@ func (a *rakko) stepPanel(now time.Time) {
 	}
 	folding := peekTarget == 0
 	d.peekFolding = folding
+	if !folding {
+		// Something claims the peek again: a capsule on its way out must not
+		// keep the new content from being built.
+		a.fb.retracting = false
+	}
+	last := a.fx.peekKind
 	kind := a.panelPeekKindNow(now, folding, ev, liveOK, capsule, alarmUp)
 	// Folding is subtract-only: keep the last live event drawn until the
 	// shell finishes shrinking. Clearing it here removed the mounted
 	// content while the shell was still full-sized, leaving a black block.
+	// With the pointer on the notch the shell shrinks to the hover pill
+	// instead, whose lone chevron leaves the same block until it gets there.
+	leaving := folding
+	if kind == peekChevron && !liveOK && d.liveShown {
+		if _, h := a.peekSize(); a.fx.peekH > h+peekBody {
+			leaving, kind = true, last
+		}
+	}
 	liveShown := liveOK
 	switch {
 	case liveOK:
 		d.liveEv = ev
-	case folding && !a.visible && d.liveShown && livePeekKind(kind):
+	case leaving && !a.visible && d.liveShown && livePeekKind(kind):
 		liveShown = true
 	default:
 		d.liveEv = liveEvent{}
@@ -484,7 +498,6 @@ func (a *rakko) stepPanel(now time.Time) {
 		switch {
 		case capsule:
 			peekAnim, sizeAnim = openSpring, openSpring
-			a.fb.retracting = false
 		case peekTarget == 0 && (a.fb.drawn || a.fb.retracting):
 			peekAnim = retractSpring
 			a.fb.retracting, retracting = true, true

@@ -125,3 +125,47 @@ func TestLiveCardRebuildsWhenSizeChanges(t *testing.T) {
 		t.Fatalf("card after growing drawn at height %.1f, want 160", card.drawnH)
 	}
 }
+
+// A status capsule covers a waiting request for four seconds. The request's
+// result must still leave after its own short hold: the wait since the
+// capsule used to be added to it, and the timed out card stayed for as long
+// again, holding back the next request.
+func TestApprovalResultHoldIgnoresAnEarlierCapsule(t *testing.T) {
+	now := time.Now()
+	start := now.Add(-45 * time.Second)
+	const hold = 800 * time.Millisecond
+	for name, capsuleAt := range map[string]time.Time{
+		"capsule long gone":   start.Add(10 * time.Second),
+		"capsule still there": now.Add(-time.Second),
+	} {
+		t.Run(name, func(t *testing.T) {
+			card := &fakeAskCard{active: true, deadline: now}
+			a := liveRakko()
+			a.settings.Approval.Enabled = true
+			a.live = liveQueue{cur: liveEvent{kind: liveAgentAsk, card: card}, until: now, shown: true}
+			capsuleEnd := capsuleAt.Add(4 * time.Second)
+			a.fb.show("已复制", statusOK, capsuleEnd, capsuleAt)
+			a.fb.arm(capsuleAt)
+			if _, ok := a.liveNow(capsuleAt, true); ok {
+				t.Fatal("the card showed through the capsule")
+			}
+			if capsuleEnd.Before(now) {
+				if _, ok := a.liveNow(capsuleEnd, true); !ok {
+					t.Fatal("the card did not come back after the capsule")
+				}
+			}
+			card.active = false
+			a.SetLiveUntil(card, now.Add(hold))
+			shownAt := now
+			if capsuleEnd.After(now) {
+				shownAt = capsuleEnd
+			}
+			if _, ok := a.liveNow(shownAt, true); !ok {
+				t.Fatal("the result never showed")
+			}
+			if _, ok := a.liveNow(shownAt.Add(hold+50*time.Millisecond), true); ok {
+				t.Fatalf("the result outlived its hold by %v", a.live.until.Sub(shownAt.Add(hold)))
+			}
+		})
+	}
+}
