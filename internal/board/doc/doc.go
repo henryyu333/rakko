@@ -378,6 +378,13 @@ func (d *Drawing) Normalize(fallbackID, fallbackName string) {
 	if d.GridSize <= 0 {
 		d.GridSize = 40
 	}
+	pages := d.Pages[:0]
+	for _, p := range d.Pages {
+		if p != nil {
+			pages = append(pages, p)
+		}
+	}
+	d.Pages = pages
 	if len(d.Pages) == 0 {
 		d.Pages = []*Page{{ID: "page:1", Name: "Page 1", Index: FirstIndex}}
 	}
@@ -535,7 +542,7 @@ func (d *Drawing) SnapshotUncached() *Drawing {
 // Page returns the page with id, or nil if not found.
 func (d *Drawing) Page(id ID) *Page {
 	for _, p := range d.Pages {
-		if p.ID == id {
+		if p != nil && p.ID == id {
 			return p
 		}
 	}

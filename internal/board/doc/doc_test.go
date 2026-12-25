@@ -509,3 +509,47 @@ func TestBoardReadsOldFormatAndWritesCompact(t *testing.T) {
 		t.Fatal("compact round trip changed the stroke")
 	}
 }
+
+// TestNormalizeDropsNilPagesFromCorruptJSON: a pages array holding null
+// entries must normalize to real pages instead of dereferencing nil.
+func TestNormalizeDropsNilPagesFromCorruptJSON(t *testing.T) {
+	cases := []struct {
+		name       string
+		raw        string
+		wantPages  []ID
+		wantActive ID
+	}{
+		{"only nil", `{"pages":[null]}`, []ID{"page:1"}, "page:1"},
+		{"nil before named page", `{"pages":[null,{"id":"page:2","name":"P2","index":"a0"}]}`, []ID{"page:2"}, "page:2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var d Drawing
+			if err := json.Unmarshal([]byte(tc.raw), &d); err != nil {
+				t.Fatal(err)
+			}
+			d.Normalize("fallback", "Board")
+			if len(d.Pages) != len(tc.wantPages) {
+				t.Fatalf("pages = %+v, want %d valid page(s)", d.Pages, len(tc.wantPages))
+			}
+			for i, want := range tc.wantPages {
+				if d.Pages[i] == nil || d.Pages[i].ID != want {
+					t.Fatalf("page %d = %+v, want %q", i, d.Pages[i], want)
+				}
+			}
+			if d.ActivePage != tc.wantActive {
+				t.Fatalf("ActivePage = %q, want %q", d.ActivePage, tc.wantActive)
+			}
+			if d.Page(tc.wantActive) == nil {
+				t.Fatalf("Page(%q) = nil after Normalize", tc.wantActive)
+			}
+			if d.Page("page:missing") != nil {
+				t.Fatal("Page returned a page for a missing id")
+			}
+			d.Normalize("fallback", "Board")
+			if d.Page(tc.wantActive) == nil {
+				t.Fatalf("second Normalize lost page %q", tc.wantActive)
+			}
+		})
+	}
+}
