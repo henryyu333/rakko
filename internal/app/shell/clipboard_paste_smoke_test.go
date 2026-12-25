@@ -95,7 +95,7 @@ func TestSmokePasteIntoReceiver(t *testing.T) {
 		}
 		onMain(func() {
 			_ = a.store.Clear()
-			_ = a.store.AddClipImage(testPNGBytes(t), "com.example.Receiver")
+			_ = a.store.AddClipImage(testPNG(t), "com.example.Receiver")
 			a.openClipboardSearch()
 			if items := a.visibleItems(); len(items) > 0 {
 				a.selection.Only(items[0].ID)
@@ -172,9 +172,6 @@ func launchPasteReceiver(t *testing.T, bin, mode string) (int, string) {
 			if pid, perr := parsePid(string(data)); perr == nil {
 				return pid, filepath.Join(dir, "receiver.txt")
 			}
-		}
-		if cmd.ProcessState != nil {
-			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

@@ -38,9 +38,3 @@ func (f *Feature) noteDocs() []note.Doc {
 	f.notes = noteIndex{docs: docs, built: true}
 	return docs
 }
-
-// noteHits are the group's note matches for q: a heading hit before a body
-// hit and the newest first — exactly the note.Search order.
-func noteHits(docs []note.Doc, q string) []note.Hit {
-	return note.Search(docs, q)
-}

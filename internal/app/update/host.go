@@ -31,8 +31,6 @@ type Host interface {
 	InvalidatePanel()
 	// RepaintPrefs repaints the Settings window when it is open.
 	RepaintPrefs()
-	// ToastProgress posts a progress status line.
-	ToastProgress(msg string, until time.Time)
 	// ToastOK posts a success status: a green dot.
 	ToastOK(msg string, until time.Time)
 	// ToastError posts a failure status: a red dot.

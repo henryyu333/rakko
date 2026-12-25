@@ -977,9 +977,6 @@ func (a *rakko) upShellBottomAt(openK, flipK float32) int {
 		return bottom
 	}
 	p := a.panelPlacementAt(flipK, a.flip.active)
-	if !a.island {
-		return bottom
-	}
 	t := float64(min(max(openK, 0), 1))
 	return bottom + int(math.Round(float64(p.Y+p.H-bottom)*t))
 }

@@ -418,7 +418,6 @@ static int snapshot(Snapshot *s) {
   CFDictionaryRef info = NULL;
   if (!readInfo(&info)) return 0;
   freeSnap(s);
-  memset(s, 0, sizeof *s);
   s->at = nowUnix();
   if (!info) {
     setStr(&sentArtID, NULL);

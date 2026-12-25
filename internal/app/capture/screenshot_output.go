@@ -164,9 +164,6 @@ func (s *shotSession) pin() {
 		return
 	}
 	d := s.ownerDisplay()
-	if d == nil {
-		return
-	}
 	frame := s.pinFrame(d)
 	s.close(true)
 	s.f.seams.OpenPin(s.f, png, frame, d.scale())

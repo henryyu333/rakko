@@ -316,12 +316,8 @@ func detectStyle(src []byte) (indent, colon string) {
 		if len(trimmed) == len(line) || len(trimmed) == 0 {
 			continue
 		}
-		// The first indented line sets the step; a deeper line only counts
-		// when it is a multiple of the step we already have.
 		spaces := len(line) - len(trimmed)
-		if indent == "  " {
-			indent = strings.Repeat(" ", spaces)
-		}
+		indent = strings.Repeat(" ", spaces)
 		break
 	}
 	if len(indent) > 8 {

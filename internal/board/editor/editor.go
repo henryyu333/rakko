@@ -120,9 +120,6 @@ func New(d *doc.Drawing, measure MeasureFunc) *Editor {
 	}
 	e.loadPageCameras()
 	e.Page = d.ActivePage
-	if d.Page(e.Page) == nil {
-		e.Page = d.Pages[0].ID
-	}
 	return e
 }
 
@@ -144,9 +141,6 @@ func (e *Editor) Replace(d *doc.Drawing) {
 	e.cams = make(map[doc.ID]Camera, len(d.Pages))
 	e.loadPageCameras()
 	e.Page = d.ActivePage
-	if d.Page(e.Page) == nil {
-		e.Page = d.Pages[0].ID
-	}
 }
 
 func (e *Editor) loadPageCameras() {

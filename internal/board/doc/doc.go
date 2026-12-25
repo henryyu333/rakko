@@ -138,21 +138,11 @@ func (s *Segment) UnmarshalJSON(data []byte) error {
 	case len(flat)%2 == 0:
 		dim = 2
 	}
-	if _, err := parseFlatPoints(flat, dim); err != nil {
-		return err
+	if len(flat)%dim != 0 {
+		return fmt.Errorf("board: %d point values for dim %d", len(flat), dim)
 	}
 	s.Points = flatPoints(flat, dim)
 	return nil
-}
-
-func parseFlatPoints(flat []float64, dim int) ([]PointZ, error) {
-	if dim != 2 && dim != 3 {
-		return nil, fmt.Errorf("board: segment dim %d", dim)
-	}
-	if len(flat)%dim != 0 {
-		return nil, fmt.Errorf("board: %d point values for dim %d", len(flat), dim)
-	}
-	return flatPoints(flat, dim), nil
 }
 
 func flatPoints(flat []float64, dim int) []PointZ {

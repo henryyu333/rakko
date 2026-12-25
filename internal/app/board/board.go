@@ -167,7 +167,7 @@ type Feature struct {
 
 // New opens the whiteboard store under the host's data directory and loads
 // the active board. A host without a data directory gets no session.
-func New(host Host) (*Feature, error) { return NewWithSeams(host, defaultSeams()) }
+func New(host Host) (*Feature, error) { return NewWithSeams(host, DefaultSeams()) }
 
 // NewWithSeams is New with the OS calls replaced, for a headless test that
 // must open or inspect a window without a window server.
@@ -199,17 +199,8 @@ func (b *Feature) Toggle() bool {
 		b.Close()
 		return true
 	}
-	return b.open()
+	return b.Open()
 }
-
-// NewBoardDoc creates a fresh board and makes it the open one.
-func (b *Feature) NewBoardDoc() error { return b.newBoardDoc() }
-
-// ShowFront shows the window and gives it the keyboard.
-func (b *Feature) ShowFront() bool { return b.showFront() }
-
-// Open shows the window at its remembered frame, or the frame SetFrame set.
-func (b *Feature) Open() bool { return b.open() }
 
 // SetFrame is where the next open places the window, for the app's
 // real-window smokes and a future remembered position.
@@ -219,9 +210,6 @@ func (b *Feature) SetFrame(r mygo.Rectangle) { b.frame = r }
 // width and height, and the tile count.
 func (b *Feature) RenderPNG() ([]byte, int, int, int, error) { return b.renderTiledPNG(nil) }
 
-// SetDarkMode switches the board's paper and window chrome.
-func (b *Feature) SetDarkMode(dark bool) { b.setDarkMode(dark) }
-
 // Store is the board document store the feature reads and writes.
 func (b *Feature) Store() *doc.Store {
 	if b == nil {
@@ -230,19 +218,13 @@ func (b *Feature) Store() *doc.Store {
 	return b.store
 }
 
-// Save queues the dirty board; the shell calls it as the panel folds away.
-func (b *Feature) Save() error { return b.save() }
-
-// Flush commits the inline edit and waits for every queued snapshot.
-func (b *Feature) Flush() error { return b.flush() }
-
 // Shutdown lands the pending save and stops the background writer. The shell
 // calls it once, on quit, after the last flush; nothing saves afterwards.
 func (b *Feature) Shutdown() error {
 	if b == nil {
 		return nil
 	}
-	err := b.flush()
+	err := b.Flush()
 	if b.saveCh != nil {
 		close(b.saveCh)
 		b.saveCh = nil
@@ -276,9 +258,6 @@ func (b *Feature) Window() *mygo.Window {
 // WindowOpen reports whether the whiteboard window is up.
 func (b *Feature) WindowOpen() bool { return b != nil && b.win != nil }
 
-// Close lands the pending save and shuts the window.
-func (b *Feature) Close() { b.close() }
-
 // Path is the active board file's path.
 func (b *Feature) Path() string {
 	if b == nil || b.store == nil {
@@ -295,9 +274,6 @@ func (b *Feature) Editor() *editor.Editor {
 	}
 	return b.ed
 }
-
-// WaitSaves waits for every queued snapshot and reports the first failure.
-func (b *Feature) WaitSaves() error { return b.waitSaves() }
 
 // CardStats is what the tools page card shows: the board's name and its
 // shape count.
@@ -596,7 +572,7 @@ func (b *Feature) tick(now time.Time) bool {
 	if b.since.IsZero() || now.Sub(b.since) < boardSaveDelay {
 		return false
 	}
-	if err := b.save(); err != nil {
+	if err := b.Save(); err != nil {
 		b.host.Report(err)
 		return false
 	}
@@ -610,9 +586,9 @@ func (b *Feature) saveSnapshot() *doc.Drawing {
 	return snap
 }
 
-// save queues the current document state for the background encoder without
+// Save queues the current document state for the background encoder without
 // ending an in-progress inline edit. The main thread only takes a Snapshot.
-func (b *Feature) save() error {
+func (b *Feature) Save() error {
 	if b.locked || !b.dirtyFlag || b.ed == nil || b.store == nil {
 		return nil
 	}
@@ -630,9 +606,9 @@ func (b *Feature) save() error {
 	return nil
 }
 
-// flush commits any open inline edit, then waits for every queued snapshot to
+// Flush commits any open inline edit, then waits for every queued snapshot to
 // reach disk. Quit, close, blur, board switching, and import all use it.
-func (b *Feature) flush() error {
+func (b *Feature) Flush() error {
 	if b.ed != nil {
 		b.ed.StopEditing()
 	}
@@ -654,12 +630,12 @@ func (b *Feature) flush() error {
 		b.since = time.Time{}
 		b.refreshChrome()
 	}
-	return b.waitSaves()
+	return b.WaitSaves()
 }
 
-// waitSaves waits for snapshots queued before it and reports any background
+// WaitSaves waits for snapshots queued before it and reports any background
 // write failure.
-func (b *Feature) waitSaves() error {
+func (b *Feature) WaitSaves() error {
 	if b.saveCh == nil {
 		return b.takeSaveErr()
 	}
@@ -707,7 +683,7 @@ func (b *Feature) selectBoard(id string) error {
 	if b.store == nil || id == b.store.ID() {
 		return nil
 	}
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		return err
 	}
 	if err := b.store.Select(id); err != nil {
@@ -723,11 +699,12 @@ func (b *Feature) selectBoard(id string) error {
 	return err
 }
 
-func (b *Feature) newBoardDoc() error {
+// NewBoardDoc creates a fresh board and makes it the open one.
+func (b *Feature) NewBoardDoc() error {
 	if b.store == nil {
 		return nil
 	}
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		return err
 	}
 	b.refreshBoards()
@@ -778,7 +755,7 @@ func (b *Feature) commitRename() {
 	b.canvasFocus = false
 	if name != "" && b.ed != nil && name != b.ed.Doc.Name {
 		b.ed.SetName(name)
-		_ = b.flush()
+		_ = b.Flush()
 	}
 	b.refreshChrome()
 	b.invalidate()
@@ -876,7 +853,7 @@ func (b *Feature) trashCurrent() error {
 	}
 	b.confirmDelete = false
 	b.confirmPageDelete = false
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		return err
 	}
 	if err := b.store.Trash(b.store.ID(), doc.TrashFunc(b.seams.Trash)); err != nil {
@@ -936,7 +913,8 @@ func (b *Feature) syncWindowTheme() {
 	b.applyWindowTheme(b.win, dark)
 }
 
-func (b *Feature) setDarkMode(dark bool) {
+// SetDarkMode switches the board's paper and window chrome.
+func (b *Feature) SetDarkMode(dark bool) {
 	if b.ed == nil || b.ed.DarkMode() == dark {
 		return
 	}
@@ -960,7 +938,8 @@ func (b *Feature) currentTitle(l locales.Messages) string {
 	return l.CardBoard()
 }
 
-func (b *Feature) open() bool {
+// Open shows the window at its remembered frame, or the frame SetFrame set.
+func (b *Feature) Open() bool {
 	a := b.host
 	a.ReleaseKeys()
 	if b.locked {
@@ -1020,9 +999,10 @@ func (b *Feature) open() bool {
 	return true
 }
 
-func (b *Feature) showFront() bool {
+// ShowFront shows the window and gives it the keyboard.
+func (b *Feature) ShowFront() bool {
 	if b.win == nil {
-		return b.open()
+		return b.Open()
 	}
 	b.host.Hide()
 	b.seams.Show(b.win)
@@ -1032,8 +1012,9 @@ func (b *Feature) showFront() bool {
 	return true
 }
 
-func (b *Feature) close() {
-	if err := b.flush(); err != nil {
+// Close lands the pending save and shuts the window.
+func (b *Feature) Close() {
+	if err := b.Flush(); err != nil {
 		b.host.Report(err)
 	}
 	if b.win != nil {
@@ -1050,7 +1031,7 @@ func (b *Feature) onClose(*mygo.CloseEvent) {
 	if b.renamingPage {
 		b.commitPageRename()
 	}
-	if err := b.flush(); err != nil && a != nil {
+	if err := b.Flush(); err != nil && a != nil {
 		a.Report(err)
 	}
 	b.bitmaps = map[doc.ID]*ui.Bitmap{}
@@ -1073,7 +1054,7 @@ func (b *Feature) onBlur() {
 	if b.renamingPage {
 		b.commitPageRename()
 	}
-	_ = b.flush()
+	_ = b.Flush()
 }
 
 func (b *Feature) freshFrame() mygo.Rectangle {

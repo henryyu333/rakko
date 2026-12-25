@@ -43,7 +43,7 @@ func TestSmokePanelEvidence(t *testing.T) {
 	a := redesignRakko(t)
 	files := t.TempDir()
 	for i := range 4 {
-		p := writeFile(t, files, fmt.Sprintf("截图 %d.png", i), testPNGBytes(t))
+		p := writeFile(t, files, fmt.Sprintf("截图 %d.png", i), testPNG(t))
 		if err := a.store.AddFiles([]string{p}); err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +213,7 @@ func renderEvidence(t *testing.T, now time.Time) {
 	defer s.Close()
 	files := t.TempDir()
 	for i := range 3 {
-		p := writeFile(t, files, fmt.Sprintf("截图 %d.png", i), testPNGBytes(t))
+		p := writeFile(t, files, fmt.Sprintf("截图 %d.png", i), testPNG(t))
 		if err := s.AddFiles([]string{p}); err != nil {
 			t.Fatal(err)
 		}

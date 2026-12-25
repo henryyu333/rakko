@@ -280,9 +280,6 @@ func (e *Editor) PanelState() PanelState {
 		if st.HighlightPalette {
 			st.Color = HighlightSwatch(st.Color)
 		}
-		if st.ShowAlign && !st.ShowVAlign && targets[0].Type == doc.TypeText && targets[0].TextAlign == "" && st.Align == "" {
-			st.Align = "left"
-		}
 		st.Visible = st.ShowColor || st.ShowOpacity || st.ShowEraserProps
 		return st
 	}

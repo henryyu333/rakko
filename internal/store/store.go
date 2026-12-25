@@ -282,10 +282,6 @@ func Open(root string) (*Store, error) {
 				// converted 目录，保证数据目录整体搬迁后仍然有效。
 				it.Path = s.resolveConvertedPath(it.Path)
 			}
-		default:
-			// 新版 Rakko 写入的未知 kind：拒绝打开而不是丢弃条目——
-			// 一次 Save 就会把它永久抹掉。文件原样保留，升级或恢复由用户定。
-			return nil, fmt.Errorf("%w: %s holds a %q item a newer Rakko wrote; upgrade rather than let this one erase it", ErrStateUnreadable, stateFileName, it.Kind)
 		}
 		_, statErr := os.Stat(it.Path)
 		switch {
@@ -387,7 +383,7 @@ func (s *Store) resolveConvertedPath(stored string) string {
 		resolved, err := filepath.EvalSymlinks(clean)
 		if err == nil {
 			if s.convertedPath(resolved) {
-				return filepath.Join(s.convertedDir(), filepath.Base(resolved))
+				return filepath.Join(s.ConvertedDir(), filepath.Base(resolved))
 			}
 			return clean
 		}
@@ -396,14 +392,14 @@ func (s *Store) resolveConvertedPath(stored string) string {
 		// 转换产物和受管图片一样，稳定身份是文件名。否则这条记录会被
 		// 标成 Missing，同名文件还会在 Open 的孤儿清理里被删掉。
 		if s.convertedDirReal() {
-			candidate := filepath.Join(s.convertedDir(), filepath.Base(clean))
+			candidate := filepath.Join(s.ConvertedDir(), filepath.Base(clean))
 			if _, lerr := os.Lstat(candidate); lerr == nil {
 				return candidate
 			}
 		}
 		return clean
 	}
-	return filepath.Join(s.convertedDir(), filepath.Base(stored))
+	return filepath.Join(s.ConvertedDir(), filepath.Base(stored))
 }
 
 // cleanOrphanedConverted deletes unreferenced direct children of
@@ -420,7 +416,7 @@ func (s *Store) cleanOrphanedConverted() {
 	if !s.convertedDirReal() {
 		return
 	}
-	dir := s.convertedDir()
+	dir := s.ConvertedDir()
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -616,7 +612,7 @@ func (s *Store) addConverted(paths []string, allowDirs bool) ([]string, error) {
 			abs = r
 		}
 		if !s.convertedPath(abs) {
-			return nil, fmt.Errorf("store: converted path %q is not inside %s", p, s.convertedDir())
+			return nil, fmt.Errorf("store: converted path %q is not inside %s", p, s.ConvertedDir())
 		}
 		fi, err := os.Stat(abs)
 		if err != nil {
@@ -1054,9 +1050,6 @@ func (s *Store) removeMatching(match func(Item) bool, verb string) (int, error) 
 	if len(removed) == 0 {
 		return 0, nil
 	}
-	if kept == nil {
-		kept = []Item{}
-	}
 	s.Items = kept
 	if err := s.Save(); err != nil {
 		s.Items = old
@@ -1098,7 +1091,7 @@ func (s *Store) convertedEntryPath(p string) bool {
 	if err != nil {
 		return false
 	}
-	dir, err := filepath.EvalSymlinks(s.convertedDir())
+	dir, err := filepath.EvalSymlinks(s.ConvertedDir())
 	if err != nil {
 		return false
 	}
@@ -1162,7 +1155,7 @@ func (s *Store) removableConvertedDir(p string) bool {
 	if err != nil {
 		return false
 	}
-	dir, err := filepath.EvalSymlinks(s.convertedDir())
+	dir, err := filepath.EvalSymlinks(s.ConvertedDir())
 	if err != nil {
 		return false
 	}
@@ -1250,9 +1243,6 @@ func (s *Store) persistItems() []Item {
 func (s *Store) statePath() string { return filepath.Join(s.Root, stateFileName) }
 func (s *Store) imagesDir() string { return filepath.Join(s.Root, imagesDirName) }
 
-// convertedDir is the private spelling of ConvertedDir.
-func (s *Store) convertedDir() string { return filepath.Join(s.Root, convertedDirName) }
-
 // managedPath reports whether p is inside <root>/images, so cleanup only
 // ever deletes files we created. Symlinked spellings are resolved first,
 // so the same directory or file reached through another path is judged
@@ -1268,7 +1258,7 @@ func (s *Store) managedPath(p string) bool {
 // false for every input, so nothing through it is ever treated as
 // managed.
 func (s *Store) convertedPath(p string) bool {
-	return s.convertedDirReal() && insideDir(s.convertedDir(), p)
+	return s.convertedDirReal() && insideDir(s.ConvertedDir(), p)
 }
 
 // convertedDirReal reports whether <root>/converted lstats as a real
@@ -1276,7 +1266,7 @@ func (s *Store) convertedPath(p string) bool {
 // AddConverted, cleanup and orphan removal all refuse to operate inside
 // it rather than risk touching a foreign directory's files.
 func (s *Store) convertedDirReal() bool {
-	fi, err := os.Lstat(s.convertedDir())
+	fi, err := os.Lstat(s.ConvertedDir())
 	return err == nil && fi.IsDir()
 }
 
@@ -1303,7 +1293,7 @@ func (s *Store) cleanTempLeftovers() {
 		atomicfile.CleanTempFiles(s.imagesDir())
 	}
 	if s.convertedDirReal() {
-		atomicfile.CleanTempFiles(s.convertedDir())
+		atomicfile.CleanTempFiles(s.ConvertedDir())
 	}
 }
 

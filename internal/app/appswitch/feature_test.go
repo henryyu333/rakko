@@ -513,8 +513,8 @@ func TestAppsShownAndOverflow(t *testing.T) {
 	a.dispWork = mygo.Rectangle{X: 0, Y: 0, Width: 700, Height: 800}
 	a.notchX = 260 // the anchor sits on this display's centre too
 	nl, nr := a.appsSlots()
-	baseW, _ := a.anchorSize()
-	cx := a.stripCenter()
+	baseW, _ := a.AnchorSize()
+	cx := a.StripCenter()
 	gl, gr := appsWingW(nl), appsWingW(nr)
 	if float32(cx)-baseW/2-gl < float32(a.dispWork.X) || float32(cx)+baseW/2+gr > float32(a.dispWork.X+a.dispWork.Width) {
 		t.Fatalf("wings %d/%d seats overflow a %d-wide display", nl, nr, a.dispWork.Width)
@@ -547,7 +547,7 @@ func TestAppsPopoverSpot(t *testing.T) {
 	if r.X < work.X || r.X+r.Width > work.X+work.Width {
 		t.Fatalf("popover %v escapes work area %v", r, work)
 	}
-	if r.Y <= a.y+a.sheetTop() {
+	if r.Y <= a.y+a.SheetTop() {
 		t.Fatalf("popover must hang below the shell: %v", r)
 	}
 	// Work area with no room below the anchor: the pane goes up, clamped

@@ -256,7 +256,7 @@ func TestNoteFrameUnder(t *testing.T) {
 			mygo.Rectangle{X: 1470 - Width, Y: 192, Width: Width, Height: Height}},
 	}
 	for _, c := range cases {
-		if got := noteFrameUnder(c.anchor, area); got != c.want {
+		if got := FrameUnder(c.anchor, area); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}

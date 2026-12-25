@@ -107,11 +107,3 @@ func (h *testHost) UpdateSettings(mutate func(*settings.Settings)) bool {
 	h.settings = next
 	return true
 }
-
-func (h *testHost) anchorSize() (float32, float32) {
-	return float32(h.notchW), float32(h.notchH)
-}
-
-func (h *testHost) stripCenter() int { return h.notchX + h.notchW/2 }
-
-func (h *testHost) sheetTop() int { return h.sheetY }

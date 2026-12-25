@@ -69,15 +69,6 @@ func clockReadingSize(text string, avail, base float32) float32 {
 	return size
 }
 
-// clockSwallow makes an element the press target of its own control: it
-// keeps the down and the moves from starting a card press behind it, and
-// leaves the release to Clicked, as the chips do.
-func clockSwallow(el ui.Element) ui.Element {
-	// In 1.0 a control's own OnClick/OnPointer makes it the press target, so
-	// the card behind it does not start its own press gesture.
-	return el
-}
-
 // clockRing is a progress ring: a fill3 track and col's share from 12
 // o'clock, clockwise.
 func clockRing(key string, size, stroke, frac float32, col, track style.Color) ui.Element {
@@ -305,7 +296,6 @@ func (f *Feature) timerEditRow(m *Clock) {
 				}
 			})
 			if !focused {
-				clockSwallow(seg)
 				seg.OnClick(func() {
 					e.field = i
 					e.raw, e.fresh = e.text(), true
@@ -805,6 +795,3 @@ func (m *Clock) StopwatchChipWidth(textW func(string, float32) float32) float32 
 	text := clockText(m.watchElapsedAt(m.Now()))
 	return 8 + 5 + 13 + 5 + textW(text, 11.5) + 3
 }
-
-// ClockSwallow makes an element the press target of its own control.
-func ClockSwallow(el ui.Element) ui.Element { return clockSwallow(el) }

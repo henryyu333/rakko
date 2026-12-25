@@ -477,7 +477,7 @@ func TestHomeScreenshots(t *testing.T) {
 			{"1-lyrics", homeShotLyrics, homeLyricsW + 2*earR},
 			{"2-player", homeShotPlayer, sheetW + 2*earR},
 			{"3-agent", homeShotAgent, sheetW + 2*earR},
-			{"3p-recent", homeShotCompact, sheetW + 2*earR},
+			{"3p-recent", homeHelfCompactWith, sheetW + 2*earR},
 		} {
 			a, view, p := state.sel(t, c)
 			view.SetLocale(map[string]string{"zh": "zh-Hans", "en": "en"}[lang])
@@ -557,12 +557,6 @@ func homeShotAgent(t *testing.T, c homeShotContent) (*rakko, *ui.Tester, *homePa
 			{Tool: agentnotify.ToolCursor, Task: c.tasks[2], At: now.Add(-12*time.Minute - 5*time.Second)},
 		})
 	a.invalidatePanelView()
-	return a, view, p
-}
-
-func homeShotCompact(t *testing.T, c homeShotContent) (*rakko, *ui.Tester, *homePage) {
-	t.Helper()
-	a, view, p := homeHelfCompactWith(t, c)
 	return a, view, p
 }
 

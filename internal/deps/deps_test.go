@@ -97,7 +97,7 @@ func TestDependencyDirections(t *testing.T) {
 	}
 
 	for _, v := range dependencyViolations(pkgs) {
-		violationf(t, "%s", v)
+		t.Errorf("DEPS: %s", v)
 	}
 
 	// Current base-package graph: the check's own evidence trail, printed
@@ -178,11 +178,6 @@ func TestShellLayerRules(t *testing.T) {
 	if got := dependencyViolations(pkgs); !slices.Equal(got, want) {
 		t.Fatalf("violations = %q, want %q", got, want)
 	}
-}
-
-// violationf reports a rule break; every break fails the run.
-func violationf(t *testing.T, format string, args ...any) {
-	t.Errorf("DEPS: "+format, args...)
 }
 
 func isBase(importPath string) bool {

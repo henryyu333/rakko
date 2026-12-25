@@ -265,7 +265,7 @@ func (s *Cards) Pill(key string, label string, icon func(fg mygostyle.Color), st
 		}
 		ui.Text(label).Style(mygostyle.SingleLine(true), mygostyle.FontSize(11.5), mygostyle.FontWeight(600), mygostyle.TextColor(fg))
 	})
-	return clockSwallow(b)
+	return b
 }
 
 // cardRound is a circular button: 24pt in the action row, 22 in a 1 × 1
@@ -276,7 +276,7 @@ func (s *Cards) Round(key string, size float32, style ButtonStyle, glyph *ui.SVG
 	b.Children(func() {
 		ui.Icon(glyph).Style(mygostyle.Width(glyphSize), mygostyle.Height(glyphSize), mygostyle.TextColor(fg))
 	})
-	return clockSwallow(b)
+	return b
 }
 
 // cardSwapRound is a 1 × 1 card's corner toggle: a 22pt warning circle
@@ -286,7 +286,7 @@ func (s *Cards) SwapRound(card ui.Element, key string, playing bool, size float3
 	b.Children(func() {
 		s.SwapIcon(card, key+"-icon", playing, 11, CardWarnText)
 	})
-	return clockSwallow(b)
+	return b
 }
 
 // cardSwapIcon is the ▶ / ❙❙ pair: the two glyphs cross over in 160 ms by
@@ -643,7 +643,7 @@ func (s *Cards) Chip(key, label string, on bool, warm bool) ui.Element {
 	chip.Children(func() {
 		ui.Text(label).Style(mygostyle.SingleLine(true), mygostyle.FontSize(10.5), mygostyle.FontWeight(600), mygostyle.FontFeatures("tnum"), mygostyle.TextColor(fg))
 	})
-	return clockSwallow(chip)
+	return chip
 }
 
 // cardFootIn fades a freshly rebuilt action row in and lifts it 6pt over

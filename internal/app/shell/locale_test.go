@@ -753,8 +753,8 @@ func menuLabels(m *mygo.Menu) []string {
 // guards them too, and proves the English repair changed nothing there.
 func TestDropZoneFitsEveryVariant(t *testing.T) {
 	dir := t.TempDir()
-	png1 := writeFile(t, dir, "one.png", testPNGBytes(t))
-	png2 := writeFile(t, dir, "two.png", testPNGBytes(t))
+	png1 := writeFile(t, dir, "one.png", testPNG(t))
+	png2 := writeFile(t, dir, "two.png", testPNG(t))
 	pdf1 := writeFile(t, dir, "one.pdf", []byte("%PDF-1.4"))
 	pdf2 := writeFile(t, dir, "two.pdf", []byte("%PDF-1.4"))
 	zip1 := writeFile(t, dir, "pack.zip", []byte("PK"))

@@ -200,19 +200,12 @@ func hidWindowVisible(t *testing.T, pid int) bool {
 // hidEntryVisible runs the CGWindowList probe on the main thread: one
 // layer-0 on-screen window of the fixture's pid, at meaningful pixel size.
 func hidEntryVisible(t *testing.T, pid int) bool {
-	for _, w := range probeWindows(t, pid) {
+	for _, w := range smokeWindowList(t, []int{pid}) {
 		if w.OwnerPID == pid && w.Layer == 0 && w.Onscreen {
 			return w.Frame.Width > 40 && w.Frame.Height > 40
 		}
 	}
 	return false
-}
-
-// probeWindows lists this process's windows plus exactly the controlled
-// fixture pids the case is watching — owner/bounds/onscreen only for the
-// fixtures, titles only for our own. Run on the main thread only.
-func probeWindows(t *testing.T, fixturePIDs ...int) []smokeWindowInfo {
-	return smokeWindowList(t, fixturePIDs)
 }
 
 // hidWaitWindow spends the visibility budget waiting for a fixture window
@@ -362,7 +355,7 @@ func TestHIDAppsClickLaunchesTargets(t *testing.T) {
 	if gone := hidRunningPID(hidTargetB); gone != pidB2 {
 		t.Fatalf("the hidden instance's PID changed: %d != %d", gone, pidB2)
 	}
-	if visible := hidWindowOn(t, pidB2); visible {
+	if visible := hidWindowVisible(t, pidB2); visible {
 		t.Fatalf("the hidden round's fixture still shows a window in WindowServer")
 	}
 	// Checkable precondition, logged for the acceptance record: the same
@@ -508,9 +501,6 @@ func waitAppsBecomes(t *testing.T, cond func() bool, what string, d time.Duratio
 	}
 	t.Fatalf("waiting for %s timed out", what)
 }
-
-// hidWindowOn reports the probe's answer without wanting a budget.
-func hidWindowOn(t *testing.T, pid int) bool { return hidWindowVisible(t, pid) }
 
 // hidAnchorPoint is the screen point at the centre of the anchor's hover
 // zone — the notch for the notched rakko (island smoke uses its own).

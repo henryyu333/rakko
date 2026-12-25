@@ -326,7 +326,7 @@ func (b *Feature) boardSwitcherButton(l locales.Messages) {
 		}
 		m.Separator()
 		m.Item(l.BoardNew()).Shortcut(ui.Cmd, ui.KeyN).OnClick(func() {
-			if err := b.newBoardDoc(); err != nil {
+			if err := b.NewBoardDoc(); err != nil {
 				b.host.Report(err)
 			}
 		})
@@ -1606,15 +1606,15 @@ func (b *Feature) handleBoardKey(ev ui.KeyEvent) bool {
 			b.toggleFocusMode()
 			return true
 		case ui.KeySlash:
-			b.setDarkMode(!b.ed.DarkMode())
+			b.SetDarkMode(!b.ed.DarkMode())
 			return true
 		case ui.KeyN:
-			if err := b.newBoardDoc(); err != nil {
+			if err := b.NewBoardDoc(); err != nil {
 				b.host.Report(err)
 			}
 			return true
 		case ui.KeyW:
-			b.close()
+			b.Close()
 			return true
 		case ui.KeyQuote:
 			b.ed.ToggleGrid()

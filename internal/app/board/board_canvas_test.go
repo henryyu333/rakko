@@ -43,7 +43,7 @@ func TestBoardDegradedSketchKeepsAccentPixels(t *testing.T) {
 	view := ui.NewTester(b.boardView, 900, 520)
 	view.SetLocale("zh-Hans")
 	view.SetScale(3)
-	b.setDarkMode(false)
+	b.SetDarkMode(false)
 	b.ed.SetPaper(doc.PaperBlank)
 	b.ed.SetLook(doc.LookSketch)
 

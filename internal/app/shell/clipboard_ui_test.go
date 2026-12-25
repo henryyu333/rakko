@@ -617,7 +617,7 @@ func TestLegacyDisabledClipboardStillRecordsAndDropsOldKey(t *testing.T) {
 	if !slices.ContainsFunc(a.store.Items, func(it store.Item) bool { return it.Text == board.value && it.SourceApp == board.app }) {
 		t.Fatal("a new text copy was not recorded")
 	}
-	board.formats, board.png = []string{"public.png"}, testPNGBytes(t)
+	board.formats, board.png = []string{"public.png"}, testPNG(t)
 	copyNow()
 	if !slices.ContainsFunc(a.store.Items, func(it store.Item) bool { return it.Kind == store.KindImage && it.SourceApp == board.app }) {
 		t.Fatal("a new clipboard image was not recorded")

@@ -121,14 +121,6 @@ func homeKeys(t *testing.T, text string, gap time.Duration) bool {
 	return true
 }
 
-// typeIntoHomeEvery is typeIntoHome (spotlight_smoke_test.go) with the gap
-// between keys given: typing slowly lets the index answer between keys and
-// the results sheet change size while the bar still has the keyboard.
-func typeIntoHomeEvery(t *testing.T, text string, gap time.Duration) bool {
-	t.Helper()
-	return homeKeys(t, text, gap)
-}
-
 // takeHomeKeyboard makes sure this app is frontmost and the bar's window
 // has the keyboard before a chunk of typing; activation is asynchronous
 // and another app can have taken the front after the index answered. The
@@ -217,7 +209,7 @@ func homeWait(t *testing.T, a *rakko, want string, d time.Duration, cond func() 
 func typeHomeChunk(t *testing.T, a *rakko, text string, gap time.Duration, want string) bool {
 	t.Helper()
 	start := time.Now()
-	typed := takeHomeKeyboard(t, a) && typeIntoHomeEvery(t, text, gap)
+	typed := takeHomeKeyboard(t, a) && homeKeys(t, text, gap)
 	end := time.Now()
 	t.Logf("chunk %q start_us=%d end_us=%d typed=%v", text, start.UnixMicro(), end.UnixMicro(), typed)
 	if typed && waitMain(500*time.Millisecond, func() bool { return a.homeQuery == want }) {
@@ -292,7 +284,7 @@ func TestSmokeHomeTypingMotion(t *testing.T) {
 		if takeHomeKeyboard(t, a) {
 			meter.reset()
 			t0 := time.Now()
-			posted := typeIntoHomeEvery(t, "r", 0)
+			posted := homeKeys(t, "r", 0)
 			landed = posted && waitMain(500*time.Millisecond, func() bool { return a.homeQuery == "r" })
 			t.Logf("chunk %q start_us=%d end_us=%d typed=%v", "r", t0.UnixMicro(), time.Now().UnixMicro(), landed)
 			if landed {

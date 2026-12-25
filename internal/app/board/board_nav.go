@@ -615,10 +615,10 @@ func (b *Feature) boardNavBar(l locales.Messages) {
 			m.Separator()
 			dark := b.ed.DarkMode()
 			m.Item(l.BoardThemeSection() + " · " + l.BoardThemeDark()).Checked(dark).OnClick(func() {
-				b.setDarkMode(true)
+				b.SetDarkMode(true)
 			})
 			m.Item(l.BoardThemeSection() + " · " + l.BoardThemeLight()).Checked(!dark).OnClick(func() {
-				b.setDarkMode(false)
+				b.SetDarkMode(false)
 			})
 			m.Separator()
 			m.Item(l.BoardFocusMode()).Shortcut(ui.Cmd, ui.KeyPeriod).Checked(b.focusMode).OnClick(func() {

@@ -68,7 +68,7 @@ type Seams struct {
 // withDefaults fills every seam the caller left zero with the real call, so
 // a test replaces only what it must fake.
 func (s Seams) withDefaults() Seams {
-	d := defaultSeams()
+	d := DefaultSeams()
 	if s.Activate == nil {
 		s.Activate = d.Activate
 	}
@@ -116,9 +116,7 @@ func (s Seams) withDefaults() Seams {
 
 // DefaultSeams is the real OS seam set. New fills the zero fields with it;
 // a test starts from it and replaces the calls it must fake.
-func DefaultSeams() Seams { return defaultSeams() }
-
-func defaultSeams() Seams {
+func DefaultSeams() Seams {
 	return Seams{
 		Activate:        platform.ActivateSelf,
 		Reveal:          platform.RevealInFileManager,

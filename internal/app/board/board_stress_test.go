@@ -266,11 +266,11 @@ func TestBoardSaveBenchmark(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		b.dirtyFlag = true
 		t0 := time.Now()
-		if err := b.save(); err != nil {
+		if err := b.Save(); err != nil {
 			t.Fatal(err)
 		}
 		mainNs = append(mainNs, time.Since(t0))
-		if err := b.waitSaves(); err != nil {
+		if err := b.WaitSaves(); err != nil {
 			t.Fatal(err)
 		}
 	}

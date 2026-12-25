@@ -531,8 +531,8 @@ func TestPinQuitCloseKeepsPin(t *testing.T) {
 func TestPinDropUsesOnlyItsOwnFiles(t *testing.T) {
 	withPinDisplays(t, pinTestDisplays)
 	dir := t.TempDir()
-	stale := writeFile(t, dir, "stale.png", testPNGBytes(t))
-	fresh := writeFile(t, dir, "fresh.png", testPNGBytes(t))
+	stale := writeFile(t, dir, "stale.png", testPNG(t))
+	fresh := writeFile(t, dir, "fresh.png", testPNG(t))
 	a := &rakko{dataDir: dir}
 	a.store = mustStore(t)
 	f := fakeConverters(t)
@@ -556,7 +556,7 @@ func TestPinDropUsesOnlyItsOwnFiles(t *testing.T) {
 func TestPinDropUnsupportedShelves(t *testing.T) {
 	withPinDisplays(t, pinTestDisplays)
 	dir := t.TempDir()
-	stale := writeFile(t, dir, "stale.png", testPNGBytes(t))
+	stale := writeFile(t, dir, "stale.png", testPNG(t))
 	fresh := writeFile(t, dir, "fresh.zip", []byte("PK\x03\x04fake"))
 	a := &rakko{dataDir: dir}
 	a.store = mustStore(t)
@@ -581,7 +581,7 @@ func TestPinDropUnsupportedShelves(t *testing.T) {
 func TestPinDropUnstartableShelves(t *testing.T) {
 	withPinDisplays(t, pinTestDisplays)
 	dir := t.TempDir()
-	fresh := writeFile(t, dir, "fresh.png", testPNGBytes(t))
+	fresh := writeFile(t, dir, "fresh.png", testPNG(t))
 	mkPin := func(a *rakko) *pinItem {
 		return a.pinRegister(&pinItem{cardID: "tojpeg", cardW: pinCardW, display: 1, edge: pinFree,
 			frame: mygo.Rectangle{X: 600, Y: 400, Width: pinCardW, Height: pinCardH}})

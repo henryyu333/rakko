@@ -579,19 +579,14 @@ func (n *Feature) freshFrame() mygo.Rectangle {
 	if anchor.Width == 0 || anchor.Height == 0 {
 		return geometry.Center(Width, Height, area)
 	}
-	frame := noteFrameUnder(anchor, area)
+	frame := FrameUnder(anchor, area)
 	return n.host.ClearShell(frame, area)
 }
 
-// FrameUnder is where a note window opens for an anchor and a work area:
-// centred under the anchor, above it when there is no room below, kept
-// inside the area. Pure; unit-tested.
-func FrameUnder(anchor, area mygo.Rectangle) mygo.Rectangle { return noteFrameUnder(anchor, area) }
-
-// noteFrameUnder is where a note window opens for an anchor and a work
+// FrameUnder is where a note window opens for an anchor and a work
 // area: centred under the anchor, above it when there is no room below,
 // and kept inside the area. Pure; unit-tested.
-func noteFrameUnder(anchor, area mygo.Rectangle) mygo.Rectangle {
+func FrameUnder(anchor, area mygo.Rectangle) mygo.Rectangle {
 	const gap = 8
 	x := anchor.X + (anchor.Width-Width)/2
 	y := anchor.Y + anchor.Height + gap

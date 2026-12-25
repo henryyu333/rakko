@@ -278,7 +278,7 @@ func TestToolsCardTapDuringConvertIsBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	f := writeFile(t, t.TempDir(), "a.png", testPNGBytes(t))
+	f := writeFile(t, t.TempDir(), "a.png", testPNG(t))
 	s.Items = append(s.Items, store.Item{ID: "i1", Kind: store.KindFile, Path: f})
 	a := &rakko{store: s}
 	a.selection.Only("i1")

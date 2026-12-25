@@ -592,7 +592,6 @@ func (p *Page) menuItem(key, label string, danger, live bool, fn func()) {
 	row.Children(func() {
 		p.host.PanelLabel(nil, label, 13, 0).Style(style.TextColor(col))
 	})
-	ClockSwallow(row)
 	if live {
 		row.OnClick(fn)
 	}

@@ -55,7 +55,7 @@ func blurRakko(t *testing.T) (*rakko, *ui.Tester) {
 // middle and to the end, no tile carries a blur.
 func TestTrayGridNeverBlursARow(t *testing.T) {
 	a, view := blurRakko(t)
-	png := testPNGBytes(t)
+	png := testPNG(t)
 	// The same picture under the same name in a directory of its own: the
 	// store tells the files apart by path, the grid shows 12 identical
 	// tiles, and the shots of two tiles can be compared pixel for pixel.

@@ -861,7 +861,7 @@ func TestSettingsPetGroupFollowsTheArtwork(t *testing.T) {
 		seams.OtterDir = func() string { return dir }
 		return seams
 	}
-	if err := os.WriteFile(filepath.Join(dir, "rakko-otter_pet_catch_wait_v001.png"), testPNGBytes(t), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "rakko-otter_pet_catch_wait_v001.png"), testPNG(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

@@ -140,11 +140,9 @@ func main() {
 		exitWithDialog(message, detail)
 		return
 	}
-	if s != nil {
-		if merr := s.MigrationError(); merr != nil {
-			// 备份失败时存储已停止写入；这里只做启动日志，界面状态在 ready 中显示。
-			log.Printf("Rakko: 迁移前备份失败，已停止写入以免覆盖可恢复原件：%v", merr)
-		}
+	if merr := s.MigrationError(); merr != nil {
+		// 备份失败时存储已停止写入；这里只做启动日志，界面状态在 ready 中显示。
+		log.Printf("Rakko: 迁移前备份失败，已停止写入以免覆盖可恢复原件：%v", merr)
 	}
 	freshInstall := !settings.Exists(*dataDir)
 	prefs, perr := settings.Load(*dataDir)

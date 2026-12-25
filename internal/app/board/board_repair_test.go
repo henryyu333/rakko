@@ -15,7 +15,7 @@ import (
 func TestBoardFlushPersistsInlineEdit(t *testing.T) {
 	_, b := boardTestRakko(t)
 	id := b.ed.CreateNote(geo.V(100, 100), "")
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	b.ed.StartEditing(id)
@@ -24,7 +24,7 @@ func TestBoardFlushPersistsInlineEdit(t *testing.T) {
 	if !b.dirtyFlag {
 		t.Fatal("inline edit did not mark the board dirty")
 	}
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(b.store.Path())
@@ -42,7 +42,7 @@ func TestBoardFlushPersistsInlineEdit(t *testing.T) {
 func TestBoardAutosaveKeepsInlineEditOpen(t *testing.T) {
 	_, b := boardTestRakko(t)
 	id := b.ed.CreateNote(geo.V(100, 100), "")
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	b.ed.StartEditing(id)
@@ -53,7 +53,7 @@ func TestBoardAutosaveKeepsInlineEditOpen(t *testing.T) {
 	if !b.tick(base.Add(500 * time.Millisecond)) {
 		t.Fatal("debounced autosave did not run during inline editing")
 	}
-	if err := b.waitSaves(); err != nil {
+	if err := b.WaitSaves(); err != nil {
 		t.Fatal(err)
 	}
 	if b.ed.Editing != id {
@@ -73,7 +73,7 @@ func TestBoardSwitchAndNewPersistInlineEdit(t *testing.T) {
 		t.Run(tc, func(t *testing.T) {
 			_, b := boardTestRakko(t)
 			firstID := b.store.ID()
-			if err := b.newBoardDoc(); err != nil {
+			if err := b.NewBoardDoc(); err != nil {
 				t.Fatal(err)
 			}
 			secondID := b.store.ID()
@@ -81,7 +81,7 @@ func TestBoardSwitchAndNewPersistInlineEdit(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := b.ed.CreateNote(geo.V(100, 100), "")
-			if err := b.flush(); err != nil {
+			if err := b.Flush(); err != nil {
 				t.Fatal(err)
 			}
 			b.ed.StartEditing(id)
@@ -92,7 +92,7 @@ func TestBoardSwitchAndNewPersistInlineEdit(t *testing.T) {
 			if tc == "switch" {
 				err = b.selectBoard(secondID)
 			} else {
-				err = b.newBoardDoc()
+				err = b.NewBoardDoc()
 			}
 			if err != nil {
 				t.Fatal(err)

@@ -442,9 +442,6 @@ func (f *approvalFeature) currentAsk() *ApprovalCard {
 	return nil
 }
 
-// queueHead reports whether a card is up and still taking a decision.
-func (f *approvalFeature) queueHead() *ApprovalCard { return f.currentAsk() }
-
 // queueCount is how many further requests wait behind ap (the +N badge).
 func (f *approvalFeature) queueCount(id string) int {
 	f.mu.Lock()
@@ -461,7 +458,7 @@ func (f *approvalFeature) queueCount(id string) int {
 // keyAllow (main thread) is ⌘↩. A risky request needs a second press
 // within 800 ms; a plain one is allowed at once.
 func (f *approvalFeature) keyAllow() {
-	ap := f.queueHead()
+	ap := f.currentAsk()
 	if ap == nil {
 		return
 	}
@@ -493,7 +490,7 @@ func (f *approvalFeature) syncKey() {
 	if !f.owner.host.HasWindow() {
 		return // headless: nothing can own a global shortcut
 	}
-	active := f.queueHead() != nil
+	active := f.currentAsk() != nil
 	if active && !f.keyHeld {
 		if f.owner.host.RegisterKey("CmdOrCtrl+Return", f.keyAllow) == nil {
 			f.keyHeld = true

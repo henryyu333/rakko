@@ -79,11 +79,11 @@ func (m *NowPlaying) PeekWings(w, h, k float32) bool {
 	}
 	wings := ui.Row().Key("np-wings").Style(s.Width(w), s.Height(h), s.Padding(0, npWingsPad, NPWingsBody, npWingsPad), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Opacity(min(max(k*k, 0), 1))).Label(label)
 	wings.Children(func() {
-		m.coverArt("np-wings-art", npWingsArt, npWingsArtR)
+		m.CoverArt("np-wings-art", npWingsArt, npWingsArtR)
 		// The wings draw no app-switch button any more: the panel's
 		// navigation is the switcher's only entry.
 		ui.Row().Key("np-right").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			m.eqBars(st.Playing)
+			m.EqBars(st.Playing)
 		})
 	})
 	wings.OnClick(func() {
@@ -108,9 +108,7 @@ var (
 // EqBars draws the four equalizer bars: animated between 4 and 14pt while
 // playing, a still low row while paused, and a still mid row under Reduce
 // Motion.
-func (m *NowPlaying) EqBars(playing bool) { m.eqBars(playing) }
-
-func (m *NowPlaying) eqBars(playing bool) {
+func (m *NowPlaying) EqBars(playing bool) {
 	col := ink3
 	if m.artColor.A > 0 {
 		col = m.artColor
@@ -155,7 +153,7 @@ func (m *NowPlaying) Chip() ui.Element {
 	}
 	chip := ui.Row().Key("np-chip").Style(s.Height(chipH), s.Radius(chipH/2), s.Background(fill1), s.Padding(0, 2, 0, 2), s.Gap(3), s.Align(s.Center)).Label(st.Title).Tooltip(tip)
 	chip.Children(func() {
-		m.coverArt("np-chip-art", 16, 4)
+		m.CoverArt("np-chip-art", 16, 4)
 		m.eqBarsCompact(st.Playing)
 		m.chipToggle("np-chip-toggle", st.Playing, 18, 10)
 	})
@@ -165,9 +163,9 @@ func (m *NowPlaying) Chip() ui.Element {
 // chipToggle is the play/pause button used by the mini player and the
 // chip; size is the hit box, glyph the icon's edge.
 func (m *NowPlaying) chipToggle(key string, playing bool, size, glyph float32) {
-	b := ui.ButtonBase().Key(key).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center)).Label(playPauseText(l10n.Loc(), playing))
+	b := ui.ButtonBase().Key(key).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center)).Label(PlayPauseText(l10n.Loc(), playing))
 	b.Children(func() {
-		ui.Icon(toggleSymbol(playing)).Style(s.Width(glyph), s.Height(glyph), s.TextColor(ink))
+		ui.Icon(ToggleSymbol(playing)).Style(s.Width(glyph), s.Height(glyph), s.TextColor(ink))
 	})
 	b.OnClick(func() {
 		m.Send(platform.NPPlayPause)
@@ -203,13 +201,9 @@ func (m *NowPlaying) eqBarsCompact(playing bool) {
 	})
 }
 
-// coverArt draws the artwork rounded and shadowed, the app icon as-is when
+// CoverArt draws the artwork rounded and shadowed, the app icon as-is when
 // no cover exists, or a music glyph.
 func (m *NowPlaying) CoverArt(key string, size, radius float32) {
-	m.coverArt(key, size, radius)
-}
-
-func (m *NowPlaying) coverArt(key string, size, radius float32) {
 	switch {
 	case m.art != nil && !m.artIsIcon:
 		ui.Image(m.art).Fit(ui.Cover).Key(key).Style(s.Width(size), s.Height(size), s.Radius(radius), s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: s.RGBA(0, 0, 0, 0.5)}))
@@ -240,14 +234,10 @@ func (m *NowPlaying) cardMeta(st platform.NowPlayingState) string {
 	}
 }
 
-// controlButton is one transport button: a white glyph, no fill, fill2
+// ControlButton is one transport button: a white glyph, no fill, fill2
 // while hovered, and fill3 while pressed. Home uses 30/38, tools 2×2
 // uses 26/30, and tools 2×1 uses 15/15 (with an out-of-layout hover circle).
 func (m *NowPlaying) ControlButton(key string, icon *ui.SVG, label string, command platform.NowPlayingCommand, size, glyph float32) {
-	m.controlButton(key, icon, label, command, size, glyph)
-}
-
-func (m *NowPlaying) controlButton(key string, icon *ui.SVG, label string, command platform.NowPlayingCommand, size, glyph float32) {
 	bgSize := max(size, glyph+8)
 	attrs := []s.Attr{s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.Radius(size / 2)}
 	if bgSize <= size {
@@ -277,22 +267,16 @@ func (m *NowPlaying) controlButton(key string, icon *ui.SVG, label string, comma
 	})
 }
 
-// toggleSymbol is the play/pause glyph matching the current state.
 // ToggleSymbol is the play/pause glyph matching the current state.
-func ToggleSymbol(playing bool) *ui.SVG { return toggleSymbol(playing) }
-
-func toggleSymbol(playing bool) *ui.SVG {
+func ToggleSymbol(playing bool) *ui.SVG {
 	if playing {
 		return pauseFill
 	}
 	return playFill
 }
 
-// playPauseText is playPauseLabel in the language of l.
 // PlayPauseText is the action label in the language of l.
-func PlayPauseText(l locales.Messages, playing bool) string { return playPauseText(l, playing) }
-
-func playPauseText(l locales.Messages, playing bool) string {
+func PlayPauseText(l locales.Messages, playing bool) string {
 	if playing {
 		return l.NpPause()
 	}
@@ -326,7 +310,7 @@ func (m *NowPlaying) TallCard(card ui.Element, surf Surface) {
 	}
 	card.Style(s.Justify(s.SpaceBetween)).Children(func() {
 		ui.Row().Key("tc-np-top").Style(s.Align(s.Center), s.Gap(9), s.Width(s.Fill)).Children(func() {
-			m.coverArt("tc-np-art", 44, 10)
+			m.CoverArt("tc-np-art", 44, 10)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Justify(s.Center)).Children(func() {
 				ui.Text(st.Title).Style(s.SingleLine(true), s.FontSize(12.5), s.FontWeight(600), s.TextColor(ink))
 				if meta := m.cardMeta(st); meta != "" {
@@ -345,7 +329,7 @@ func (m *NowPlaying) TallCard(card ui.Element, surf Surface) {
 func (m *NowPlaying) wideCard(card ui.Element, st platform.NowPlayingState) {
 	card.Style(s.Padding(8, 10, 8, 10), s.Justify(s.Center)).Children(func() {
 		ui.Row().Key("tc-np-wide").Style(s.Align(s.Center), s.Gap(8), s.Width(s.Fill)).Children(func() {
-			m.coverArt("tc-np-w-art", 40, 9)
+			m.CoverArt("tc-np-w-art", 40, 9)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Justify(s.Center)).Children(func() {
 				// The pin's window is the width the 2 × 1 card uses, so its
 				// two lines keep that card's sizes: 12.5 would push 「歌手 ·
@@ -400,9 +384,9 @@ func (m *NowPlaying) tallBars(st platform.NowPlayingState, ctrlGap float32) {
 		})
 	}
 	ui.Row().Key("tc-np-ctl-tall").Style(s.Justify(s.Center), s.Align(s.Center), s.Gap(ctrlGap), s.Width(s.Fill)).Children(func() {
-		m.controlButton("tc-np-prev", prevFill, l10n.Loc().PreviousTrack(), platform.NPPrevious, 26, 15)
-		m.controlButton("tc-np-toggle", toggleSymbol(st.Playing), playPauseText(l10n.Loc(), st.Playing), platform.NPPlayPause, 30, 19)
-		m.controlButton("tc-np-next", nextFill, l10n.Loc().NextTrack(), platform.NPNext, 26, 15)
+		m.ControlButton("tc-np-prev", prevFill, l10n.Loc().PreviousTrack(), platform.NPPrevious, 26, 15)
+		m.ControlButton("tc-np-toggle", ToggleSymbol(st.Playing), PlayPauseText(l10n.Loc(), st.Playing), platform.NPPlayPause, 30, 19)
+		m.ControlButton("tc-np-next", nextFill, l10n.Loc().NextTrack(), platform.NPNext, 26, 15)
 	})
 	m.music.VolumeRow("tc-np-vol", 12, 6)
 }
@@ -419,7 +403,7 @@ func (m *NowPlaying) Card(card ui.Element, w float32, span int, surf Surface) {
 		}
 		if span == 1 {
 			ui.Box().Key("tc-np-art-box").Style(s.Position(s.Absolute), s.Left(CardPad), s.Top(CardPad), s.Width(32), s.Height(32)).Children(func() {
-				m.coverArt("tc-np-art", 32, 8)
+				m.CoverArt("tc-np-art", 32, 8)
 			})
 			m.cards.EqBars("tc-np-eq", st.Playing, 3, 10).Style(s.Position(s.Absolute), s.Right(CardPad), s.Top(12))
 			textfit.FitText(st.Title, 11.5, 600, w-2*CardPad).Style(s.TextColor(ink), s.Position(s.Absolute), s.Left(CardPad), s.Bottom(CardPad))
@@ -427,7 +411,7 @@ func (m *NowPlaying) Card(card ui.Element, w float32, span int, surf Surface) {
 		}
 		card.Style(s.Padding(0, 12, 0, 12), s.Justify(s.Center)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Width(s.Fill)).Children(func() {
-				m.coverArt("tc-np-art", 52, 10)
+				m.CoverArt("tc-np-art", 52, 10)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Justify(s.Center)).Children(func() {
 					ui.Text(st.Title).Style(s.SingleLine(true), s.FontSize(12), s.FontWeight(600), s.TextColor(ink))
 					if meta := m.cardMeta(st); meta != "" {
@@ -435,9 +419,9 @@ func (m *NowPlaying) Card(card ui.Element, w float32, span int, surf Surface) {
 					}
 				})
 				ui.Row().Key("tc-np-ctl").Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-					m.controlButton("tc-np-prev", prevFill, l10n.Loc().PreviousTrack(), platform.NPPrevious, 15, 15)
-					m.controlButton("tc-np-toggle", toggleSymbol(st.Playing), playPauseText(l10n.Loc(), st.Playing), platform.NPPlayPause, 15, 15)
-					m.controlButton("tc-np-next", nextFill, l10n.Loc().NextTrack(), platform.NPNext, 15, 15)
+					m.ControlButton("tc-np-prev", prevFill, l10n.Loc().PreviousTrack(), platform.NPPrevious, 15, 15)
+					m.ControlButton("tc-np-toggle", ToggleSymbol(st.Playing), PlayPauseText(l10n.Loc(), st.Playing), platform.NPPlayPause, 15, 15)
+					m.ControlButton("tc-np-next", nextFill, l10n.Loc().NextTrack(), platform.NPNext, 15, 15)
 				})
 			})
 		})

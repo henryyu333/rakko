@@ -15,7 +15,7 @@ func ShortcutLabel(acc string) string {
 
 // ShortcutLabelFor is ShortcutLabel for the named platform.
 func ShortcutLabelFor(windows bool, acc string) string {
-	tokens, ok := shortcutTokensFor(windows, acc)
+	tokens, ok := ShortcutTokensFor(windows, acc)
 	if !ok {
 		return acc
 	}
@@ -36,10 +36,6 @@ func ShortcutTokens(acc string) (tokens []string, ok bool) {
 
 // ShortcutTokensFor is ShortcutTokens for the named platform.
 func ShortcutTokensFor(windows bool, acc string) (tokens []string, ok bool) {
-	return shortcutTokensFor(windows, acc)
-}
-
-func shortcutTokensFor(windows bool, acc string) (tokens []string, ok bool) {
 	if strings.TrimSpace(acc) == "" {
 		return nil, false
 	}

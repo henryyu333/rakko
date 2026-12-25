@@ -537,7 +537,7 @@ func TestSmokeEdgeOpenedDropZoneFollowsPointer(t *testing.T) {
 	a := redesignRakko(t)
 	motionClosed(a)
 	time.Sleep(600 * time.Millisecond)
-	path := writeFile(t, t.TempDir(), "incoming.png", testPNGBytes(t))
+	path := writeFile(t, t.TempDir(), "incoming.png", testPNG(t))
 	var point mygo.Point
 	useDropSeams(t, func(s *apptray.Seams) {
 		s.DragFiles = func() []string { return []string{path} }

@@ -56,7 +56,7 @@ func TestPetReceiveCatchesIntoTheTray(t *testing.T) {
 		t.Fatalf("the store starts with %d items", len(a.store.Items))
 	}
 	p := filepath.Join(t.TempDir(), "照片.png")
-	if err := os.WriteFile(p, testPNGBytes(t), 0o600); err != nil {
+	if err := os.WriteFile(p, testPNG(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	u := (&url.URL{Scheme: "file", Path: p}).String()
@@ -75,7 +75,7 @@ func TestPetOwnDragIsNotCaught(t *testing.T) {
 	a := petTestRakko(t)
 	a.companionFeature().Start()
 	p := filepath.Join(t.TempDir(), "自己的.png")
-	if err := os.WriteFile(p, testPNGBytes(t), 0o600); err != nil {
+	if err := os.WriteFile(p, testPNG(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	u := (&url.URL{Scheme: "file", Path: p}).String()

@@ -258,7 +258,7 @@ func TestDropZoneKeepsTheSheetSize(t *testing.T) {
 	}
 	before := a.frame
 	dir := t.TempDir()
-	img := writeFile(t, dir, "1.png", testPNGBytes(t))
+	img := writeFile(t, dir, "1.png", testPNG(t))
 	t.Setenv("RAKKO_DEBUG_DROP_FILES", img)
 	a.invalidatePanelView()
 	view.Frame()
@@ -292,7 +292,7 @@ func TestDropZoneKeepsTheSheetSize(t *testing.T) {
 func TestOpeningFrameStaysAlignedAndFreezesPeekMorph(t *testing.T) {
 	a := motionWindow()
 	dir := t.TempDir()
-	img := writeFile(t, dir, "1.png", testPNGBytes(t))
+	img := writeFile(t, dir, "1.png", testPNG(t))
 	t.Setenv("RAKKO_DEBUG_DROP_FILES", img)
 	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
 	// Start a peek morph partway (as a drag or hover wings does), then open.

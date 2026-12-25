@@ -88,7 +88,7 @@ func pinned(a *rakko) []string {
 func petTestRakko(t *testing.T) *rakko {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "rakko-otter_pet_idle_v001.png"), testPNGBytes(t), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "rakko-otter_pet_idle_v001.png"), testPNG(t), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	old := launchSeams.CompanionSeams

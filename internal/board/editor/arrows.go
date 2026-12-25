@@ -289,20 +289,12 @@ func (e *Editor) computeElbow(s *doc.Shape, info *ArrowInfo, ts, te *doc.Shape, 
 		pts = append(pts, a)
 		horiz := math.Abs(b.X-a.X) >= math.Abs(b.Y-a.Y)
 		cur := a
-		for i, wp := range s.Points {
+		for _, wp := range s.Points {
 			p := geo.V(wp.X, wp.Y)
-			if i == 0 {
-				if horiz {
-					pts = append(pts, geo.V(p.X, cur.Y))
-				} else {
-					pts = append(pts, geo.V(cur.X, p.Y))
-				}
+			if horiz {
+				pts = append(pts, geo.V(p.X, cur.Y))
 			} else {
-				if horiz {
-					pts = append(pts, geo.V(p.X, cur.Y))
-				} else {
-					pts = append(pts, geo.V(cur.X, p.Y))
-				}
+				pts = append(pts, geo.V(cur.X, p.Y))
 			}
 			pts = append(pts, p)
 			cur = p

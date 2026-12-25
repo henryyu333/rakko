@@ -121,7 +121,7 @@ func fillRakko(t *testing.T, a *rakko) {
 	files := t.TempDir()
 	var paths []string
 	for _, name := range []string{"报告.pdf", "截图 10.42.png", "草稿.docx", "表格.xlsx", "设计稿.png"} {
-		paths = append(paths, writeFile(t, files, name, testPNGBytes(t)))
+		paths = append(paths, writeFile(t, files, name, testPNG(t)))
 	}
 	if problem := onMainProblem(func() string {
 		for _, p := range paths {

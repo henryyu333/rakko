@@ -497,7 +497,7 @@ func TestBoardInvalidateOnlyRepaintsBoardWindow(t *testing.T) {
 	if len(h.pinsInvalidated) != 0 {
 		t.Fatalf("editing repainted %d pinned cards", len(h.pinsInvalidated))
 	}
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.pinsInvalidated) == 0 || h.pinsInvalidated[len(h.pinsInvalidated)-1] != "board" {

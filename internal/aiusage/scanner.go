@@ -850,9 +850,6 @@ func (s *Scanner) saveCache(ctx context.Context, files map[string]*fileState) {
 			return // serialization interrupted: nothing written yet
 		}
 		st := files[p]
-		if st == nil {
-			continue
-		}
 		if !first {
 			buf.WriteByte(',')
 		}

@@ -310,7 +310,7 @@ func (a *rakko) ready(show bool) {
 		IdleSeconds:   platform.IdleSeconds,
 		SessionActive: platform.SessionActive,
 		DisplayAsleep: platform.MainDisplayAsleep,
-		NewScanner: func() apptools.Scanner {
+		NewScanner: func() *aiusage.Scanner {
 			if usageEnv.Home == "" {
 				return nil
 			}

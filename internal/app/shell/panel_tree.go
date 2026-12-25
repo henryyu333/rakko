@@ -253,7 +253,7 @@ func (a *rakko) buildPanelExpanded(geom *ui.Memo[panelGeom]) {
 						g := geom.Get()
 						return s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Align(s.Center), s.Opacity(max(g.homeOp, 0)))
 					})).IgnoreInput(func() bool { return geom.Get().homeOp < 0.5 })
-					home.Children(func() { a.buildHomeBar(geom) })
+					home.Children(func() { a.homeBarLive(geom) })
 				})
 				// Page content: mounted while level 2 is the target or the
 				// departing level spring still has it on screen.
@@ -308,8 +308,8 @@ func (a *rakko) buildPanelExpanded(geom *ui.Memo[panelGeom]) {
 			ui.Show(func() bool {
 				g := geom.Get()
 				return g.results.H > 0.5 && g.hasQuery
-			}, func() { a.buildResultsView(geom) })
-			ui.Show(func() bool { return geom.Get().navK > 0.01 }, func() { a.buildNavView(geom) })
+			}, func() { a.resultsViewLive(geom) })
+			ui.Show(func() bool { return geom.Get().navK > 0.01 }, func() { a.navViewLive(geom) })
 		})
 	})
 }
@@ -677,21 +677,6 @@ func (a *rakko) buildToastLayer(geom *ui.Memo[panelGeom]) {
 			a.pill("drop", l10n.Loc().DropRelease(), false)
 		})
 	})
-}
-
-func (a *rakko) buildHomeBar(geom *ui.Memo[panelGeom]) {
-	// Width is bound to the drawn bar width so the search bar widens and
-	// narrows with its spring without remounting the text input.
-	a.homeBarLive(geom)
-}
-
-// buildResultsView is replaced by the retained results builder below.
-func (a *rakko) buildResultsView(geom *ui.Memo[panelGeom]) {
-	a.resultsViewLive(geom)
-}
-
-func (a *rakko) buildNavView(geom *ui.Memo[panelGeom]) {
-	a.navViewLive(geom)
 }
 
 // buildPanelPeek mounts the closed peek layer. The content kind switches

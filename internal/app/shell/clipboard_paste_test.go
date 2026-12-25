@@ -228,7 +228,7 @@ func TestEnterPastesSeveralTextsJoined(t *testing.T) {
 func TestPasteMixedSelectionRefused(t *testing.T) {
 	h := newPasteHooks(t)
 	a, _, rec := pasteRakko(t, "text item")
-	a.store.AddClipImage(testPNGBytes(t), "com.apple.screenshot")
+	a.store.AddClipImage(testPNG(t), "com.apple.screenshot")
 	list := a.visibleItems()
 	a.selection.Only(list[0].ID)
 	a.selection.Click(list, list[1].ID, ui.Shift)

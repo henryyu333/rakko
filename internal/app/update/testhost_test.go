@@ -53,16 +53,15 @@ func (h *updateHost) UpdateSettings(mutate func(*settings.Settings)) bool {
 	return true
 }
 
-func (h *updateHost) SettingsBroken() bool                  { return h.broken }
-func (h *updateHost) Loc() locales.Messages                 { return locales.In("zh-Hans") }
-func (h *updateHost) InvalidatePanel()                      { h.invalidates++ }
-func (h *updateHost) RepaintPrefs()                         { h.repaints++ }
-func (h *updateHost) ToastProgress(msg string, _ time.Time) { h.toasts = append(h.toasts, msg) }
-func (h *updateHost) ToastOK(msg string, _ time.Time)       { h.toasts = append(h.toasts, msg) }
-func (h *updateHost) ToastError(msg string, _ time.Time)    { h.toasts = append(h.toasts, msg) }
-func (h *updateHost) TakeKeyboard()                         { h.tookKeys++ }
-func (h *updateHost) ReleaseKeyboard()                      { h.releasedKey++ }
-func (h *updateHost) ActivateSelf()                         { h.activated++ }
+func (h *updateHost) SettingsBroken() bool               { return h.broken }
+func (h *updateHost) Loc() locales.Messages              { return locales.In("zh-Hans") }
+func (h *updateHost) InvalidatePanel()                   { h.invalidates++ }
+func (h *updateHost) RepaintPrefs()                      { h.repaints++ }
+func (h *updateHost) ToastOK(msg string, _ time.Time)    { h.toasts = append(h.toasts, msg) }
+func (h *updateHost) ToastError(msg string, _ time.Time) { h.toasts = append(h.toasts, msg) }
+func (h *updateHost) TakeKeyboard()                      { h.tookKeys++ }
+func (h *updateHost) ReleaseKeyboard()                   { h.releasedKey++ }
+func (h *updateHost) ActivateSelf()                      { h.activated++ }
 func (h *updateHost) FocusPrefs() bool {
 	h.focused++
 	return true

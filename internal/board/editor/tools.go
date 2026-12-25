@@ -1117,8 +1117,7 @@ func (g *eraserGesture) commitPartial(e *Editor) {
 				ns.Seed = geo.Hash(string(nid))
 				// Re-anchor each split piece to its own starting point so (X, Y) is tight.
 				originLocal := poly[0]
-				originPage := e.PageMat(orig.Parent).Mul(geo.Compose(orig.X, orig.Y, orig.Rotation)).Apply(originLocal)
-				inParent := e.parentMat(orig.Parent).Invert().Apply(originPage)
+				inParent := geo.Compose(orig.X, orig.Y, orig.Rotation).Apply(originLocal)
 				ns.X, ns.Y = inParent.X, inParent.Y
 				pts := make([]doc.PointZ, len(poly))
 				for k, v := range poly {
@@ -1143,7 +1142,6 @@ func strokePressureAt(s *doc.Shape, p geo.Vec) float64 {
 	sx, sy := orOne(s.ScaleX), orOne(s.ScaleY)
 	bestD := math.Inf(1)
 	z := 0.5
-	found := false
 	for _, seg := range s.Segments {
 		var prev geo.Vec
 		var prevZ float64
@@ -1160,14 +1158,10 @@ func strokePressureAt(s *doc.Shape, p geo.Vec) float64 {
 				if dist := p.Dist(prev.Add(d.Mul(t))); dist < bestD {
 					bestD = dist
 					z = prevZ + (pt.Z-prevZ)*t
-					found = true
 				}
 			}
 			prev, prevZ, have = cur, pt.Z, true
 		}
-	}
-	if !found {
-		return 0.5
 	}
 	return z
 }

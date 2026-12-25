@@ -296,9 +296,9 @@ func (a *Awake) awakeFrac(now time.Time) float32 {
 	return min(max(float32(secs)/float32(a.duration.Seconds()), 0), 1)
 }
 
-// awakeHero is the keep-awake main value: the time left on a timed hold, ∞
+// Hero is the keep-awake main value: the time left on a timed hold, ∞
 // for the open-ended one, and the off word.
-func (a *Awake) awakeHero(now time.Time, l locales.Messages) string {
+func (a *Awake) Hero(now time.Time, l locales.Messages) string {
 	if !a.Active() {
 		return l.AwakeOff()
 	}
@@ -311,9 +311,6 @@ func (a *Awake) awakeHero(now time.Time, l locales.Messages) string {
 	}
 	return FormatClock(rem.Seconds())
 }
-
-// Hero is the keep-awake main value for the card's accessible name.
-func (a *Awake) Hero(now time.Time, l locales.Messages) string { return a.awakeHero(now, l) }
 
 // awakeChipSpans are the 保持唤醒 cards' duration choices, shortest first;
 // 0 is 一直.
@@ -345,7 +342,7 @@ func (a *Awake) Card(card ui.Element, w float32, span, rows int, surf Surface) {
 			now = a.Now()
 		}
 		phase := cardAwakePhase(a)
-		text := a.awakeHero(now, l)
+		text := a.Hero(now, l)
 		frac := a.awakeFrac(now)
 
 		if span < 2 {

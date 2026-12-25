@@ -65,9 +65,6 @@ func (s *Scanner) Summary(r Range, now time.Time) Summary {
 		var firstMs, lastMs int64
 		seenAny := false
 		for _, st := range s.files {
-			if st == nil {
-				continue
-			}
 			for _, rc := range st.recs {
 				if !seenAny || rc.at < firstMs {
 					firstMs = rc.at
@@ -176,9 +173,6 @@ func (s *Scanner) summarize(r Range, loc *time.Location, bounds []time.Time, fro
 	seen := map[Tool]map[string]bool{}
 	var copilotPaths []string
 	for path, st := range s.files {
-		if st == nil {
-			continue
-		}
 		if st.tool == ToolCopilot {
 			if !st.unsupportedSchema {
 				copilotPaths = append(copilotPaths, path)
@@ -235,7 +229,7 @@ func summarizeCopilot(files map[string]*fileState, paths []string, emit func(Too
 	minSessionRank := map[string]int{}
 	for _, p := range paths {
 		st := files[p]
-		if st == nil || len(st.recs) == 0 {
+		if len(st.recs) == 0 {
 			continue
 		}
 		rank := copilotSourceRank(p)
@@ -270,9 +264,6 @@ func summarizeCopilot(files map[string]*fileState, paths []string, emit func(Too
 
 		for _, p := range paths[i:j] {
 			st := files[p]
-			if st == nil {
-				continue
-			}
 			fileAnonOcc := map[string]int{}
 			fileSessOcc := map[string]int{}
 			for _, rc := range st.recs {

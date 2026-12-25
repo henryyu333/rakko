@@ -37,11 +37,6 @@ func writeFile(t *testing.T, dir, name string, data []byte) string {
 	return p
 }
 
-func testPNGBytes(t *testing.T) []byte {
-	t.Helper()
-	return testPNG(t)
-}
-
 // actionIDs labels the actions a rule row picked, for assertions.
 func actionIDs(acts []apptray.DropAction) []string {
 	out := make([]string, len(acts))
@@ -97,7 +92,7 @@ func fileDrop(t *testing.T, paths ...string) transfer.Data {
 
 func TestRunDropActionConvertDoesNotShelveSources(t *testing.T) {
 	a, f, dir := dropRakko(t)
-	png := writeFile(t, dir, "截图.png", testPNGBytes(t))
+	png := writeFile(t, dir, "截图.png", testPNG(t))
 	act := testDropActions([]string{png})[2] // 转 JPEG
 	if act.ID != "tojpeg" {
 		t.Fatalf("picked %v", act.ID)
@@ -123,8 +118,8 @@ func TestRunDropActionConvertDoesNotShelveSources(t *testing.T) {
 
 func TestRunDropActionMergedPDFAndFit(t *testing.T) {
 	a, f, dir := dropRakko(t)
-	imgA := writeFile(t, dir, "a.png", testPNGBytes(t))
-	imgB := writeFile(t, dir, "b.png", testPNGBytes(t))
+	imgA := writeFile(t, dir, "a.png", testPNG(t))
+	imgB := writeFile(t, dir, "b.png", testPNG(t))
 	acts := testDropActions([]string{imgA, imgB})
 	if acts[1].ID != "topdf" {
 		t.Fatalf("acts = %v", actionIDs(acts))
@@ -183,7 +178,7 @@ func TestRunDropActionZipAndExtract(t *testing.T) {
 
 func TestRunDropActionAirDropShelveNothing(t *testing.T) {
 	a, _, dir := dropRakko(t)
-	png := writeFile(t, dir, "a.png", testPNGBytes(t))
+	png := writeFile(t, dir, "a.png", testPNG(t))
 	var got [][]string
 	old := launchSeams.ShareNearby
 	launchSeams.ShareNearby = func(paths, texts []string) error {
@@ -206,7 +201,7 @@ func TestRunDropActionAirDropShelveNothing(t *testing.T) {
 
 func TestRunDropActionBusyFallsBackToTray(t *testing.T) {
 	a, f, dir := dropRakko(t)
-	png := writeFile(t, dir, "a.png", testPNGBytes(t))
+	png := writeFile(t, dir, "a.png", testPNG(t))
 	// A conversion in flight greys the cells; a drop on one still lands,
 	// on the tray this time.
 	a.fileops.StartJobForTest(appfileops.ToJPEG, time.Now(), "", 0, 1, false)
@@ -252,9 +247,9 @@ func dropViewRakko(t *testing.T, paths []string) (*rakko, *ui.Tester, *convertFa
 func TestDropZoneShowsForImageDrag(t *testing.T) {
 	dir := t.TempDir()
 	imgs := []string{
-		writeFile(t, dir, "1.png", testPNGBytes(t)),
-		writeFile(t, dir, "2.png", testPNGBytes(t)),
-		writeFile(t, dir, "3.png", testPNGBytes(t)),
+		writeFile(t, dir, "1.png", testPNG(t)),
+		writeFile(t, dir, "2.png", testPNG(t)),
+		writeFile(t, dir, "3.png", testPNG(t)),
 	}
 	_, view, _ := dropViewRakko(t, imgs)
 	for _, want := range []string{"投放", "3 张图片", "放入托盘", "压缩到 1 MB", "合成一个 PDF", "转 JPEG", "隔空投送"} {
@@ -266,7 +261,7 @@ func TestDropZoneShowsForImageDrag(t *testing.T) {
 
 func TestDropZoneHiddenForOwnDragAndNonFiles(t *testing.T) {
 	dir := t.TempDir()
-	img := writeFile(t, dir, "1.png", testPNGBytes(t))
+	img := writeFile(t, dir, "1.png", testPNG(t))
 	a, view, _ := dropViewRakko(t, []string{img})
 	a.ownDrag = true
 	view = newRealTester(a.view, float32(sheetW), float32(panelTestH))
@@ -297,7 +292,7 @@ func TestDropZoneHiddenWhenPathsUnreadable(t *testing.T) {
 
 func TestDropZoneSnapPointerGates(t *testing.T) {
 	dir := t.TempDir()
-	img := writeFile(t, dir, "1.png", testPNGBytes(t))
+	img := writeFile(t, dir, "1.png", testPNG(t))
 	a, _, _ := dropViewRakko(t, []string{img})
 	// Headless (no window) the zone answers without a pointer.
 	if got := a.trayFeature().Snap(true); len(got) != 1 {
@@ -352,7 +347,7 @@ func TestDropZoneSurvivesReleaseFrame(t *testing.T) {
 	// monitorDrag clears a.dragging on release before the drop reaches the
 	// next frame; the zone must still build so the drop finds its cell.
 	dir := t.TempDir()
-	img := writeFile(t, dir, "1.png", testPNGBytes(t))
+	img := writeFile(t, dir, "1.png", testPNG(t))
 	a, view, f := dropViewRakko(t, []string{img})
 	if got := a.trayFeature().Snap(true); len(got) != 1 {
 		t.Fatal("no zone while dragging")
@@ -381,7 +376,7 @@ func TestDropZoneFitsContentBox(t *testing.T) {
 		t.Fatalf("drop zone needs %d, content box is %d", need, contentH)
 	}
 	dir := t.TempDir()
-	img := writeFile(t, dir, "1.png", testPNGBytes(t))
+	img := writeFile(t, dir, "1.png", testPNG(t))
 	a, view, _ := dropViewRakko(t, []string{img})
 	a.level = 2
 	view.Frame()
@@ -395,7 +390,7 @@ func TestDropZoneFitsContentBox(t *testing.T) {
 
 func TestDropZoneHidesReleasePill(t *testing.T) {
 	dir := t.TempDir()
-	img := writeFile(t, dir, "1.png", testPNGBytes(t))
+	img := writeFile(t, dir, "1.png", testPNG(t))
 	a, view, _ := dropViewRakko(t, []string{img})
 	if !a.trayFeature().ZoneOn() {
 		t.Fatal("zone not up for a file drag")
@@ -417,8 +412,8 @@ func TestDropZoneHidesReleasePill(t *testing.T) {
 // different list (the frozen snapshot is the truth the user saw).
 func TestRunDropActionUsesWhatWasShown(t *testing.T) {
 	a, f, dir := dropRakko(t)
-	png := writeFile(t, dir, "截图.png", testPNGBytes(t))
-	png2 := writeFile(t, dir, "图2.png", testPNGBytes(t))
+	png := writeFile(t, dir, "截图.png", testPNG(t))
+	png2 := writeFile(t, dir, "图2.png", testPNG(t))
 	a.trayFeature().SetZoneFilesForTest([]string{png}, apptray.ClassifyPaths([]string{png}))
 	act := apptray.DropActionsForIn(locales.In(""), []string{png}, apptray.ClassifyPaths([]string{png}))[1] // 转成 PDF · 1 页
 	if act.ID != "topdf" || act.Target != apptray.ToPDF {
@@ -506,7 +501,7 @@ func TestDropZoneActionsFollowDelayedClassify(t *testing.T) {
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	img := writeFile(t, dir, "real.png", testPNGBytes(t))
+	img := writeFile(t, dir, "real.png", testPNG(t))
 
 	gate := make(chan struct{})
 	var gateOnce sync.Once
@@ -619,7 +614,7 @@ func TestDropZoneMountedActionsFollowNewPathsAndRejectStaleClassify(t *testing.T
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	img := writeFile(t, dir, "real.png", testPNGBytes(t))
+	img := writeFile(t, dir, "real.png", testPNG(t))
 
 	var workers []func()
 	useDropSeams(t, func(s *apptray.Seams) {

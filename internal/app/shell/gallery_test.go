@@ -444,15 +444,15 @@ func galleryGroupA() []galleryItem {
 			return galleryRender{view: v}
 		}},
 		{ID: "A12", Group: g, Title: "实时活动", State: "充电 · 80%", Notch: true, Build: galleryLive(func(lang string) liveEvent {
-			l := galleryLoc(lang)
+			l := locales.In(lang)
 			return liveEvent{kind: liveCharging, label: l.LiveCharging(), pct: 80}
 		})},
 		{ID: "A13", Group: g, Title: "实时活动", State: "充满 · 100%", Notch: true, Build: galleryLive(func(lang string) liveEvent {
-			l := galleryLoc(lang)
+			l := locales.In(lang)
 			return liveEvent{kind: liveCharged, label: l.LiveCharged(), pct: 100}
 		})},
 		{ID: "A14", Group: g, Title: "实时活动", State: "低电量 · 10%", Notch: true, Build: galleryLive(func(lang string) liveEvent {
-			l := galleryLoc(lang)
+			l := locales.In(lang)
 			return liveEvent{kind: liveLow, label: l.LiveLow(), pct: 10}
 		})},
 		{ID: "A15", Group: g, Title: "实时活动", State: "下载进度 · 环形进度 42%", Notch: true, Build: func(t *testing.T, lang string) galleryRender {
@@ -570,9 +570,6 @@ func galleryGroupA() []galleryItem {
 			})},
 	}
 }
-
-// galleryLoc is the message catalog for a gallery language.
-func galleryLoc(lang string) locales.Messages { return locales.In(lang) }
 
 // galleryCapsule builds a capsule entry that posts a status, lets it grow on
 // the fake clock, and freezes the settled frame.
@@ -831,7 +828,7 @@ func galleryGroupB() []galleryItem {
 				for _, name := range []string{"设计稿-首页.png", "IMG_2043.HEIC", "2026 规划.pdf", "发布说明.md", "素材"} {
 					p := filepath.Join(dir, name)
 					if strings.Contains(name, ".") {
-						os.WriteFile(p, testPNGBytes(t), 0o600)
+						os.WriteFile(p, testPNG(t), 0o600)
 					} else {
 						os.MkdirAll(p, 0o755)
 					}
@@ -867,7 +864,7 @@ func galleryGroupB() []galleryItem {
 			now := time.Now()
 			switch kind {
 			case "ok":
-				a.status, a.statusKind = galleryLoc(lang).ItemCopied(), statusOK
+				a.status, a.statusKind = locales.In(lang).ItemCopied(), statusOK
 				a.statusUntil = now.Add(3 * time.Second)
 			case "err":
 				a.status, a.statusKind = galleryText(lang, "解压失败 · 文件已损坏", "Couldn't unzip · The archive is damaged"), statusErr

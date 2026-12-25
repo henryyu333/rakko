@@ -11,7 +11,7 @@ import (
 )
 
 type boardClipItem struct {
-	shape *doc.Shape
+	shape  *doc.Shape
 	isRoot bool
 }
 
@@ -93,11 +93,6 @@ func (e *Editor) PageContentBox(pageID doc.ID) (geo.Box, bool) {
 	}
 	walk(pageID)
 	return box, !first
-}
-
-// SelectionContentBox returns the union page-space bounding box of currently selected shapes.
-func (e *Editor) SelectionContentBox() (geo.Box, bool) {
-	return e.SelectionBox()
 }
 
 // FitBox zooms and centers the camera onto box inside the viewport.

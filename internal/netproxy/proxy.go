@@ -184,8 +184,6 @@ func bypassMatches(rule, host string) bool {
 	}
 	if h, _, err := net.SplitHostPort(rule); err == nil {
 		rule = h
-	} else if i := strings.LastIndexByte(rule, ':'); i > 0 && allDigits(rule[i+1:]) {
-		rule = rule[:i] // "host:port" without brackets
 	}
 	switch {
 	case strings.HasPrefix(rule, "*."):

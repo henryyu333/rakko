@@ -37,18 +37,12 @@ const (
 // RunHookCLI handles `--agent-hook`. handled=false means the flag was
 // absent and the caller should continue starting the app.
 func RunHookCLI(args []string, stdin io.Reader) (handled bool) {
-	tool, dataDir, event, ok := parseHookArgs(args)
+	tool, dataDir, event, ok := parseCLIArgs(args, "--agent-hook")
 	if !ok {
 		return false
 	}
 	forward(tool, dataDir, event, stdin)
 	return true
-}
-
-// parseHookArgs reads the forwarder's arguments without the flag package,
-// so nothing allocates more than needed on the hot path.
-func parseHookArgs(args []string) (tool Tool, dataDir, event string, ok bool) {
-	return parseCLIArgs(args, "--agent-hook")
 }
 
 // parseCLIArgs reads the --agent-hook / --agent-approve flag sets without

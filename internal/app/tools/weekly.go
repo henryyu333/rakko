@@ -37,17 +37,6 @@ const (
 	weeklyWeekOptions = 52
 )
 
-// weeklyScanner is the slice of aiusage.Scanner the report uses: a local
-// scan and one arbitrary span, with the scanner's own dedupe.
-type Scanner interface {
-	Scan(ctx context.Context, progress func(done, total int64)) error
-	SummarySpan(from, to time.Time) aiusage.Summary
-	// FailedTools names the readers the pass could not read: with a zero
-	// total it separates "no usage" from "usage Rakko could not see".
-	FailedTools() []aiusage.Tool
-	UnreadableTools() []aiusage.Tool
-}
-
 // weeklyDeps injects every system call and background seam the feature
 // needs, so tests describe a machine and a log set without AppKit or the
 // user's real data.
@@ -57,7 +46,7 @@ type WeeklyDeps struct {
 	IdleSeconds   func() (float64, error)
 	SessionActive func() bool
 	DisplayAsleep func() bool
-	NewScanner    func() Scanner
+	NewScanner    func() *aiusage.Scanner
 	GoWork        func(func())
 	OnMain        func(func())
 }

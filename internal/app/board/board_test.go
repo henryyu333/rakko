@@ -103,7 +103,7 @@ func TestBoardSaveDebounceAndFlush(t *testing.T) {
 	if !b.tick(base.Add(800 * time.Millisecond)) {
 		t.Fatal("did not write 450ms after last change")
 	}
-	if err := b.waitSaves(); err != nil {
+	if err := b.WaitSaves(); err != nil {
 		t.Fatal(err)
 	}
 	if b.dirtyFlag {
@@ -265,7 +265,7 @@ func TestBoardSwitcherNewRenameAndTrash(t *testing.T) {
 	l := locales.In("")
 
 	// Create a second board via UI / store flow.
-	if err := b.newBoardDoc(); err != nil {
+	if err := b.NewBoardDoc(); err != nil {
 		t.Fatal(err)
 	}
 	secondID := b.store.ID()
@@ -502,7 +502,7 @@ func TestBoardPapersThemesAndScreenshots(t *testing.T) {
 
 	pixMap := map[string][]byte{}
 	for _, th := range themes {
-		b.setDarkMode(th.dark)
+		b.SetDarkMode(th.dark)
 		for _, p := range papers {
 			b.ed.SetPaper(p)
 			b.invalidate()
@@ -530,7 +530,7 @@ func TestBoardPapersThemesAndScreenshots(t *testing.T) {
 	}
 
 	// Capture titlebar switcher dropdown menu screenshot.
-	b.setDarkMode(true)
+	b.SetDarkMode(true)
 	b.ed.SetPaper(doc.PaperDots)
 	b.invalidate()
 	view.Frame()

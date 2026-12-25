@@ -1276,9 +1276,6 @@ func (e *Editor) applyResizeItem(it resizeItem, sx, sy float64, anchor geo.Vec, 
 			c.AutoSize = false
 			c.W = math.Max(math.Abs(g0.Bounds.W*lx)/baseScale, 12)
 			offset = boxFlipOffset(c.W*baseScale, g0.Bounds.H, lx, 1)
-			if ly < 0 {
-				offset.Y = 0
-			}
 		}
 	case doc.TypeDraw, doc.TypeHighlight:
 		c.ScaleX = orOne(init.ScaleX) * lx

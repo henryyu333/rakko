@@ -853,13 +853,13 @@ func (s *neSource) resolveByID(id string, now time.Time) {
 	if dir := neMusicDir(); dir != "" {
 		if tracks, ok := neReadTracks(filepath.Join(dir, "webdata", "file", "fmPlay"), true); ok {
 			if t, hit := neFindTrack(tracks, id); hit {
-				s.useTrack(t)
+				s.meta.use(t)
 				return
 			}
 		}
 		if tracks, ok := neReadTracks(filepath.Join(dir, "webdata", "file", "playingList"), false); ok {
 			if t, hit := neFindTrack(tracks, id); hit {
-				s.useTrack(t)
+				s.meta.use(t)
 			}
 		}
 	}
@@ -875,23 +875,16 @@ func (s *neSource) resolveByTitle(title, artist string, now time.Time) {
 	if dir := neMusicDir(); dir != "" {
 		if tracks, ok := neReadTracks(filepath.Join(dir, "webdata", "file", "fmPlay"), true); ok {
 			if t, hit := neFindTitled(tracks, title, artist); hit {
-				s.useTrack(t)
+				s.meta.use(t)
 				return
 			}
 		}
 		if tracks, ok := neReadTracks(filepath.Join(dir, "webdata", "file", "playingList"), false); ok {
 			if t, hit := neFindTitled(tracks, title, artist); hit {
-				s.useTrack(t)
+				s.meta.use(t)
 			}
 		}
 	}
-}
-
-func (s *neSource) useTrack(t neTrack) {
-	if t.Title == "" {
-		return
-	}
-	s.meta.use(t)
 }
 
 // neReadTracks parses one of the client's queue files.

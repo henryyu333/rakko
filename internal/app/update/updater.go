@@ -332,11 +332,6 @@ func (f *Feature) installUpdate(quiet bool) {
 	if !quiet {
 		f.updateSetStage(updateStageDownloading)
 		f.openUpdateWindow()
-		if !f.updateWinOpen() {
-			// Only a window that could not open falls back to the toast; the
-			// background install never shows one, so it never lands here.
-			f.host.ToastProgress(f.host.Loc().UpdateDownloading(up.Version), time.Now().Add(f.seams.InstallTimeout))
-		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), f.seams.InstallTimeout)
 	f.updateInstallCancel = cancel

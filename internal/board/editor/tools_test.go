@@ -8,13 +8,9 @@ import (
 	"rakko/internal/board/geo"
 )
 
-func fakeMeasure(text, font string, size, width float64, weight int, italic bool) TextBlock {
-	return fallbackMeasure(text, size, width)
-}
-
 func newTestEditor() *Editor {
 	d := doc.NewDrawing("b1", "Test Board")
-	e := New(d, fakeMeasure)
+	e := New(d, nil)
 	e.SetViewport(1000, 800)
 	return e
 }

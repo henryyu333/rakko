@@ -168,7 +168,7 @@ func (s *Store) WriteFor(id string, d *Drawing) error {
 	if err := atomicfile.WriteFile(s.dir, id+FileExt, data, 0o600); err != nil {
 		return fmt.Errorf("board: writing %s: %w", id+FileExt, err)
 	}
-	_ = s.writeMeta(id, d)
+	_ = writeBoardMeta(s.dir, id, &BoardInfo{ID: id, Name: d.Name, ItemCount: len(d.Shapes)})
 	return nil
 }
 
@@ -184,13 +184,6 @@ func writeBoardMeta(dir, id string, info *BoardInfo) error {
 		return err
 	}
 	return atomicfile.WriteFile(dir, id+metaExt, body, 0o600)
-}
-
-func (s *Store) writeMeta(id string, d *Drawing) error {
-	if d == nil {
-		return nil
-	}
-	return writeBoardMeta(s.dir, id, &BoardInfo{ID: id, Name: d.Name, ItemCount: len(d.Shapes)})
 }
 
 func readValidBoardMeta(dir, id string) (name string, count int, ok bool) {
@@ -235,10 +228,6 @@ func metaFromBoardFile(dir, id, fallbackName string) (name string, count int, ok
 	return name, count, true
 }
 
-func (s *Store) readMeta(id string) (name string, count int, ok bool) {
-	return readValidBoardMeta(s.dir, id)
-}
-
 // CardInfo reads the active board's name and item count from the metadata
 // cache when fresh, refreshing from the board file if the cache is stale.
 func CardInfo(dataDir, fallbackName string) (name string, count int) {
@@ -280,7 +269,7 @@ func (s *Store) List() ([]BoardInfo, error) {
 			continue
 		}
 		fullPath := filepath.Join(s.dir, e.Name())
-		name, count, ok := s.readMeta(id)
+		name, count, ok := readValidBoardMeta(s.dir, id)
 		if !ok {
 			var parsed bool
 			name, count, parsed = metaFromBoardFile(s.dir, id, s.defaultName)

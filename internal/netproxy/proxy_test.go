@@ -351,11 +351,7 @@ func TestInstallDefaultClient(t *testing.T) {
 	}
 }
 
-var errTestRead = errFailedRead{}
-
-type errFailedRead struct{}
-
-func (errFailedRead) Error() string { return "no settings" }
+var errTestRead = errors.New("no settings")
 
 // A proxy that demands authentication shows up one way: Go turns the
 // CONNECT refusal into an error carrying the reason phrase. Both the

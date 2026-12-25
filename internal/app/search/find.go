@@ -40,7 +40,7 @@ func (f *Feature) Find(q string, scope platform.SearchScope) []Result {
 		}
 		// The notes' text is indexed in memory: no file is read while typing.
 		docs = f.noteDocs()
-		for _, h := range noteHits(docs, q) {
+		for _, h := range note.Search(docs, q) {
 			notes = append(notes, Result{Kind: Note, Note: h})
 		}
 	}

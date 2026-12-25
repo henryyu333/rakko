@@ -147,7 +147,7 @@ func TestToolCardTarget(t *testing.T) {
 // drop on it takes.
 func TestToolCardTargets(t *testing.T) {
 	dir := t.TempDir()
-	png := writeFile(t, dir, "a.png", testPNGBytes(t))
+	png := writeFile(t, dir, "a.png", testPNG(t))
 	pdf := writeFile(t, dir, "b.pdf", []byte("%PDF"))
 	s, err := store.Open(dir)
 	if err != nil {

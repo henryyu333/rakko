@@ -70,7 +70,7 @@ func posixApproveCommand(exe string, tool Tool, dataDir string) string {
 // RunApproveCLI handles `--agent-approve`. handled=false means the flag was
 // absent and the caller should continue starting the app.
 func RunApproveCLI(args []string, stdin io.Reader, stdout io.Writer) (handled bool) {
-	tool, dataDir, ok := parseApproveArgs(args)
+	tool, dataDir, _, ok := parseCLIArgs(args, "--agent-approve")
 	if !ok {
 		return false
 	}
@@ -108,13 +108,6 @@ func RunApproveCLI(args []string, stdin io.Reader, stdout io.Writer) (handled bo
 	return true
 }
 
-// parseApproveArgs reads the approval mode's arguments without the flag
-// package, so the app can start as fast as the completion forwarder does.
-func parseApproveArgs(args []string) (tool Tool, dataDir string, ok bool) {
-	tool, dataDir, _, ok = parseCLIArgs(args, "--agent-approve")
-	return tool, dataDir, ok
-}
-
 // extractAsk turns one tool's own payload into the normalized request the
 // app receives. The inner input stays exactly the bytes the tool sent, so
 // the app's analysis and the client's risk filter judge the same thing.
@@ -146,9 +139,6 @@ func extractAsk(tool Tool, payload []byte) (Ask, bool) {
 			args = top["tool_input"]
 		}
 		raw = rawObject(args)
-		if a.Session == "" {
-			a.Session = stringOf(top, "conversationId")
-		}
 	case ToolOpencode:
 		// The plugin sends the evaluate event itself.
 		toolName = stringOf(top, "action", "tool_name", "toolName")

@@ -523,7 +523,7 @@ func searchPathWanted(path string) bool {
 	}
 	// The Windows directory itself, not every folder that mentions it:
 	// ProgramData\Microsoft\Windows\Start Menu holds the applications.
-	if root, err := os.Getenv("SystemRoot"), error(nil); err == nil && root != "" {
+	if root := os.Getenv("SystemRoot"); root != "" {
 		if strings.HasPrefix(lower, strings.ToLower(filepath.Clean(root))+`\`) {
 			return false
 		}

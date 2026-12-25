@@ -106,7 +106,7 @@ func TestBoard1187SolidLabelContrastAndScreenshots(t *testing.T) {
 		{"dark", true},
 		{"light", false},
 	} {
-		b.setDarkMode(tc.dark)
+		b.SetDarkMode(tc.dark)
 		view.Frame()
 		view.Frame()
 		img := view.Image()
@@ -145,7 +145,7 @@ func TestBoard1187SolidLabelContrastAndScreenshots(t *testing.T) {
 
 func TestBoardConfirmModalEscapeCancelsWithoutLeakingToCanvas(t *testing.T) {
 	_, b := boardTestRakko(t)
-	if err := b.newBoardDoc(); err != nil {
+	if err := b.NewBoardDoc(); err != nil {
 		t.Fatal(err)
 	}
 	b.ed.AddPage("Page 2")
@@ -440,7 +440,7 @@ func TestBoardDeleteImageUndoSurvivesSaveAndExportOmitsIt(t *testing.T) {
 	b.ed.Select(imgID)
 	b.ed.DeleteSelected()
 	b.dirtyFlag = true
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -465,7 +465,7 @@ func TestBoardDeleteImageUndoSurvivesSaveAndExportOmitsIt(t *testing.T) {
 	b.ed.Select(imgID)
 	b.ed.DeleteSelected()
 	b.dirtyFlag = true
-	if err := b.flush(); err != nil {
+	if err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := b.store.Read()
@@ -557,7 +557,7 @@ func TestBoardPaperGridLinesUniformPixelAlignment(t *testing.T) {
 	view.SetLocale("zh-Hans")
 
 	for _, dark := range []bool{false, true} {
-		b.setDarkMode(dark)
+		b.SetDarkMode(dark)
 		b.ed.SetCam(editor.Camera{X: 13.7, Y: 21.3, Z: 0.87})
 		for _, paper := range []string{doc.PaperGrid, doc.PaperLines} {
 			b.ed.SetPaper(paper)
@@ -786,7 +786,7 @@ func TestBoardAppearanceTernSizesRouteLabelAndResponsiveChrome(t *testing.T) {
 			if !dark {
 				theme = "light"
 			}
-			b.setDarkMode(dark)
+			b.SetDarkMode(dark)
 			v := ui.NewTester(b.boardView, float32(tc.w), float32(tc.h))
 			v.SetLocale("zh-Hans")
 			v.Frame()
