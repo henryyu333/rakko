@@ -572,9 +572,14 @@ const (
 
 // searchScan walks the common folders for names containing term.
 func searchScan(term string, scope SearchScope, w *searchSink) {
+	searchScanRoots(searchCommonFolders(), term, scope, w)
+}
+
+// searchScanRoots walks roots for names containing term.
+func searchScanRoots(roots []string, term string, scope SearchScope, w *searchSink) {
 	lower := strings.ToLower(term)
 	visited := 0
-	for _, root := range searchCommonFolders() {
+	for _, root := range roots {
 		if w.stopped() || visited >= searchScanFiles {
 			return
 		}

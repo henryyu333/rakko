@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestSearchSQLScreensMetacharacters(t *testing.T) {
@@ -346,33 +348,81 @@ func TestSearchIndexAnswers(t *testing.T) {
 
 func TestSearchScanWalksCommonFolders(t *testing.T) {
 	root := t.TempDir()
-	deep := filepath.Join(root, "a", "b")
-	if err := os.MkdirAll(deep, 0o755); err != nil {
+	write := func(rel, body string) string {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	matchFile := write("a/b/Rakko-Needle.txt", "x")
+	matchDir := filepath.Join(root, "Match", "rakko-needle-folder")
+	if err := os.MkdirAll(filepath.Join(matchDir, "child"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(deep, "rakko-needle.txt"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(matchDir, "child", "plain.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "node_modules", "rakko-needle"), 0o755); err != nil {
+	// Skipped directory names and dot directories are never entered.
+	write("node_modules/rakko-needle/index.js", "x")
+	write(".hidden/rakko-needle.txt", "x")
+	// A file carrying the hidden attribute is left out.
+	hidden := write("hidden/rakko-needle-hidden.txt", "x")
+	hp, err := windows.UTF16PtrFromString(hidden)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// searchScan reads the real known folders, so walk the test tree with
-	// the same rules directly.
-	var hits []SearchHit
-	filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
+	if err := windows.SetFileAttributes(hp, windows.FILE_ATTRIBUTE_HIDDEN); err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the depth limit is not entered; the file one level
+	// above it still is.
+	deep := "d1/d2/d3/d4/d5/d6/d7"
+	deepIn := write(deep+"/rakko-needle-in.txt", "x")
+	write(deep+"/d8/rakko-needle-deep.txt", "x")
+
+	scan := func(term string, scope SearchScope, limit int) []SearchHit {
+		t.Helper()
+		var hits []SearchHit
+		w := newSearchSink(&SearchRun{}, func(b []SearchHit) { hits = append(hits, b...) }, limit)
+		searchScanRoots([]string{root}, term, scope, w)
+		w.flush(true)
+		return hits
+	}
+
+	hits := scan("rakko-needle", ScopeAll, 50)
+	byPath := map[string]SearchHit{}
+	for _, h := range hits {
+		byPath[h.Path] = h
+	}
+	if len(hits) != 3 || len(byPath) != 3 {
+		t.Fatalf("the scan found %+v, want the file, the folder and the deep file", hits)
+	}
+	if h, ok := byPath[matchFile]; !ok || h.Folder || h.Name != "Rakko-Needle.txt" {
+		t.Errorf("matched file = %+v (present=%v)", h, ok)
+	}
+	if h, ok := byPath[matchDir]; !ok || !h.Folder || h.Name != "rakko-needle-folder" {
+		t.Errorf("matched folder = %+v (present=%v)", h, ok)
+	}
+	if h, ok := byPath[deepIn]; !ok || h.Folder || h.Name != "rakko-needle-in.txt" {
+		t.Errorf("deep matched file = %+v (present=%v)", h, ok)
+	}
+	for _, p := range []string{hidden, filepath.Join(root, "node_modules", "rakko-needle", "index.js"),
+		filepath.Join(root, ".hidden", "rakko-needle.txt"),
+		filepath.Join(root, filepath.FromSlash(deep), "d8", "rakko-needle-deep.txt")} {
+		if _, ok := byPath[p]; ok {
+			t.Errorf("the scan must not report %q", p)
 		}
-		if d.IsDir() && path != root && searchSkipDir(d.Name()) {
-			return filepath.SkipDir
-		}
-		if strings.Contains(strings.ToLower(d.Name()), "rakko-needle") && !hiddenOrSystem(path) {
-			hits = append(hits, SearchHit{Path: path, Name: d.Name(), Folder: d.IsDir()})
-		}
-		return nil
-	})
-	if len(hits) != 1 || hits[0].Folder {
-		t.Fatalf("the scan rules found %+v, want the one file", hits)
+	}
+	if got := scan("rakko-needle", ScopeAll, 2); len(got) != 2 {
+		t.Fatalf("a limit of 2 returned %d hits", len(got))
+	}
+	if got := scan("rakko-needle", ScopeApps, 50); len(got) != 0 {
+		t.Fatalf("ScopeApps returned file hits: %+v", got)
 	}
 	if !searchSkipDir("node_modules") || !searchSkipDir("AppData") || searchSkipDir("Documents") {
 		t.Fatal("searchSkipDir does not name the heavy directories")

@@ -157,10 +157,6 @@ func (fx *usageFixture) flush() {
 // open makes the fixture shell show the AI usage page, the way the panel's
 // ear icon does.
 func (fx *usageFixture) open() {
-	if !fx.f.Enabled() {
-		fx.a.page = "tray"
-		return
-	}
 	fx.a.page = PageID
 	fx.a.visible = true
 	fx.a.level = 2
@@ -660,14 +656,31 @@ func TestQuotaRingLogoCentred(t *testing.T) {
 	}
 }
 
-// A disabled feature must never appear on the ear even though it is
-// registered; the current page falls back to the tray.
+// A disabled feature reports itself off: the ear draws no usage button,
+// and even when the host still names the usage page the feature neither
+// refreshes nor scans (the shell falls back to the tray on enabled()).
 func TestUsageDisabledFallsBackToTray(t *testing.T) {
 	fx := newUsageFixture(t, false)
-	fx.open()
+	if fx.f.Enabled() {
+		t.Fatal("feature must report disabled while AIUsage.Enabled is off")
+	}
 	fx.view.Frame()
-	if got := fx.a.page; got != "tray" {
-		t.Fatalf("current page must fall back to tray, got %s", got)
+	if _, found := fx.view.Find("usage-test-open"); found {
+		t.Fatal("a disabled feature must not draw its ear button")
+	}
+	if err := fx.view.Click("AI 用量"); err == nil {
+		t.Fatal("a disabled feature's ear button must not be clickable")
+	}
+	fx.open()
+	if got := fx.a.page; got != PageID {
+		t.Fatalf("fixture open must name the usage page, got %s", got)
+	}
+	fx.f.Tick(*fx.now)
+	fx.f.requestRefresh()
+	fx.view.Frame()
+	if fx.codex.calls != 0 || fx.claude.calls != 0 || fx.scan.scans != 0 {
+		t.Fatalf("disabled feature did work: codex=%d claude=%d scans=%d",
+			fx.codex.calls, fx.claude.calls, fx.scan.scans)
 	}
 }
 

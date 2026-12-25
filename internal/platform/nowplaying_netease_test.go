@@ -8,6 +8,7 @@ package platform
 import (
 	"encoding/json"
 	"math"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -297,11 +298,67 @@ func TestNPChoose(t *testing.T) {
 // TestNEFixturesAreRedacted keeps the fixtures honest: they must not carry a
 // real account name, playlist id or cover path from the test machine.
 func TestNEFixturesAreRedacted(t *testing.T) {
-	for _, fixture := range []string{neFMFixture, nePlayingListFixture} {
+	email := regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	phone := regexp.MustCompile(`\b1[3-9]\d{9}\b`)
+	placeholderID := regexp.MustCompile(`^\d{1,4}$`)
+	localPaths := []string{"/users/", `c:\users\`, "/home/", "/volumes/"}
+	sensitiveFields := map[string]bool{
+		"token": true, "cookie": true, "phone": true, "email": true,
+		"authorization": true, "userid": true, "playlistid": true,
+		"trackid": true, "accountid": true,
+	}
+	for name, fixture := range map[string]string{
+		"fm": neFMFixture, "playing": nePlayingListFixture,
+	} {
 		var v any
 		if err := json.Unmarshal([]byte(fixture), &v); err != nil {
-			t.Fatalf("fixture is not JSON: %v", err)
+			t.Fatalf("%s fixture is not JSON: %v", name, err)
 		}
+		var check func(v any)
+		check = func(v any) {
+			switch x := v.(type) {
+			case map[string]any:
+				for k, child := range x {
+					lk := strings.ToLower(k)
+					if sensitiveFields[lk] {
+						t.Errorf("%s fixture carries a %s field", name, k)
+					}
+					if lk == "id" {
+						switch id := child.(type) {
+						case string:
+							if !placeholderID.MatchString(id) {
+								t.Errorf("%s fixture has a non-placeholder id %q", name, id)
+							}
+						case float64:
+							if id < 0 || id > 9999 || id != math.Trunc(id) {
+								t.Errorf("%s fixture has a non-placeholder id %v", name, id)
+							}
+						default:
+							t.Errorf("%s fixture has an unexpected id value %v", name, child)
+						}
+					}
+					check(child)
+				}
+			case []any:
+				for _, child := range x {
+					check(child)
+				}
+			case string:
+				lower := strings.ToLower(x)
+				for _, path := range localPaths {
+					if strings.Contains(lower, path) {
+						t.Errorf("%s fixture carries a local path %q in %q", name, path, x)
+					}
+				}
+				if m := email.FindString(x); m != "" {
+					t.Errorf("%s fixture carries an email address %q", name, m)
+				}
+				if m := phone.FindString(x); m != "" {
+					t.Errorf("%s fixture carries a phone number %q", name, m)
+				}
+			}
+		}
+		check(v)
 	}
 }
 
