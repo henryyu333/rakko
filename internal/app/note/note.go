@@ -24,12 +24,13 @@ import (
 // Dock and ⌘Tab (the app is an accessory already), and a change made to
 // the file by another editor shows up here when nothing is unsaved.
 const (
-	saveDelay = 400 * time.Millisecond // 停止输入多久后落盘
-	Width     = 320
-	Height    = 380
-	barH      = 30
-	MinWidth  = 240
-	MinHeight = 200
+	saveDelay      = 400 * time.Millisecond // 停止输入多久后落盘
+	saveRetryDelay = 30 * time.Second       // 写盘失败后多久再试
+	Width          = 320
+	Height         = 380
+	barH           = 30
+	MinWidth       = 240
+	MinHeight      = 200
 	// PreviewLines is the 2 × 1 card's preview line count.
 	PreviewLines = 3
 	bg           = "#1C1C1E" // theme.SurfaceRaise, the window's fill before the view paints
@@ -119,12 +120,13 @@ type Feature struct {
 	prevPID int
 	frame   mygo.Rectangle // last frame, so a reopen keeps the spot this launch
 
-	text   *ui.Signal[string]
-	draft  *ui.Signal[string]
-	seen   string    // draft as of the last tick, for the save delay
-	since  time.Time // when the draft last changed
-	locked *ui.Signal[bool]
-	top    *ui.Signal[bool]
+	text    *ui.Signal[string]
+	draft   *ui.Signal[string]
+	seen    string    // draft as of the last tick, for the save delay
+	since   time.Time // when the draft last changed
+	retryAt time.Time // earliest retry after a failed write; zero = none
+	locked  *ui.Signal[bool]
+	top     *ui.Signal[bool]
 
 	watch *notestore.Watch
 }
@@ -192,6 +194,9 @@ func (n *Feature) Tick(now time.Time) { n.tick(now) }
 func (n *Feature) NextTick(now time.Time) time.Time {
 	if n == nil || n.locked.Peek() || !n.dirty() {
 		return time.Time{}
+	}
+	if !n.retryAt.IsZero() {
+		return n.retryAt
 	}
 	if n.since.IsZero() {
 		return now
@@ -369,17 +374,25 @@ func (n *Feature) tick(now time.Time) bool {
 	draft := n.draft.Peek()
 	if !n.dirty() {
 		n.since = time.Time{}
+		n.retryAt = time.Time{}
 		n.seen = draft
 		return false
 	}
 	if draft != n.seen {
 		n.seen, n.since = draft, now
+		n.retryAt = time.Time{}
 	}
-	if n.since.IsZero() || now.Sub(n.since) < saveDelay {
+	if !n.retryAt.IsZero() {
+		if now.Before(n.retryAt) {
+			return false
+		}
+	} else if n.since.IsZero() || now.Sub(n.since) < saveDelay {
 		return false
 	}
 	if err := n.flush(); err != nil {
 		n.host.Report(err)
+		n.retryAt = now.Add(saveRetryDelay)
+		return false
 	}
 	return true
 }
@@ -396,6 +409,7 @@ func (n *Feature) flush() error {
 	}
 	n.text.Set(draft)
 	n.seen, n.since = draft, time.Time{}
+	n.retryAt = time.Time{}
 	n.host.NoteStale() // the search's index has older text
 	n.invalidate()     // the card's heading and preview follow the file
 	return nil

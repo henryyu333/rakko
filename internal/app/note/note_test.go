@@ -278,3 +278,113 @@ func TestNoteShowFrontHidesPanel(t *testing.T) {
 		t.Fatal("the panel was not folded before the note came up")
 	}
 }
+
+// TestNoteSaveFailureBacksOff: a failed write reports once and waits
+// saveRetryDelay before trying again; ticks inside the window neither write
+// nor report, new input clears the backoff, and the retry after it saves.
+func TestNoteSaveFailureBacksOff(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod does not make a directory unwritable on Windows")
+	}
+	h, n := noteTestRakko(t)
+	dir := filepath.Join(h.dir, notestore.DirName)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	base := time.Now()
+	typed := "# 退避测试\n– 第一版\n"
+	n.draft.Set(typed)
+	if n.tick(base) {
+		t.Fatal("wrote before the debounce elapsed")
+	}
+	due := base.Add(saveDelay)
+	if got := n.NextTick(base); !got.Equal(due) {
+		t.Fatalf("NextTick before failure = %v, want %v", got, due)
+	}
+	if n.tick(due) {
+		t.Fatal("failed write reported success")
+	}
+	if len(h.reported) != 1 {
+		t.Fatalf("reported %d failures, want 1", len(h.reported))
+	}
+	if !n.dirty() {
+		t.Fatal("failed write cleared the dirty draft")
+	}
+	retryAt := due.Add(saveRetryDelay)
+	if got := n.NextTick(due); !got.Equal(retryAt) {
+		t.Fatalf("NextTick after failure = %v, want %v", got, retryAt)
+	}
+	// Inside the backoff window nothing retries or reports again.
+	mid := due.Add(10 * time.Second)
+	if n.tick(mid) {
+		t.Fatal("wrote inside the backoff window")
+	}
+	if len(h.reported) != 1 {
+		t.Fatalf("backoff retried early: %d reports", len(h.reported))
+	}
+	if got := n.NextTick(mid); !got.Equal(retryAt) {
+		t.Fatalf("NextTick inside backoff = %v, want %v", got, retryAt)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if n.tick(retryAt.Add(-time.Millisecond)) {
+		t.Fatal("wrote before the backoff deadline")
+	}
+	if !n.tick(retryAt) {
+		t.Fatal("retry at the backoff deadline did not write")
+	}
+	if got := fileText(t, n); got != typed {
+		t.Fatalf("file = %q, want %q", got, typed)
+	}
+	if n.dirty() || !n.NextTick(retryAt).IsZero() {
+		t.Fatal("successful retry left the note dirty or scheduled")
+	}
+	if len(h.reported) != 1 {
+		t.Fatalf("successful retry reported again: %d", len(h.reported))
+	}
+
+	// A new keystroke inside a later backoff clears the wait and follows
+	// the normal save delay again.
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	typed2 := typed + "– 第二版\n"
+	n.draft.Set(typed2)
+	t1 := retryAt.Add(time.Second)
+	n.tick(t1)
+	t2 := t1.Add(saveDelay)
+	if n.tick(t2) {
+		t.Fatal("failed second write reported success")
+	}
+	secondRetry := t2.Add(saveRetryDelay)
+	if len(h.reported) != 2 {
+		t.Fatalf("reported %d failures after second failure, want 2", len(h.reported))
+	}
+	if got := n.NextTick(t2); !got.Equal(secondRetry) {
+		t.Fatalf("NextTick after second failure = %v, want %v", got, secondRetry)
+	}
+	typed3 := typed2 + "– 第三版\n"
+	newInputAt := t2.Add(5 * time.Second)
+	n.draft.Set(typed3)
+	if n.tick(newInputAt) {
+		t.Fatal("wrote on new input inside backoff")
+	}
+	if got := n.NextTick(newInputAt); !got.Equal(newInputAt.Add(saveDelay)) {
+		t.Fatalf("new input did not reset the debounce: NextTick = %v", got)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !n.tick(newInputAt.Add(saveDelay)) {
+		t.Fatal("new input did not retry after its own debounce")
+	}
+	if got := fileText(t, n); got != typed3 {
+		t.Fatalf("file = %q, want %q", got, typed3)
+	}
+	if len(h.reported) != 2 {
+		t.Fatalf("reports after successful new-input save = %d, want 2", len(h.reported))
+	}
+}
