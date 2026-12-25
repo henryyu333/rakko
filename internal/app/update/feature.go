@@ -68,17 +68,13 @@ func (f *Feature) Tick(now time.Time) { f.tickUpdates(now) }
 // NextWake is the earliest update deadline the shell's loop must wake for;
 // zero when none.
 func (f *Feature) NextWake() time.Time {
-	switch {
-	case !f.updateNext.IsZero() && !f.updatePromptAt.IsZero():
-		if f.updatePromptAt.Before(f.updateNext) {
-			return f.updatePromptAt
+	next := f.updatePromptAt
+	if f.host.Settings().AutoCheckUpdates && !f.updateChecking && !f.updateInstalling && !f.updateNext.IsZero() {
+		if next.IsZero() || f.updateNext.Before(next) {
+			next = f.updateNext
 		}
-		return f.updateNext
-	case !f.updateNext.IsZero():
-		return f.updateNext
-	default:
-		return f.updatePromptAt
 	}
+	return next
 }
 
 // Check starts one update check; manual is true when the user asked from

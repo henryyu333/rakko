@@ -517,6 +517,8 @@ func (f *Feature) setAutoCheckUpdates(on bool) bool {
 	}
 	if on {
 		f.updateNext = time.Now()
+	} else {
+		f.updateNext = time.Time{}
 	}
 	return true
 }

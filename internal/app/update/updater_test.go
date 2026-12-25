@@ -1041,3 +1041,61 @@ func TestUpdateAutoRowRollsBackWhenSaveFails(t *testing.T) {
 		t.Fatalf("settings.json did not persist auto-install off: %+v, %v", loaded, err)
 	}
 }
+
+// TestUpdateNextWakeHidesDueCheckWhileInFlight: once a due updateNext has
+// started a check, NextWake must not keep reporting that deadline until the
+// result lands; the shell would clamp it to now and spin on the main thread.
+func TestUpdateNextWakeHidesDueCheckWhileInFlight(t *testing.T) {
+	p := stubUpdater(t)
+	f := p.newFeature()
+	now := time.Now()
+	f.tickUpdates(now)
+	f.tickUpdates(now.Add(updateFirstDelay))
+	if !f.updateChecking {
+		t.Fatal("due tick did not leave a check in flight")
+	}
+	if got := f.NextWake(); !got.IsZero() {
+		t.Fatalf("NextWake while checking = %v, want zero", got)
+	}
+	p.settle()
+	if f.updateChecking {
+		t.Fatal("check still in flight after settle")
+	}
+	if got := f.NextWake(); got.IsZero() || !got.After(time.Now()) {
+		t.Fatalf("NextWake after reschedule = %v, want a future deadline", got)
+	}
+	// An install in flight hides the schedule the same way.
+	f.updateInstalling = true
+	f.updateNext = time.Now().Add(-time.Second)
+	if got := f.NextWake(); !got.IsZero() {
+		t.Fatalf("NextWake while installing = %v, want zero", got)
+	}
+}
+
+// TestUpdateNextWakeClearedWhenAutoCheckOff: turning auto-check off clears
+// the stored deadline, and NextWake ignores any updateNext while it is off.
+func TestUpdateNextWakeClearedWhenAutoCheckOff(t *testing.T) {
+	p := stubUpdater(t)
+	f := p.newFeature()
+	f.updateNext = time.Now().Add(time.Hour)
+	if !f.setAutoCheckUpdates(false) {
+		t.Fatal("turning auto-check off failed")
+	}
+	if !f.updateNext.IsZero() {
+		t.Fatalf("updateNext = %v after turning off, want zero", f.updateNext)
+	}
+	if got := f.NextWake(); !got.IsZero() {
+		t.Fatalf("NextWake with auto-check off = %v, want zero", got)
+	}
+	// Even a deadline set behind the setter's back is ignored while off.
+	f.updateNext = time.Now().Add(time.Minute)
+	if got := f.NextWake(); !got.IsZero() {
+		t.Fatalf("NextWake ignored the off setting: %v", got)
+	}
+	if !f.setAutoCheckUpdates(true) || f.updateNext.IsZero() {
+		t.Fatal("turning auto-check on did not reschedule")
+	}
+	if got := f.NextWake(); got.IsZero() {
+		t.Fatal("NextWake zero after turning auto-check on")
+	}
+}
