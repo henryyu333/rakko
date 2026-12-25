@@ -22,36 +22,6 @@ import (
 
 func stageADir(t *testing.T) string { return smokeShotDir(t, "stagef-A") }
 
-// stageAShotRegion captures the window and the desktop around it, so an
-// appearance change can be judged against what is behind the panel.
-func stageAShotRegion(t *testing.T, a *rakko, name string) string {
-	t.Helper()
-	if a.win == nil {
-		t.Fatal("no notch window")
-	}
-	var r mygo.Rectangle
-	onMain(func() {
-		if actual := a.win.Bounds(); actual.Width > 0 {
-			r = actual
-		} else {
-			r = a.desiredFrame()
-		}
-	})
-	time.Sleep(400 * time.Millisecond)
-	if err := os.MkdirAll(stageADir(t), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(stageADir(t), name+".png")
-	pad := 140
-	out, err := exec.Command("screencapture", "-x", "-o", "-R",
-		fmt.Sprintf("%d,%d,%d,%d", r.X-pad, max(r.Y-pad, 0), r.Width+2*pad, r.Height+2*pad), path).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%s: screencapture failed (%v): %s", name, err, out)
-	}
-	t.Logf("shot %s -> %s", name, path)
-	return path
-}
-
 // stageAShot screenshots the resident window into name.png.
 func stageAShot(t *testing.T, a *rakko, name string) string {
 	t.Helper()

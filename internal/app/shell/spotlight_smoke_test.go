@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
 
 	"rakko/internal/platform"
@@ -52,43 +51,7 @@ func spotShot(t *testing.T, a *rakko, name string) string {
 // keys were posted.
 func typeIntoHome(t *testing.T, text string) bool {
 	t.Helper()
-	var front bool
-	onMain(func() { front = platform.FrontmostPID() == platform.OwnPID() })
-	if !front {
-		return false
-	}
-	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY)
-	if err != nil {
-		t.Fatal(err)
-	}
-	libCF, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var (
-		createKey func(source uintptr, key uint16, down bool) uintptr
-		setUni    func(ev uintptr, n uint64, chars *uint16)
-		post      func(tap uint32, ev uintptr)
-		release   func(cf uintptr)
-	)
-	purego.RegisterLibFunc(&createKey, lib, "CGEventCreateKeyboardEvent")
-	purego.RegisterLibFunc(&setUni, lib, "CGEventKeyboardSetUnicodeString")
-	purego.RegisterLibFunc(&post, lib, "CGEventPost")
-	purego.RegisterLibFunc(&release, libCF, "CFRelease")
-	for _, r := range text {
-		chars := []uint16{uint16(r)}
-		for _, down := range []bool{true, false} {
-			ev := createKey(0, 0, down)
-			if ev == 0 {
-				t.Fatal("CGEventCreateKeyboardEvent returned nil")
-			}
-			setUni(ev, 1, &chars[0])
-			post(0, ev)
-			release(ev)
-		}
-		time.Sleep(35 * time.Millisecond)
-	}
-	return true
+	return homeKeys(t, text, 35*time.Millisecond)
 }
 
 // waitMain polls cond on the app's main thread until it holds or d passes.

@@ -3,10 +3,7 @@
 package shell
 
 import (
-	"bytes"
 	"fmt"
-	"image"
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,12 +76,7 @@ func TestClearAllButtonAndPerItemRemove(t *testing.T) {
 	if err := s.AddText("一段文字"); err != nil {
 		t.Fatal(err)
 	}
-	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddImage(buf.Bytes()); err != nil {
+	if err := s.AddImage(testPNG(t)); err != nil {
 		t.Fatal(err)
 	}
 	a := &rakko{store: s}
@@ -950,12 +942,7 @@ func TestTrayClearHidesClipboardCaptureInsteadOfDeleting(t *testing.T) {
 	if err := s.AddFiles([]string{note}); err != nil {
 		t.Fatal(err)
 	}
-	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddClipImage(buf.Bytes(), "com.example.Shot"); err != nil {
+	if err := s.AddClipImage(testPNG(t), "com.example.Shot"); err != nil {
 		t.Fatal(err)
 	}
 	var clip store.Item
@@ -1017,12 +1004,7 @@ func TestTrayMenuRemoveHidesClipboardCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	pngA := buf.Bytes()
+	pngA := testPNG(t)
 	if err := s.AddClipImage(pngA, "com.example.Shot"); err != nil {
 		t.Fatal(err)
 	}

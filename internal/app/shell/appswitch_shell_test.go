@@ -76,12 +76,8 @@ func TestDragOutranksWings(t *testing.T) {
 	a.appSwitch().SetStateForTest(true, false, false, -1)
 	a.dragging = true
 	pw, _ := a.peekSize()
-	_, baseH := a.anchorSize()
 	if pw != float32(max(180, a.notchW))+dropHintExtraW {
 		t.Fatalf("foreign drag must take the hint shape, got %v", pw)
-	}
-	if baseH < 0 {
-		t.Fatal("anchor")
 	}
 	a.dragging = false
 	pw, _ = a.peekSize()

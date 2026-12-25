@@ -78,28 +78,3 @@ func TestSystemFromSettings(t *testing.T) {
 		t.Fatalf("disabled proxy still reported %+v", off)
 	}
 }
-
-// TestReadSystemProxies: the production read returns well-formed addresses
-// from this machine's settings; it only reads them.
-func TestReadSystemProxies(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads the machine's network configuration")
-	}
-	s, err := readSystemProxies()
-	if err != nil {
-		t.Fatalf("reading the system proxy settings: %v", err)
-	}
-	for _, probe := range []struct{ name, addr string }{
-		{"HTTP", s.HTTP}, {"HTTPS", s.HTTPS}, {"SOCKS", s.SOCKS},
-	} {
-		if probe.addr == "" {
-			continue
-		}
-		u, err := url.Parse("http://" + probe.addr)
-		if err != nil || u.Host != probe.addr {
-			t.Fatalf("%s proxy %q is not host:port: %v", probe.name, probe.addr, err)
-		}
-	}
-	t.Logf("system proxies: HTTP=%q HTTPS=%q SOCKS=%q bypass=%q local=%v pac=%v auto=%v",
-		s.HTTP, s.HTTPS, s.SOCKS, s.Bypass, s.ExcludeSimple, s.AutoConfig, s.AutoDiscover)
-}

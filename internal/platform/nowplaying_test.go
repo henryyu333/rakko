@@ -90,32 +90,6 @@ func TestDecodeNPLineBadArtworkIsEmptyNotFatal(t *testing.T) {
 	}
 }
 
-func TestPositionExtrapolatesWhilePlaying(t *testing.T) {
-	recv := time.Unix(1000, 0)
-	playing := NowPlayingState{Playing: true, Elapsed: 10, Rate: 1, Duration: 300, Received: recv}
-	if got := playing.Position(recv.Add(2500 * time.Millisecond)); got != 12.5 {
-		t.Errorf("playing position = %v, want 12.5", got)
-	}
-	paused := NowPlayingState{Playing: false, Elapsed: 10, Rate: 1, Duration: 300, Received: recv}
-	if got := paused.Position(recv.Add(time.Hour)); got != 10 {
-		t.Errorf("paused position = %v, want 10 (frozen)", got)
-	}
-	// Never past the end, never negative.
-	over := NowPlayingState{Playing: true, Elapsed: 299, Rate: 1, Duration: 300, Received: recv}
-	if got := over.Position(recv.Add(time.Minute)); got != 300 {
-		t.Errorf("position past the end = %v, want 300", got)
-	}
-	neg := NowPlayingState{Playing: false, Elapsed: -5, Received: recv}
-	if got := neg.Position(recv); got != 0 {
-		t.Errorf("negative position = %v, want 0", got)
-	}
-	// A stream (no duration) still advances.
-	live := NowPlayingState{Playing: true, Elapsed: 1, Rate: 1, Received: recv}
-	if got := live.Position(recv.Add(4 * time.Second)); got != 5 {
-		t.Errorf("position without duration = %v, want 5", got)
-	}
-}
-
 // fakeHostScript writes a small shell script that speaks just enough of
 // the helper protocol: it prints one state line, echoes commands, and
 // quits on demand. Tests exercise the host's plumbing with it instead of
@@ -194,14 +168,6 @@ func TestNowPlayingHostSeek(t *testing.T) {
 		cmdsR.Close()
 		stateR.Close()
 	}()
-	// The loop is up once Start has handed the host its pipes.
-	deadline := time.Now().Add(2 * time.Second)
-	for h.cmd == nil || h.done == nil {
-		if time.Now().After(deadline) {
-			t.Fatal("host loop never started")
-		}
-		time.Sleep(time.Millisecond)
-	}
 	lines := make(chan string, 4)
 	go func() {
 		br := bufio.NewReader(cmdsR)

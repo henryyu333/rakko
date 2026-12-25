@@ -2,10 +2,8 @@ package usage
 
 import (
 	"context"
-	"image/png"
 	"math"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -93,21 +91,6 @@ func balanceCardFixture(t *testing.T, cards []aiusage.Tool, now time.Time) (*fix
 	return h, f
 }
 
-func saveBalanceShot(t *testing.T, path string, view *ui.Tester) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	out, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
-	if err := png.Encode(out, view.Image()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	now := time.Date(2026, 11, 23, 16, 0, 0, 0, time.Local)
 	shotDir := os.Getenv("RAKKO_BAL_SHOT_DIR")
@@ -127,7 +110,7 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	normalCardView.Frame()
 	normalCardView.Frame()
 	if shotDir != "" {
-		saveBalanceShot(t, filepath.Join(shotDir, "normal-card.png"), normalCardView)
+		saveTestPNG(t, shotDir, "normal-card.png", normalCardView)
 	}
 
 	page4View := ui.NewTester(a4.view, float32(int(WideSheetW)), float32(theme.SheetH))
@@ -136,7 +119,7 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	page4View.Frame()
 	page4View.Frame()
 	if shotDir != "" {
-		saveBalanceShot(t, filepath.Join(shotDir, "page-4cards.png"), page4View)
+		saveTestPNG(t, shotDir, "page-4cards.png", page4View)
 	}
 
 	// 2. Compact card (28pt slot) & 5-card compact page.
@@ -153,7 +136,7 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	compactCardView.Frame()
 	compactCardView.Frame()
 	if shotDir != "" {
-		saveBalanceShot(t, filepath.Join(shotDir, "compact-card.png"), compactCardView)
+		saveTestPNG(t, shotDir, "compact-card.png", compactCardView)
 	}
 
 	page5View := ui.NewTester(a5.view, float32(int(WideSheetW)), float32(theme.SheetH))
@@ -162,7 +145,7 @@ func TestDeepSeekBalanceCardLogoOnly(t *testing.T) {
 	page5View.Frame()
 	page5View.Frame()
 	if shotDir != "" {
-		saveBalanceShot(t, filepath.Join(shotDir, "page-5cards.png"), page5View)
+		saveTestPNG(t, shotDir, "page-5cards.png", page5View)
 	}
 
 	// Verify neither normal nor compact card renders the "余额"/"Balance" text.

@@ -26,12 +26,7 @@ import (
 
 func searchIconPNG(t *testing.T, c color.RGBA) []byte {
 	t.Helper()
-	img := image.NewRGBA(image.Rect(0, 0, 24, 24))
-	for y := range 24 {
-		for x := range 24 {
-			img.SetRGBA(x, y, c)
-		}
-	}
+	img := solidSearchImage(c)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatal(err)

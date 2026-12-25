@@ -489,19 +489,6 @@ const (
 // acceptance — AppKit verified the state, not the ordering of windows.
 var hiddenDoneFile = filepath.Join(hidFixtures, "hidden.done")
 
-// waitAppsBecomes polls cond for d, timing the budget on the test side.
-func waitAppsBecomes(t *testing.T, cond func() bool, what string, d time.Duration) {
-	t.Helper()
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
-	t.Fatalf("waiting for %s timed out", what)
-}
-
 // hidAnchorPoint is the screen point at the centre of the anchor's hover
 // zone — the notch for the notched rakko (island smoke uses its own).
 func hidAnchorPoint(t *testing.T, a *rakko) mygo.Point {

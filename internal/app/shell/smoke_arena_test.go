@@ -77,12 +77,6 @@ func foreignIn(windows []smokeWindow, p mygo.Point, minLayer platform.Layer) (sm
 	return smokeWindow{}, false
 }
 
-// foreignAt is foreignIn over a fresh snapshot.
-func foreignAt(t *testing.T, p mygo.Point, minLayer platform.Layer) (smokeWindow, bool) {
-	t.Helper()
-	return foreignIn(screenWindows(t), p, minLayer)
-}
-
 // foreignOverArena is the area query over a fresh snapshot.
 func foreignOverArena(t *testing.T, r mygo.Rectangle, minLayer platform.Layer) (smokeWindow, bool) {
 	t.Helper()
@@ -96,17 +90,6 @@ func foreignOverArena(t *testing.T, r mygo.Rectangle, minLayer platform.Layer) (
 		}
 	}
 	return smokeWindow{}, false
-}
-
-// skipIfForeignOverlay skips when another process' window sits at the
-// overlay level over the point, which is what an installed Rakko's panel
-// or live activity does at the notch.
-func skipIfForeignOverlay(t *testing.T, p mygo.Point) {
-	t.Helper()
-	if w, ok := foreignAt(t, p, platform.LayerStatus); ok {
-		t.Skipf("window %d (pid %d, layer %d) covers %+v: another copy of Rakko or an overlay app is at the notch",
-			w.ID, w.Owner, w.Layer, p)
-	}
 }
 
 // skipIfForeignOverlayOver skips when one covers the whole area.

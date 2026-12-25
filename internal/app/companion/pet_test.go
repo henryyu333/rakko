@@ -22,7 +22,6 @@ import (
 
 	"rakko/internal/geometry"
 	"rakko/internal/settings"
-	"rakko/internal/store"
 )
 
 // petRakko is a headless instance with the artwork in place: the resting pose
@@ -37,11 +36,6 @@ func petRakko(t *testing.T) *testHost {
 		}
 	}
 
-	s, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
 	h := newTestHost()
 	h.seams.OtterDir = func() string { return dir }
 	h.dataDir = t.TempDir()

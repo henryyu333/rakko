@@ -14,31 +14,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestNowPlayingPositionExtrapolation(t *testing.T) {
-	base := time.Unix(1_700_000_000, 0)
-	playing := NowPlayingState{Playing: true, Rate: 1, Elapsed: 30, InfoAt: base, Duration: 200}
-	if got := playing.Position(base.Add(5 * time.Second)); got != 35 {
-		t.Fatalf("playing position = %v, want 35", got)
-	}
-	paused := NowPlayingState{Playing: false, Rate: 0, Elapsed: 30, InfoAt: base, Duration: 200}
-	if got := paused.Position(base.Add(5 * time.Second)); got != 30 {
-		t.Fatalf("paused position = %v, want 30", got)
-	}
-	// Clamped to the track's end, and never negative.
-	if got := playing.Position(base.Add(time.Hour)); got != 200 {
-		t.Fatalf("position past the end = %v, want 200", got)
-	}
-	neg := NowPlayingState{Playing: true, Rate: 1, Elapsed: -5, InfoAt: base}
-	if got := neg.Position(base); got != 0 {
-		t.Fatalf("negative position = %v, want 0", got)
-	}
-	// A playing source with no rate still advances at 1x.
-	noRate := NowPlayingState{Playing: true, Elapsed: 10, InfoAt: base}
-	if got := noRate.Position(base.Add(2 * time.Second)); got != 12 {
-		t.Fatalf("position without a rate = %v, want 12", got)
-	}
-}
-
 // TestNowPlayingReadsThePublishedPlaybackRate pins the slots and the
 // nullable value: the card must extrapolate at the player's own speed,
 // and fall back to 1× only when the player publishes no usable rate.

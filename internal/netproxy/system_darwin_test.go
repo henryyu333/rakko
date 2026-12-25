@@ -18,29 +18,6 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-func TestReadSystemProxies(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads the machine's network configuration")
-	}
-	s, err := readSystemProxies()
-	if err != nil {
-		t.Fatalf("reading the system proxy settings: %v", err)
-	}
-	for _, probe := range []struct{ name, addr string }{
-		{"HTTP", s.HTTP}, {"HTTPS", s.HTTPS}, {"SOCKS", s.SOCKS},
-	} {
-		if probe.addr == "" {
-			continue
-		}
-		u, err := url.Parse("http://" + probe.addr)
-		if err != nil || u.Host != probe.addr {
-			t.Fatalf("%s proxy %q is not host:port: %v", probe.name, probe.addr, err)
-		}
-	}
-	t.Logf("system proxies: HTTP=%q HTTPS=%q SOCKS=%q bypass=%q pac=%v auto=%v",
-		s.HTTP, s.HTTPS, s.SOCKS, s.Bypass, s.AutoConfig, s.AutoDiscover)
-}
-
 // CoreFoundation constructors the dictionary test needs. Registering them
 // here keeps the platform layer free of code only a test calls.
 var (

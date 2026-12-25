@@ -113,29 +113,6 @@ func TestSmokeIslandCapsuleHandover(t *testing.T) {
 	t.Logf("capsule %+v: picture %v; panel %v", capsule, picBox, panelBox)
 }
 
-// captureOnly takes a shot of one window for a second look at the same
-// geometry.
-func captureOnly(t *testing.T, win *mygo.Window, name string) image.Image {
-	t.Helper()
-	if win == nil {
-		t.Fatalf("%s: no window", name)
-	}
-	num := platform.WindowNumber(win.NativeHandle())
-	if num == 0 {
-		t.Fatalf("%s: window has no CGWindowID", name)
-	}
-	path := filepath.Join(islandShotDir(t), name+".png")
-	if out, err := exec.Command("screencapture", "-x", "-o", fmt.Sprintf("-l%d", num), path).CombinedOutput(); err != nil {
-		t.Fatalf("%s: screencapture failed (%v): %s", name, err, out)
-	}
-	img, err := pngDecode(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("shot %s -> %s", name, path)
-	return img
-}
-
 // cropImage returns the pixels of img inside area, on an image whose
 // bounds start at the area's origin.
 func cropImage(img image.Image, area image.Rectangle) image.Image {

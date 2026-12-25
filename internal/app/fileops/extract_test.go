@@ -21,37 +21,6 @@ import (
 	"rakko/locales"
 )
 
-// writeZip builds a zip at path with entries {name → data}; names may be
-// raw bytes (invalid UTF-8) to imitate archives made on other systems.
-func makeZip(t *testing.T, path string, entries map[string][]byte, dirs ...string) {
-	t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	zw := zip.NewWriter(f)
-	for _, d := range dirs {
-		if _, err := zw.Create(d + "/"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, data := range entries {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // writeGbkZip writes a zip whose member names are raw GBK bytes with no
 // UTF-8 flag — what a Chinese Windows machine produces.
 func writeGbkZip(t *testing.T, path string, names ...string) {
@@ -188,7 +157,7 @@ func extractedTree(t *testing.T, root string) []string {
 func TestExtractZip(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "资料.zip")
-	makeZip(t, zipPath, map[string][]byte{
+	lockMakeZip(t, zipPath, map[string][]byte{
 		"a.txt":       []byte("a"),
 		"sub/b.txt":   []byte("b"),
 		"__MACOSX/x":  []byte("junk"),
@@ -222,7 +191,7 @@ func TestExtractZip(t *testing.T) {
 func TestExtractSingleTopFolder(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "pack.zip")
-	makeZip(t, zipPath, map[string][]byte{
+	lockMakeZip(t, zipPath, map[string][]byte{
 		"Foo/one.txt": []byte("1"),
 		"Foo/two.txt": []byte("2"),
 	}, "Foo")
@@ -238,7 +207,7 @@ func TestExtractSingleTopFolder(t *testing.T) {
 	noStaging(t, h)
 	// Extracting a second pack.zip must not collide with Foo.
 	other := filepath.Join(dir, "pack2.zip")
-	makeZip(t, other, map[string][]byte{"Foo/x.txt": []byte("x")}, "Foo")
+	lockMakeZip(t, other, map[string][]byte{"Foo/x.txt": []byte("x")}, "Foo")
 	if err := h.store.AddFiles([]string{other}); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +330,7 @@ func TestExtractTgz(t *testing.T) {
 func TestExtractCancel(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "one.zip")
-	makeZip(t, zipPath, map[string][]byte{"a.txt": []byte("a")})
+	lockMakeZip(t, zipPath, map[string][]byte{"a.txt": []byte("a")})
 	srcD := filepath.Join(dir, "s")
 	os.MkdirAll(srcD, 0o755)
 	os.WriteFile(filepath.Join(srcD, "x.txt"), []byte("x"), 0o644)
@@ -447,7 +416,7 @@ func TestExtractStalledToolCleansStaging(t *testing.T) {
 func TestExtractChecksDiskSpace(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "big.zip")
-	makeZip(t, zipPath, map[string][]byte{"a.txt": make([]byte, 4096)})
+	lockMakeZip(t, zipPath, map[string][]byte{"a.txt": make([]byte, 4096)})
 	h, f := extractFeature(t, zipPath)
 	f.seams.FreeSpace = func(string) (int64, error) { return 10, nil }
 	extractNamed(t, h, f, "big.zip")
@@ -528,7 +497,7 @@ func writeRar(t *testing.T, path string, mainFlags uint16, files int) {
 func TestExtractBatchNameCollisions(t *testing.T) {
 	dir := t.TempDir()
 	pack := filepath.Join(dir, "pack.zip")
-	makeZip(t, pack, map[string][]byte{"foo/a.txt": []byte("a")}, "foo")
+	lockMakeZip(t, pack, map[string][]byte{"foo/a.txt": []byte("a")}, "foo")
 	// foo.tgz holds two top-level entries, so its result folder is the
 	// archive-named one reserved by the planner.
 	src := filepath.Join(dir, "src")
@@ -651,7 +620,7 @@ func TestExtractRarLimitations(t *testing.T) {
 func TestExtractJunkAtAnyDepth(t *testing.T) {
 	dir := t.TempDir()
 	zipPath := filepath.Join(dir, "deep.zip")
-	makeZip(t, zipPath, map[string][]byte{
+	lockMakeZip(t, zipPath, map[string][]byte{
 		"keep.txt":             []byte("k"),
 		"docs/readme.txt":      []byte("r"),
 		"docs/__MACOSX/x":      []byte("junk"),
@@ -674,7 +643,7 @@ func TestExtractJunkAtAnyDepth(t *testing.T) {
 func TestArchiveNames(t *testing.T) {
 	dir := t.TempDir()
 	odd := filepath.Join(dir, ".zip")
-	makeZip(t, odd, map[string][]byte{"a.txt": []byte("a"), "b.txt": []byte("b")})
+	lockMakeZip(t, odd, map[string][]byte{"a.txt": []byte("a"), "b.txt": []byte("b")})
 	src := filepath.Join(dir, "src")
 	os.MkdirAll(src, 0o755)
 	os.WriteFile(filepath.Join(src, "c.txt"), []byte("c"), 0o644)
@@ -713,55 +682,6 @@ func TestExtractZipDrivePathOverflowAndSymlinkEncoding(t *testing.T) {
 	// 2. UncompressedSize64 overflow must saturate to positive MaxInt64 and trigger no-space error.
 	dir := t.TempDir()
 	overflowZip := filepath.Join(dir, "overflow.zip")
-	makeZip(t, overflowZip, map[string][]byte{"a.txt": []byte("hi")})
-	rawZip, err := os.ReadFile(overflowZip)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Patch Central Directory uncompressed size (offset +24 from "PK\x01\x02") to 0xFFFFFFFF
-	// and write Zip64 UncompressedSize64 via a 64-bit extra or test saturate via huge central size.
-	// Using two 0xFFFFFFFF entries in a multi-entry zip exceeds math.MaxInt64 when UncompressedSize64 is large,
-	// or patch a Zip64 extra field; simplest: build a minimal valid zip whose central header holds Zip64 0xFFFFFFFFFFFFFFFF.
-	_ = rawZip
-	// Write a valid zip with UncompressedSize64 = math.MaxUint64 in Zip64 extra field.
-	zf, err := os.Create(overflowZip)
-	if err != nil {
-		t.Fatal(err)
-	}
-	zw := zip.NewWriter(zf)
-	fh := &zip.FileHeader{Name: "huge.bin", Method: zip.Store, UncompressedSize64: math.MaxUint64 - 5}
-	w, err := zw.CreateHeader(fh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = w.Write([]byte("x"))
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := zf.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// Patch the UncompressedSize64 in the central directory Zip64 extra field to MaxUint64.
-	zipBytes, err := os.ReadFile(overflowZip)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Patch both local/central uncompressed size fields or rely on CreateHeader's written UncompressedSize64=1;
-	// CreateHeader overwrites UncompressedSize64 on Close with actual bytes written (1).
-	// Instead, patch the Zip64 extra (0x0001) or directly verify zipScan fails when central UncompressedSize64 is patched:
-	// First check if zipScan rejects a patched Zip64 UncompressedSize64 = MaxUint64:
-	cdIdx := strings.LastIndex(string(zipBytes), "PK\x01\x02")
-	if cdIdx < 0 {
-		t.Fatal("missing central directory header")
-	}
-	// Write 0xFFFFFFFF to uncompressed size at cdIdx+24 and add Zip64 extra? Even simpler:
-	// patch 3 entries of 0xFFFFFFFF (4GB each) -> sum=12GB; wait int64 overflow needs > 8EB (2^63).
-	// Patching Zip64 extra in central header: find 0x01,0x00,0x08,0x00 (tag 1, len 8) if UncompressedSize64 >= uint32max:
-	// Actually zip.NewWriter writes Zip64 extra when ForceZip64? Let's check zipScan directly on a zip with Zip64 extra!
-	_, _, _, err = zipScan(l, overflowZip)
-	if err != nil {
-		t.Fatalf("unexpected zipScan err: %v", err)
-	}
 	// Build a zip with a Zip64 extra field in the central header (tag 0x0001, size 8, val=math.MaxUint64).
 	zipBytes2 := buildZip64Overflow(t)
 	if err := os.WriteFile(overflowZip, zipBytes2, 0o600); err != nil {

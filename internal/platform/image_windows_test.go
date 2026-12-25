@@ -296,16 +296,10 @@ func TestImagesToPDFAndBack(t *testing.T) {
 	}
 }
 
-func TestPDFTextReadsTheTextLayer(t *testing.T) {
-	// A minimal PDF whose one page draws "Hello" with a built-in font.
-	body := "q BT /F1 24 Tf 72 720 Td (Hello) Tj ET Q"
-	objs := []string{
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-		"<< /Length " + strconv.Itoa(len(body)) + " >>\nstream\n" + body + "\nendstream",
-		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-	}
+// writeTestPDF assembles a minimal PDF from its numbered objects and writes
+// it to a file in a temporary directory.
+func writeTestPDF(t *testing.T, name string, objs []string) string {
+	t.Helper()
 	var buf bytes.Buffer
 	buf.WriteString("%PDF-1.4\n")
 	offsets := make([]int, len(objs)+1)
@@ -320,11 +314,24 @@ func TestPDFTextReadsTheTextLayer(t *testing.T) {
 		buf.WriteString(fmt.Sprintf("%010d", offsets[i]) + " 00000 n \n")
 	}
 	buf.WriteString("trailer\n<< /Size " + strconv.Itoa(len(objs)+1) + " /Root 1 0 R >>\nstartxref\n" + strconv.Itoa(start) + "\n%%EOF\n")
-	dir := t.TempDir()
-	path := filepath.Join(dir, "text.pdf")
+	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+func TestPDFTextReadsTheTextLayer(t *testing.T) {
+	// A minimal PDF whose one page draws "Hello" with a built-in font.
+	body := "q BT /F1 24 Tf 72 720 Td (Hello) Tj ET Q"
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+		"<< /Length " + strconv.Itoa(len(body)) + " >>\nstream\n" + body + "\nendstream",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	}
+	path := writeTestPDF(t, "text.pdf", objs)
 	pages, err := PDFText(path)
 	if err != nil {
 		t.Fatalf("PDFText: %v", err)
@@ -519,25 +526,7 @@ end`
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
 		"<< /Length " + strconv.Itoa(len(cmap)) + " >>\nstream\n" + cmap + "\nendstream",
 	}
-	var buf bytes.Buffer
-	buf.WriteString("%PDF-1.4\n")
-	offsets := make([]int, len(objs)+1)
-	for i, objBody := range objs {
-		offsets[i+1] = buf.Len()
-		buf.WriteString(strings.Join([]string{strconv.Itoa(i + 1), "0 obj", objBody, "endobj"}, "\n"))
-		buf.WriteString("\n")
-	}
-	start := buf.Len()
-	buf.WriteString("xref\n0 " + strconv.Itoa(len(objs)+1) + "\n0000000000 65535 f \n")
-	for i := 1; i <= len(objs); i++ {
-		buf.WriteString(fmt.Sprintf("%010d", offsets[i]) + " 00000 n \n")
-	}
-	buf.WriteString("trailer\n<< /Size " + strconv.Itoa(len(objs)+1) + " /Root 1 0 R >>\nstartxref\n" + strconv.Itoa(start) + "\n%%EOF\n")
-
-	path := filepath.Join(t.TempDir(), "compat.pdf")
-	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeTestPDF(t, "compat.pdf", objs)
 	pages, err := PDFText(path)
 	if err != nil {
 		t.Fatalf("PDFText: %v", err)

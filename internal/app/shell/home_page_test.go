@@ -281,49 +281,6 @@ var homeFixtureContent = homeShotContent{
 	names: [2]string{"cover.png", "photo.png"},
 }
 
-// homeFixtureStore fills the tray with two pictures and the clipboard with
-// one line of text, with thumbnails ready to draw.
-func homeFixtureStore(t *testing.T, a *rakko) {
-	t.Helper()
-	st, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	a.store = st
-	dir := t.TempDir()
-	colors := []color.RGBA{{90, 60, 200, 255}, {220, 110, 120, 255}}
-	for i, c := range colors {
-		path := filepath.Join(dir, []string{"cover.png", "photo.png"}[i])
-		img := image.NewRGBA(image.Rect(0, 0, 80, 80))
-		for y := 0; y < 80; y++ {
-			for x := 0; x < 80; x++ {
-				img.Set(x, y, c)
-			}
-		}
-		f, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(f, img); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
-		if err := st.AddFiles([]string{path}); err != nil {
-			t.Fatal(err)
-		}
-		bmp, err := ui.DecodeBitmap(mustPNG(t, img))
-		if err != nil {
-			t.Fatal(err)
-		}
-		a.fileopsFeature().SetThumbnailForTest(st.Items[0].ID, bmp)
-	}
-	if err := st.AddClipText("git merge --ff-only fix 之后再继续", "com.apple.Terminal"); err != nil {
-		t.Fatal(err)
-	}
-	a.invalidatePanelView()
-}
-
 func mustPNG(t *testing.T, img image.Image) []byte {
 	t.Helper()
 	f, err := os.CreateTemp(t.TempDir(), "*.png")
@@ -355,7 +312,7 @@ func agentFixture(a *rakko, now time.Time) {
 
 func TestHomeIdleOtterAndStatus(t *testing.T) {
 	a, view, _ := homeRakko(t, nil)
-	homeFixtureStore(t, a)
+	homeShotFixtureStore(t, a, homeFixtureContent)
 	agentFixture(a, time.Now())
 	view.Frame()
 	view.Frame()
