@@ -276,8 +276,7 @@ type motionRepStats struct {
 	frames     int
 	motion     int
 	drops      int
-	p50, p95   float64
-	maxGap     float64
+	p95        float64
 	revealJump float64
 }
 
@@ -411,7 +410,7 @@ func metricsFrom(name string, rows []motionFrame) motionStats {
 				i := int(p * float64(len(gaps)-1))
 				return gaps[i]
 			}
-			rs.p50, rs.p95, rs.maxGap = at(0.5), at(0.95), gaps[len(gaps)-1]
+			rs.p95 = at(0.95)
 		}
 		st.frames += rs.frames
 		st.motion += rs.motion

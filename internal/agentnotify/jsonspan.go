@@ -357,7 +357,6 @@ func detectStyle(src []byte) (indent, colon string) {
 	return indent, colon
 }
 
-// bytes returns the current document text.
 func (d *jsonDoc) bytes() []byte { return d.src }
 
 // splice replaces src[from:to] with repl and re-parses, so spans stay valid.
@@ -463,7 +462,6 @@ func (d *jsonDoc) removeMember(obj *jnode, idx int) error {
 	}
 }
 
-// quoteJSON renders a key or value as a JSON string.
 func quoteJSON(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

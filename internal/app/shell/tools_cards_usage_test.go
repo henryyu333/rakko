@@ -125,8 +125,7 @@ func TestUsageToolCard2x1MissingWindowCombinations(t *testing.T) {
 }
 
 // A three-cycle plan's month is part of the tools card's least-window pick:
-// a nearly spent month wins the hero and the ear label names 本月. A
-// 2-window plan keeps the old 5-hour pick.
+// a nearly spent month wins the hero and the ear label names 本月.
 func TestMonthlyShareWinsToolsCard(t *testing.T) {
 	now := time.Date(2026, 11, 19, 14, 0, 0, 0, time.Local)
 	cfg := settings.Default()
@@ -181,7 +180,6 @@ func TestMonthlyShareWinsToolsCard(t *testing.T) {
 		t.Fatalf("tools card label %q does not name the month", label)
 	}
 
-	// A 2-window plan keeps the old 5-hour pick.
 	cfg2 := settings.Default()
 	cfg2.AIUsage.Enabled = true
 	cfg2.AIUsage.QuotaCards = &[]string{"codex"}

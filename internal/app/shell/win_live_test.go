@@ -4,13 +4,10 @@ package shell
 
 import (
 	"bytes"
-	"image"
-	"image/color"
 	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -21,7 +18,6 @@ import (
 
 	"rakko/internal/app/board"
 	appnote "rakko/internal/app/note"
-	"rakko/internal/board/doc"
 	"rakko/internal/board/editor"
 	"rakko/internal/board/fonts"
 	"rakko/internal/board/geo"
@@ -118,23 +114,6 @@ func winShotDesktop(t *testing.T, path string) {
 	t.Logf("winShot %s: %s", filepath.Base(path), strings.TrimSpace(string(out)))
 }
 
-func makeWinVerifyPNG(w, h int) []byte {
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			img.SetRGBA(x, y, color.RGBA{
-				R: uint8(40 + (x*180)/max(w, 1)),
-				G: uint8(110 + (y*120)/max(h, 1)),
-				B: 225,
-				A: 255,
-			})
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
-}
-
 func TestMain(m *testing.M) {
 	if !windowsDesktop() {
 		launchSeams.NoteSeams = func() appnote.Seams {
@@ -169,7 +148,7 @@ func TestMain(m *testing.M) {
 // 2. Real Win32 mouse wheel panning and Ctrl+wheel zooming;
 // 3. Embedded Shantell Sans + Yozai Chinese handwriting font rendering;
 // 4. Whiteboard PNG + SVG export;
-// 5. Sticky note rich-text + image asset insertion and disk persistence.
+// 5. Plain-text sticky note persistence and the Tools page navigation.
 func TestBoardAndNoteWinLive(t *testing.T) {
 	requireWindowsDesktop(t)
 	shotDir := os.Getenv("RAKKO_WIN_SHOT_DIR")
@@ -492,6 +471,4 @@ func TestBoardAndNoteWinLive(t *testing.T) {
 		}
 	})
 	time.Sleep(200 * time.Millisecond)
-	_ = doc.TypeGeo
-	_ = runtime.GOOS
 }

@@ -75,7 +75,6 @@ func TestToolsPageScreenshots(t *testing.T) {
 	shotToolsPage(t, a, "tools-edit", func() {
 		p.EditingMode = true
 	})
-	onMain(func() { p.EditingMode = true })
 	// 4. Files hovering the tools tab: accepting cards glow, others dim,
 	// the drop zone stays off (design §1).
 	t.Setenv("RAKKO_DEBUG_DROP_FILES", strings.Join([]string{img}, string(filepath.ListSeparator)))

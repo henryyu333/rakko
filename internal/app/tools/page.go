@@ -2,11 +2,11 @@ package tools
 
 // The 工具 page: one grid holding the action cards and the widgets. Cards
 // come from layout.json (internal/layout); drawing and per-card behaviour
-// live in tools_cards.go. This file owns the adaptive packing (three to
+// live in page_cards.go. This file owns the adaptive packing (three to
 // six columns, one to three drawn rows), the long-press /
 // drag-to-reorder gestures, the editing chrome (⊖ badge, arc handle), and
 // the page's own actions (the pencil, 完成). The editing drawer, the card
-// menu and the corner resize live in tools_edit.go.
+// menu and the corner resize live in edit.go.
 
 import (
 	"fmt"

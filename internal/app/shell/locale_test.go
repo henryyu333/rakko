@@ -337,8 +337,6 @@ func TestEnglishToastsHaveNoChinese(t *testing.T) {
 	}
 }
 
-// TestEnglishUsagePageHasNoChineseAndFits draws the AI usage page in English
-// while it has no data yet and once it has a summary.
 func TestEnglishUsagePageHasNoChineseAndFits(t *testing.T) {
 	fx := newUsageShell(t, true)
 	fx.a.locale = "en"
@@ -729,15 +727,6 @@ func TestStartupDialogsUseTheRule(t *testing.T) {
 	if got, want := StartupLoc(dir).StartupAlreadyRunning(AppName), fr.StartupAlreadyRunning(AppName); got != want {
 		t.Fatalf("a broken settings.json said %q, want the system's %q", got, want)
 	}
-}
-
-// pageTitleText is the back row's page name in the language of l, as the
-// panel asks for it.
-func pageTitleText(l locales.Messages, p panelPage) string {
-	if t, ok := p.(pageText); ok {
-		return t.titleIn(l)
-	}
-	return p.title()
 }
 
 // menuLabels returns every label of m and its submenus.

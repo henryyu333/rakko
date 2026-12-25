@@ -460,7 +460,7 @@ func shotAverageColor(src *image.RGBA, region image.Rectangle) style.Color {
 	return style.RGBA(uint8(r/n), uint8(g/n), uint8(b/n), float32(a)/float32(n)/255)
 }
 
-// shotFilePrefix and shotFileAt pick the system screenshot's name in the
+// shotFileName picks the system screenshot's name in the
 // app's language: 「截屏 2026-11-07 15.04.05.png」 or
 // 「Screenshot 2026-11-07 at 15.04.05.png」.
 func shotFileName(t time.Time, prefix, at string) string {

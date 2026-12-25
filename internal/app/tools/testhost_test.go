@@ -60,7 +60,6 @@ func newFixtureHost() *fixtureHost {
 }
 
 func (h *fixtureHost) Loc() locales.Messages { return h.loc }
-func (h *fixtureHost) Report(error)          {}
 func (h *fixtureHost) Quitting() bool        { return false }
 func (h *fixtureHost) Stop() <-chan struct{} { return h.stop }
 func (h *fixtureHost) Settings() settings.Settings {
@@ -76,7 +75,6 @@ func (h *fixtureHost) UpdateSettings(fn func(*settings.Settings)) bool {
 	h.settings = next
 	return true
 }
-func (h *fixtureHost) DataDir() string { return "" }
 func (h *fixtureHost) HasWindow() bool { return h.window }
 func (h *fixtureHost) InvalidatePanel() {
 	h.mu.Lock()
@@ -98,12 +96,10 @@ func (h *fixtureHost) TabPhase(time.Time) float32 {
 	}
 	return h.tabK
 }
-func (h *fixtureHost) ShowPage(id string)                         { h.page, h.level, h.visible = id, 2, true }
-func (h *fixtureHost) ShowPanel()                                 { h.visible = true }
-func (h *fixtureHost) ToastInfo(msg string, _ time.Time)          { h.toasts = append(h.toasts, msg) }
-func (h *fixtureHost) ToastError(msg string, _ time.Time)         { h.toasts = append(h.toasts, msg) }
-func (h *fixtureHost) ToastProgress(msg string, _ time.Time)      { h.toasts = append(h.toasts, msg) }
-func (h *fixtureHost) ToastQuiet(msg string, _ time.Time, _ bool) { h.toasts = append(h.toasts, msg) }
+func (h *fixtureHost) ShowPage(id string)                 { h.page, h.level, h.visible = id, 2, true }
+func (h *fixtureHost) ShowPanel()                         { h.visible = true }
+func (h *fixtureHost) ToastInfo(msg string, _ time.Time)  { h.toasts = append(h.toasts, msg) }
+func (h *fixtureHost) ToastError(msg string, _ time.Time) { h.toasts = append(h.toasts, msg) }
 
 func (h *fixtureHost) LiveCharging(pct int, _ time.Time) { h.live = append(h.live, "charging") }
 func (h *fixtureHost) LiveCharged(pct int, _ time.Time)  { h.live = append(h.live, "charged") }
@@ -142,8 +138,6 @@ func (h *fixtureHost) Dragging() bool                 { return false }
 func (h *fixtureHost) GoHome()                        { h.page, h.visible = "home", true }
 func (h *fixtureHost) TakeKeyboard()                  {}
 func (h *fixtureHost) LeaveFocusMode()                {}
-func (h *fixtureHost) OutputVolume() (float32, bool)  { return 0.5, true }
-func (h *fixtureHost) SetOutputVolume(float32) error  { return nil }
 func (h *fixtureHost) AnchorSize() (float32, float32) { return h.anchW, h.anchH }
 func (h *fixtureHost) LiveWingWidth() float32         { return h.wingW }
 func (h *fixtureHost) Island() bool                   { return h.island }

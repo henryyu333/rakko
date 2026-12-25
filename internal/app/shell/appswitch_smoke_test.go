@@ -71,7 +71,6 @@ func appsSmokeRakko(t *testing.T, running []platform.RunningApp) *rakko {
 			"com.smoke.pin2": "/tmp/com.smoke.pin2.app",
 		},
 		names: map[string]string{"com.smoke.pin1": "Pin One", "com.smoke.pin2": "Pin Two"},
-		actOK: map[int]bool{},
 	})
 	// reset returns the shared rakko to a known closed state: settings
 	// back to Default (LiveActivities on — a zero Settings left over
@@ -233,8 +232,6 @@ func clickOverlayAt(t *testing.T, a *rakko, x, y float64) {
 // openAppsWings puts the real window into the wings state and settles it.
 // Idempotent: a state where the wings already opened (an entry click ran
 // first) is left as-is — the helper settles, it never toggles the mode.
-// If a stray system press folded the mode during the settle wait, the
-// open is retried once before failing.
 func openAppsWings(t *testing.T, a *rakko) {
 	t.Helper()
 	// Idempotent setup only: an already-open mode is settled, never
@@ -345,12 +342,6 @@ func appSeat(t *testing.T, a *rakko, i int) (x, y float64) {
 	return x, y
 }
 
-// The wings open through a real click on the collapsed-state entry the
-// music wings carry; the left wing's pinned seat switches through the
-// recorded stub, proving the button is a real target inside the real
-// window. The chevron probe is deliberately bare now — its right corner
-// no longer holds a second, smaller button — and this case keeps that
-// promise as a regression: with no track loaded, no entry is recorded.
 func TestSmokeAppsWingsOpenAndLaunch(t *testing.T) {
 	a := appsSmokeRakko(t, smokeApps)
 	var on bool

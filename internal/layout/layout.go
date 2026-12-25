@@ -35,12 +35,10 @@ const (
 	GridRows = 2
 )
 
-// Edge is the screen edge a pinned card sticks to; EdgeNone floats free
-// and is drawn always expanded.
+// Edge is the screen edge a pinned card sticks to.
 type Edge string
 
 const (
-	EdgeNone  Edge = "none"
 	EdgeLeft  Edge = "left"
 	EdgeRight Edge = "right"
 )
@@ -108,15 +106,13 @@ type Layout struct {
 	Pins    []Pin    `json:"pins,omitempty"`
 
 	// Inactive names widgets that are in the file but take no space right
-	// now (a widget whose feature is switched off). Geometry skips them, so
-	// their cells read as free; the entries themselves stay in the file.
+	// now (a widget whose feature is switched off): the tools grid skips
+	// them, so their cells read as free; entries stay in the file.
 	// Runtime only: never written, and nil means every widget is active.
 	Inactive func(id string) bool `json:"-"`
 }
 
 // widgetCatalog lists the home widgets and the rectangle each starts at.
-// Migration reads it to place a version 1 widget card, AddWidgetBest to
-// try the natural spot first.
 var widgetCatalog = []Widget{
 	{ID: "playing", X: 0, Y: 0, W: 2, H: 2},
 	{ID: "awake", X: 2, Y: 0, W: 1, H: 1},
@@ -414,7 +410,7 @@ func (l *Layout) mergeHome() {
 }
 
 // RemoveCard takes id off the tool page grid; a home widget or desktop
-// pin is not touched — use RemoveWidget or RemovePin for those.
+// pin is not touched — RemovePin takes a pin off the desktop.
 func (l *Layout) RemoveCard(id string) {
 	if i := l.index(id); i >= 0 {
 		l.Cards = slices.Delete(l.Cards, i, i+1)

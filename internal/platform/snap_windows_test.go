@@ -48,7 +48,6 @@ func testSnapWindow(t *testing.T) uintptr {
 
 func TestAppWindowFrameAndMove(t *testing.T) {
 	h := testSnapWindow(t)
-	defer func() { procDestroyWindow.Call(h) }()
 	// The calls under test take the handle as an AppWindow: the hit test is
 	// separately covered, and must not decide this test's fate.
 	w := AppWindow{handle: h}
@@ -298,7 +297,6 @@ func testConstrainedWindow(t *testing.T) (uintptr, int, int) {
 			ready <- 0
 			return
 		}
-		t.Cleanup(func() {})
 		procShowWindow.Call(h, 4 /* SW_SHOWNOACTIVATE */)
 		ready <- h
 		var msg struct {

@@ -47,14 +47,3 @@ func shownTextRect(view *ui.Tester, all []ui.AccessInfo, text string) (ui.Rect, 
 	}
 	return best, true
 }
-
-// exactAccessNamed reports whether a visible accessible node carries the
-// exact name text.
-func exactAccessNamed(all []ui.AccessInfo, text string) bool {
-	for _, a := range all {
-		if a.Bounds.W > 0 && a.Bounds.H > 0 && a.Name == text {
-			return true
-		}
-	}
-	return false
-}

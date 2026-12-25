@@ -30,8 +30,6 @@ import (
 // stubbed out — these tests own the state, not a window server.
 func petRakko(t *testing.T) *testHost {
 	t.Helper()
-	t.Cleanup(func() {
-	})
 	dir := t.TempDir()
 	for _, stem := range []string{"pet_catch_wait", "pet_catch_ready", "pet_caught", "pet_lifted", "pet_raised_paw"} {
 		if err := os.WriteFile(filepath.Join(dir, "rakko-otter_"+stem+"_v001.png"), testPNGBytes(t), 0o600); err != nil {
@@ -47,7 +45,6 @@ func petRakko(t *testing.T) *testHost {
 	h := newTestHost()
 	h.seams.OtterDir = func() string { return dir }
 	h.dataDir = t.TempDir()
-	h.appStore = s
 	h.displays = pinTestDisplays
 	return h
 }
@@ -62,8 +59,6 @@ func windowlessPet(a *testHost, x, y, w, h int) *petWindow {
 
 func TestPetBoxMatchesTheArtwork(t *testing.T) {
 	f := newTestHost()
-	t.Cleanup(func() {
-	})
 	f.seams.OtterDir = func() string { return "" }
 	// Without the artwork the aspect is the canvas's own 491 × 640.
 	for _, c := range []struct{ h, w int }{{72, 55}, {96, 74}, {128, 98}} {
@@ -258,8 +253,6 @@ func petPNG(t *testing.T, w, h int) []byte {
 // asks for pet_idle, not for the waiting pose that used to stand in for it.
 func TestPetPosesReadTheirOwnFiles(t *testing.T) {
 	f := newTestHost()
-	t.Cleanup(func() {
-	})
 	dir := t.TempDir()
 	f.seams.OtterDir = func() string { return dir }
 	write := func(stem string, w, h int) {
@@ -536,12 +529,9 @@ func TestPetTickRedrawsOnlyWhenThePoseChanges(t *testing.T) {
 	}
 }
 
-// TestPetHideKeepsTheChoice: 收进刘海 writes shown=false, and a build
 // without the artwork never shows the otter whatever the file says.
 func TestPetHideWithoutArt(t *testing.T) {
 	a := petRakko(t)
-	t.Cleanup(func() {
-	})
 	a.seams.OtterDir = func() string { return "" }
 	a.settings.Pet.Shown = true
 	a.petStart()

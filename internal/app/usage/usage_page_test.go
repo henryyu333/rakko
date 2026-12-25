@@ -2,11 +2,6 @@
 
 package usage
 
-// Hermetic tests for the AI 用量 page: fake quota fetches and a fake local
-// scanner behind the same usageDeps the feature injects, goWork/dispatchMain
-// stubbed to run inline (or queued where a test wants an in-flight scan).
-// The only non-hermetic test is the screenshot, gated by RAKKO_BASKET_SMOKE.
-
 import (
 	"context"
 	"errors"
@@ -183,7 +178,6 @@ func (fx *usageFixture) setTab(page string) {
 // hide folds the panel and cancels in-flight work, as the shell does.
 func (fx *usageFixture) hide() {
 	fx.a.visible = false
-	fx.a.hidden++
 	fx.f.StopWork()
 }
 
@@ -608,15 +602,6 @@ func TestUsageQuotaCardSettings(t *testing.T) {
 		t.Fatal("local usage must stay visible; it has no switch")
 	}
 }
-
-// The settings page writes through applySettings: the running copy and
-// settings.json change together. It has 显示 and 套餐额度, then one note
-// explaining that local usage is summed automatically.
-
-// With the master off the quota switches are locked: clicks flip nothing.
-// The local-usage note stays visible because it is not a control.
-
-// The quota row's caption is the plan name when the last answer had one.
 
 // The card's logo sits on the ring's centre: render one quotaRing, find
 // the logo's ink pixels by colour and check their centroid is the circle

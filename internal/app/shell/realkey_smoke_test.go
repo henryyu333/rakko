@@ -178,9 +178,6 @@ func writePrivateClipboard(format string, data []byte) error {
 	return nil
 }
 
-// clickAt posts a real left click at screen point (x, y) through the HID
-// tap — the same path a physical mouse takes, so AppKit routes it to the
-// topmost window. The pointer is put back afterwards.
 // postRealClick posts a real left click at screen point (x, y) through the
 // HID tap — the same path a physical mouse takes. The pointer warps to the
 // point first so pointer-gated surfaces open before the press; guard runs
@@ -450,10 +447,6 @@ func TestSmokeUsageRefreshAnswers(t *testing.T) {
 	})
 	time.Sleep(150 * time.Millisecond)
 
-	// The button itself: a real pointer click on the refresh glyph answers
-	// with the wait instead of silence (「刚查过，N 秒后可再刷新」). The glyph
-	// sits in the back row, 45 pt under the window top and 413 pt from its
-	// sentinel status tells a hit from a miss.
 	b := a.win.Bounds()
 	var status string
 	onMain(func() { a.status = "click-probe" })

@@ -349,11 +349,6 @@ func TestClipboardClearHidesCaptureFromClipboardPageOnly(t *testing.T) {
 	}
 }
 
-// On a notched display the ear bar sits in the notch band beside the camera
-// housing — never over it — and the page content starts below the notch.
-// While the clipboard search holds the keyboard the window drops under the
-// menu bar, so the bar moves below it.
-
 // The sheet's left ear holds the first chipMax live modules; the island
 // has no activity chips at all (its mini player carries the track).
 func TestActivityChipsShowUpToTwoLiveModules(t *testing.T) {

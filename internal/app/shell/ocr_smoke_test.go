@@ -138,9 +138,7 @@ func TestSmokeOCRSearchAndCopy(t *testing.T) {
 
 	// 「识别文字并复制」 on the already-recognized item copies at once via
 	// the real clipboard.
-	var id string
-	onMain(func() { id = a.store.Items[0].ID; a.captureFeature().CopyRecognizedText(a.store.Items[0]) })
-	_ = id
+	onMain(func() { a.captureFeature().CopyRecognizedText(a.store.Items[0]) })
 	time.Sleep(300 * time.Millisecond)
 	var board string
 	onMain(func() { board = mygo.Clipboard.ReadText() })

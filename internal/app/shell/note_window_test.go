@@ -79,6 +79,3 @@ func TestNoteWindowKeepsOnTop(t *testing.T) {
 		return problem
 	})
 }
-
-// TestNoteCardShape: the card is a widget with the 1 × 1 and 2 × 1 sizes,
-// and a pinned note is wide because its body needs two columns.

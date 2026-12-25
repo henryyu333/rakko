@@ -329,8 +329,6 @@ func TestNowPlayingActivityHiddenWithoutTrack(t *testing.T) {
 	}
 }
 
-// NetEase publishes its covers as WebP; they must show as the cover, not
-// fall through to a glyph.
 func TestPlayPauseAffordances(t *testing.T) {
 	if apptools.ToggleSymbol(true) != apptools.PauseFill || apptools.ToggleSymbol(false) != apptools.PlayFill {
 		t.Fatal("the toggle glyph must match the playing state")
@@ -339,5 +337,3 @@ func TestPlayPauseAffordances(t *testing.T) {
 		t.Fatal("the toggle label must name the action it will take")
 	}
 }
-
-// expectCommand checks the next command the module sent to the helper.

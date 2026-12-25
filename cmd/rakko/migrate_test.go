@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -154,7 +155,7 @@ func TestMigrateDataRootMovesOldData(t *testing.T) {
 		t.Errorf("settings path = %v, want %v", got, want)
 	}
 	// The old root is untouched: it stays as a complete backup.
-	if after := snapshotTree(t, oldRoot); !sameTree(before, after) {
+	if after := snapshotTree(t, oldRoot); !maps.Equal(before, after) {
 		t.Errorf("the old root changed:\nbefore %v\nafter  %v", before, after)
 	}
 }
@@ -177,7 +178,7 @@ func TestMigrateDataRootKeepsExistingNewRoot(t *testing.T) {
 	if err != nil || migrated {
 		t.Fatalf("migrateDataRoot = (%v, %v), want (false, nil)", migrated, err)
 	}
-	if after := snapshotTree(t, oldRoot); !sameTree(before, after) {
+	if after := snapshotTree(t, oldRoot); !maps.Equal(before, after) {
 		t.Errorf("the old root changed although the new one exists")
 	}
 	if data, err := os.ReadFile(marker); err != nil || string(data) != `{"version":1,"items":[]}` {
@@ -223,7 +224,7 @@ func TestMigrateDataRootRefusesARunningOldApp(t *testing.T) {
 	if _, err := os.Stat(newRoot); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the new root exists although the old app is running")
 	}
-	if after := snapshotTree(t, oldRoot); !sameTree(before, after) {
+	if after := snapshotTree(t, oldRoot); !maps.Equal(before, after) {
 		t.Errorf("the old root changed while it was locked")
 	}
 	// A second run after the holder is gone migrates normally.
@@ -257,7 +258,7 @@ func TestMigrateDataRootFailureLeavesBothRootsAlone(t *testing.T) {
 	if _, err := os.Stat(newRoot); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a failed migration left %s behind", newRoot)
 	}
-	if after := snapshotTree(t, oldRoot); !sameTree(before, after) {
+	if after := snapshotTree(t, oldRoot); !maps.Equal(before, after) {
 		t.Errorf("a failed migration changed the old root")
 	}
 	entries, rerr := os.ReadDir(parent)
@@ -294,18 +295,6 @@ func itemField(v any, key string) string {
 	}
 	s, _ := m[key].(string)
 	return s
-}
-
-func sameTree(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 // mygo runs the app binary in client-generation mode during every build.

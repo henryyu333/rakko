@@ -14,7 +14,6 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
-	"rakko/internal/filekind"
 	"rakko/internal/selection"
 	"rakko/internal/store"
 	"rakko/internal/textfit"
@@ -74,7 +73,6 @@ type fixtureHost struct {
 	runTargets     []Target
 	startOK        bool
 	copiedDropped  [][]string
-	shareErr       error
 	settingsBroken bool
 	otter          *ui.Bitmap
 	fileMenu       int
@@ -82,7 +80,6 @@ type fixtureHost struct {
 	search         string
 	focusMode      bool
 	fileThumb      func(store.Item) *ui.Bitmap
-	convertible    func(store.Item) bool
 }
 
 var _ Host = (*fixtureHost)(nil)
@@ -95,9 +92,6 @@ func newFixtureHost() *fixtureHost {
 		contentW:  416,
 		startOK:   true,
 		otter:     ui.NewBitmap(newTestImage()),
-		convertible: func(item store.Item) bool {
-			return filekind.Convertible(item)
-		},
 	}
 }
 
@@ -159,10 +153,8 @@ func (h *fixtureHost) RemoveFromClipboard(items []store.Item) {
 }
 func (h *fixtureHost) Remove(items []store.Item) { h.removed = append(h.removed, items) }
 
-func (h *fixtureHost) Convertible(item store.Item) bool { return h.convertible(item) }
-func (h *fixtureHost) ClipSearch() string               { return h.search }
-func (h *fixtureHost) IsImageFile(path string) bool     { return filekind.IsImagePath(path) }
-func (h *fixtureHost) FocusMode() bool                  { return h.focusMode }
+func (h *fixtureHost) ClipSearch() string { return h.search }
+func (h *fixtureHost) FocusMode() bool    { return h.focusMode }
 func (h *fixtureHost) FileThumbnail(it store.Item) *ui.Bitmap {
 	if h.fileThumb != nil {
 		return h.fileThumb(it)
@@ -252,10 +244,6 @@ func (h *fixtureHost) RunDropTarget(files []string, target Target) bool {
 }
 func (h *fixtureHost) CopyDroppedText(files []string) {
 	h.copiedDropped = append(h.copiedDropped, files)
-}
-func (h *fixtureHost) ShareFiles(files []string) error {
-	h.shared = append(h.shared, [2][]string{files, nil})
-	return h.shareErr
 }
 func (h *fixtureHost) PanelLabel(key any, text string, size float32, weight int) ui.Element {
 	attrs := []s.Attr{s.SingleLine(true), s.FontSize(size)}

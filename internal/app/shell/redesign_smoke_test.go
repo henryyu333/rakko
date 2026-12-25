@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/platform"
@@ -366,5 +365,3 @@ func TestRedesignBasket(t *testing.T) {
 	shotWindow(t, f.BasketWindowForTest(), "basket-over")
 	onMain(func() { f.SetBasketDroppedForTest(false) })
 }
-
-var _ = s.Color{} // keep ui imported for the module seam types

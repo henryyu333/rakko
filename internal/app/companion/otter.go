@@ -90,7 +90,7 @@ var otterFallbacks = map[string]string{
 // The files are local, never in git.
 var otterPrefixes = []string{"shelfu-", "rakko-"}
 
-// otterImage returns the named picture, decoding it once. A name with no
+// image returns the named picture, decoding it once. A name with no
 // file of its own walks otterFallbacks, so a build that ships only the
 // resting poses still draws every state. nil when the name is unknown or
 // nothing on the ladder decodes.
@@ -148,7 +148,7 @@ func (f *Feature) bitmap(stem string) *ui.Bitmap {
 	return nil
 }
 
-// petArt reports whether this build draws the desktop otter at all: the
+// art reports whether this build draws the desktop otter at all: the
 // resting pose's file, or anything standing in for it. A build without the
 // artwork never creates the window, never shows the setting, and never
 // complains.

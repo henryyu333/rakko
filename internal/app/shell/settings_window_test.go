@@ -1023,9 +1023,7 @@ func TestSettingsResizeAndRememberSmoke(t *testing.T) {
 	wideW := min(1000, work.Width)
 	wideH := min(800, work.Height)
 	onMain(func() {
-		b := first.ContentBounds()
 		first.SetContentBounds(appprefs.SettingsFrame(work, wideW, wideH))
-		_ = b
 	})
 	waitBounds(first, wideW, wideH)
 	time.Sleep(350 * time.Millisecond)

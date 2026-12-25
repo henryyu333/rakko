@@ -38,7 +38,6 @@ var releaseVersionRE = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
 
 type releaseUpdates struct {
 	GitHub    string `json:"github"`
-	TagPrefix string `json:"tagPrefix"`
 	PublicKey string `json:"publicKey"`
 }
 

@@ -3,7 +3,7 @@ package tools
 // Pure grid math for the tools page: pack the card list into a variable
 // number of columns, choose the panel size from the packing, find the
 // insertion index a dragged card's pointer means, and build the virtual
-// list a drop previews. Split from tools_page.go so tests can exercise it
+// list a drop previews. Split from page.go so tests can exercise it
 // without a view.
 //
 // Cards carry a column span and a row span: action cards take one cell,

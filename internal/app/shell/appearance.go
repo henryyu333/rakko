@@ -34,10 +34,6 @@ func (a *rakko) refreshAppearance(now time.Time) {
 	}
 }
 
-// glassRimClip is how far past a pane its glass is drawn and clipped away
-// again, in points: the material lights a hairline on the pane's own edge,
-// and on a dark screen that hairline reads as a second, bright line along
-// the pane's bottom edge.
 // panelFill is the shell's own paint. Hover shapes, the drop hint, the
 // completion capsule and the live activities stay pure black: they hang
 // off the notch and must read as hardware. The open panel (glassy) is

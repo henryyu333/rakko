@@ -52,26 +52,6 @@ func capsuleShot(t *testing.T, win *mygo.Window, name string) (image.Image, mygo
 	return img, frame
 }
 
-// inkBox is the bounding box of the pixels brighter than threshold, used
-// for the entry's glyph against the black capsule.
-func inkBox(img image.Image, area image.Rectangle, threshold uint32) image.Rectangle {
-	box := image.Rectangle{}
-	for y := area.Min.Y; y < area.Max.Y; y++ {
-		for x := area.Min.X; x < area.Max.X; x++ {
-			r, g, b, a := img.At(x, y).RGBA()
-			if a == 0 || r < threshold || g < threshold || b < threshold {
-				continue
-			}
-			if box.Empty() {
-				box = image.Rect(x, y, x+1, y+1)
-				continue
-			}
-			box = box.Union(image.Rect(x, y, x+1, y+1))
-		}
-	}
-	return box
-}
-
 // capsuleCrop is the capsule's pixel rect inside a captured window: the
 // capsule sits at `origin` inside the window, in logical points.
 func capsuleCrop(img image.Image, frame, origin mygo.Rectangle) image.Rectangle {

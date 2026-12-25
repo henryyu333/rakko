@@ -227,7 +227,6 @@ func shapeMaskCost(sh *doc.Shape, ib geo.Box, k float64, look string) (totalCost
 		} else if sh.Dash != "none" {
 			degradableMasks++
 			if look == doc.LookSketch {
-				// Sketch outlines add a translucent accent stroke that is skipped when degraded.
 				degradableMasks++
 			}
 		}

@@ -228,7 +228,7 @@ func TestAnalyzeDetail(t *testing.T) {
 	if e.Arg != "example.com" {
 		t.Fatalf("host %q", e.Arg)
 	}
-	many := "*** Begin Patch\n" + strings.Repeat("", 0)
+	many := "*** Begin Patch\n"
 	for i := range 7 {
 		many += "*** Add File: f" + string(rune('0'+i)) + ".go\n+x\n"
 	}

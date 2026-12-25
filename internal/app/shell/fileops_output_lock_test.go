@@ -54,7 +54,7 @@ func TestLockedConvertBytes(t *testing.T) {
 func TestLockedCompressBytes(t *testing.T) {
 	f := fakeConverters(t)
 	f.fitBytes = 600_000
-	a, _ := sizedRakko(t, map[string]int64{"a.jpg": 2_000_000}, "a.jpg")
+	a := sizedRakko(t, map[string]int64{"a.jpg": 2_000_000}, "a.jpg")
 	src := a.store.Items[0].Path
 	srcHash := hashOf(t, src)
 	selectAll(a)

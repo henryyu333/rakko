@@ -134,18 +134,6 @@ func checkHeld(t *testing.T, phase string, frames []dropFrame) {
 	}
 }
 
-// topSeq prints a few top-edge values for a failing phase.
-func topSeq(frames []dropFrame) string {
-	out := ""
-	for i, f := range frames {
-		if i > 0 && i%4 != 0 {
-			continue
-		}
-		out += fmt.Sprintf(" %.0fms:%d", f.ms, f.top)
-	}
-	return out
-}
-
 const (
 	// focusDropRuns repeats every transition of one geometry. Frame-pacing
 	// accidents are a property of the machine: a single delayed frame used

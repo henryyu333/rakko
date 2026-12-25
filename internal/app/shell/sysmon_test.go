@@ -970,7 +970,7 @@ func TestSysMonFailedReadsRenderDashes(t *testing.T) {
 // Wings preempted by the app switcher stop waking the sampler; clearing the
 // preemption brings it back.
 func TestSysMonWingsStopSamplingWhilePreempted(t *testing.T) {
-	a, _, now := makeTestSysMonRakko(t, "zh-Hans", nil)
+	a, _, _ := makeTestSysMonRakko(t, "zh-Hans", nil)
 	a.settings.SysMon.WingsEnabled = true
 	if !a.sysmonWidget().Needed() {
 		t.Fatal("resting wings do not need sampling")
@@ -983,7 +983,6 @@ func TestSysMonWingsStopSamplingWhilePreempted(t *testing.T) {
 	if !a.sysmonWidget().Needed() {
 		t.Fatal("sampling did not come back after the preemption")
 	}
-	_ = now
 }
 
 // 浮层关着的时候采样不停，但进程基线不更新：再打开时首帧不能拿关闭期间

@@ -1,7 +1,5 @@
 package tools
 
-// The sysmon hover popover...
-
 import (
 	"fmt"
 

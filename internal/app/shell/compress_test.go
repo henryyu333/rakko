@@ -14,11 +14,10 @@ import (
 
 // sizedRakko is convertRakko with file bodies of the given sizes, so the
 // menu's already-small tiers grey and the planner can skip them.
-func sizedRakko(t *testing.T, sizes map[string]int64, names ...string) (*rakko, []string) {
+func sizedRakko(t *testing.T, sizes map[string]int64, names ...string) *rakko {
 	t.Helper()
 	a, _, _ := convertRakko(t)
 	dir := t.TempDir()
-	var paths []string
 	for i := len(names) - 1; i >= 0; i-- {
 		p := filepath.Join(dir, names[i])
 		if err := os.WriteFile(p, make([]byte, sizes[names[i]]), 0o600); err != nil {
@@ -27,9 +26,8 @@ func sizedRakko(t *testing.T, sizes map[string]int64, names ...string) (*rakko, 
 		if err := a.store.AddFiles([]string{p}); err != nil {
 			t.Fatal(err)
 		}
-		paths = append([]string{p}, paths...)
 	}
-	return a, paths
+	return a
 }
 
 // 「压缩到」offers every tier a selection still exceeds and greys the ones
@@ -38,7 +36,7 @@ func sizedRakko(t *testing.T, sizes map[string]int64, names ...string) (*rakko, 
 func TestCompressToTier(t *testing.T) {
 	f := fakeConverters(t)
 	f.alpha = map[string]bool{"logo.png": true}
-	a, _ := sizedRakko(t, map[string]int64{"a.jpg": 2_100_000, "logo.png": 3_500_000}, "a.jpg", "logo.png")
+	a := sizedRakko(t, map[string]int64{"a.jpg": 2_100_000, "logo.png": 3_500_000}, "a.jpg", "logo.png")
 	selectAll(a)
 	a.win = nil
 	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
@@ -75,7 +73,7 @@ func TestCompressToTier(t *testing.T) {
 func TestCompressSkipsAlreadySmall(t *testing.T) {
 	f := fakeConverters(t)
 	f.fitBytes = 400_000
-	a, _ := sizedRakko(t, map[string]int64{"small.jpg": 300_000, "big.jpg": 2_000_000}, "small.jpg", "big.jpg")
+	a := sizedRakko(t, map[string]int64{"small.jpg": 300_000, "big.jpg": 2_000_000}, "small.jpg", "big.jpg")
 	selectAll(a)
 	a.win = nil
 	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
@@ -110,7 +108,7 @@ func TestCompressSkipsAlreadySmall(t *testing.T) {
 func TestCompressStillOverLimit(t *testing.T) {
 	f := fakeConverters(t)
 	f.fitBytes = 600_000
-	a, _ := sizedRakko(t, map[string]int64{"a.jpg": 2_000_000}, "a.jpg")
+	a := sizedRakko(t, map[string]int64{"a.jpg": 2_000_000}, "a.jpg")
 	selectAll(a)
 	a.win = nil
 	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))

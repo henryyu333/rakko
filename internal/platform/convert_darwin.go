@@ -857,8 +857,6 @@ func PDFPageCount(src string) (n int, err error) {
 	return n, err
 }
 
-// NormalizeText applies Unicode compatibility composition (NFKC) to s —
-// the same mapping NSString's precomposedStringWithCompatibilityMapping
 // PDFText returns the text of every page of the PDF at src (index =
 // page-1), each page's string split into lines (trailing spaces trimmed,
 // empty lines at page start/end dropped, inner empty lines kept as "").

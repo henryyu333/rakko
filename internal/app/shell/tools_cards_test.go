@@ -156,12 +156,11 @@ func TestToolCardTargets(t *testing.T) {
 	a := &rakko{store: s}
 	// A selection of one image + one PDF: the PDF card keeps only the
 	// image, appfileops.ToWord keeps both, zip keeps both.
-	for i, it := range []store.Item{
+	for _, it := range []store.Item{
 		{ID: "i1", Kind: store.KindFile, Path: png},
 		{ID: "i2", Kind: store.KindFile, Path: pdf},
 	} {
 		s.Items = append(s.Items, it)
-		_ = i
 	}
 	a.selection.OnlyAll([]string{"i1", "i2"})
 	if got := a.toolCardTargets("topdf"); len(got) != 1 || got[0].ID != "i1" {

@@ -16,7 +16,6 @@ import (
 
 	"rakko/internal/companion"
 	"rakko/internal/settings"
-	"rakko/internal/store"
 	"rakko/locales"
 )
 
@@ -38,14 +37,10 @@ type testHost struct {
 	showLevel      int
 	ownDrag        bool
 	dragging       bool
-	appStore       *store.Store
 	compStore      *companion.Store
-	recvErr        error
 	received       []transfer.Data
 	reports        []error
-	invalidates    int
 	repaints       int
-	settingsSaved  int
 }
 
 func newTestHost() *testHost {
@@ -75,10 +70,9 @@ func (h *testHost) UpdateSettings(mutate func(*settings.Settings)) bool {
 		}
 	}
 	h.settings = next
-	h.settingsSaved++
 	return true
 }
-func (h *testHost) InvalidatePanel()   { h.invalidates++ }
+func (h *testHost) InvalidatePanel()   {}
 func (h *testHost) RepaintPrefs()      { h.repaints++ }
 func (h *testHost) PanelVisible() bool { return h.visible }
 func (h *testHost) ShowPanel()         { h.visible = true; h.showLevel = 1 }
@@ -90,7 +84,7 @@ func (h *testHost) DesktopDropOptions() transfer.DropOptions {
 }
 func (h *testHost) Receive(data transfer.Data) error {
 	h.received = append(h.received, data)
-	return h.recvErr
+	return nil
 }
 func (h *testHost) NewOverlayWindow(string, mygo.Rectangle, float64, func()) *mygo.Window {
 	return nil

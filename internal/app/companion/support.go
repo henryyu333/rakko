@@ -16,12 +16,10 @@ import (
 // to a payment service, so the channels can change without a new release.
 const supportURL = "https://rakko-yu.pages.dev/support/"
 
-// companionHeart is the home line's lead: an outlined heart at 14pt in the
-// 16pt slot the other status lines use.
 // Heart is the home line's outlined heart.
 var Heart = icons.Symbol(`<path d="M12 19.5s-7.5-4.6-7.5-10.2A4.1 4.1 0 0 1 12 7a4.1 4.1 0 0 1 7.5 2.3c0 5.6-7.5 10.2-7.5 10.2z"/>`)
 
-// companionDay is which day of companionship now is. It reports false
+// Day is which day of companionship now is. It reports false
 // before startup loaded the file, or when the file cannot be read: then the
 // app shows neither the days nor the home line.
 func (f *Feature) Day(now time.Time) (int, bool) {
@@ -31,13 +29,13 @@ func (f *Feature) Day(now time.Time) (int, bool) {
 	return f.host.CompanionStore().Day(now)
 }
 
-// companionClicked reports whether the user has already opened the support
+// Clicked reports whether the user has already opened the support
 // page from inside the app; after that the page only says thank you.
 func (f *Feature) Clicked() bool {
 	return f.host.CompanionStore() != nil && f.host.CompanionStore().Clicked()
 }
 
-// openSupport opens the sponsorship page and remembers the click, so the
+// OpenSupport opens the sponsorship page and remembers the click, so the
 // home line stops asking. A failed open leaves the ask in place: the user
 // has not seen the page yet.
 func (f *Feature) OpenSupport() {

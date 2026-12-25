@@ -80,15 +80,14 @@ type galleryRender struct {
 // galleryItem is one row of the gallery: a stable id, its group and Chinese
 // heading, a short state line, and the build.
 type galleryItem struct {
-	ID     string
-	Group  string
-	Title  string
-	State  string
-	Wide   bool // the picture is at least 600pt wide
-	Notch  bool // composite under a menu bar strip
-	Art    bool // needs the otter artwork; skipped (and marked) without it
-	Build  func(t *testing.T, lang string) galleryRender
-	frames []string // extra-frame suffixes, filled while rendering
+	ID    string
+	Group string
+	Title string
+	State string
+	Wide  bool // the picture is at least 600pt wide
+	Notch bool // composite under a menu bar strip
+	Art   bool // needs the otter artwork; skipped (and marked) without it
+	Build func(t *testing.T, lang string) galleryRender
 }
 
 type galleryMeta struct {
@@ -900,8 +899,6 @@ func galleryGroupB() []galleryItem {
 		{ID: "B3", Group: g, Title: "结果表", State: "各分组都有命中 · 选中一行", Build: results(func(t *testing.T, a *rakko, lang string) { a.homeSel = 1 })},
 		{ID: "B4", Group: g, Title: "结果表", State: "悬停一行", Build: func(t *testing.T, lang string) galleryRender {
 			r := results(nil)(t, lang)
-			hits := r.view.Texts()
-			_ = hits
 			if rect, ok := r.view.Find(galleryText(lang, "设置页的间距改成 12pt", "Set the settings sheet padding to 12pt")); ok {
 				r.view.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 			}

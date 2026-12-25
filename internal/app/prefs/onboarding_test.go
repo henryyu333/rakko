@@ -341,9 +341,6 @@ func TestRunLocationFollowsALinkedHome(t *testing.T) {
 	}
 }
 
-// ⏎ / → on the move step runs the move itself — the primary button's
-// action — and the app reopens from the new bundle at the permissions.
-
 // The move's copy path takes the quarantine strip from the seam, so a test
 // never runs xattr and can see the copy that was stripped.
 func TestMoveBundleUsesTheQuarantineSeam(t *testing.T) {

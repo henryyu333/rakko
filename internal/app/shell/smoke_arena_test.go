@@ -62,8 +62,8 @@ func screenWindows(t *testing.T) []smokeWindow {
 	return out
 }
 
-// foreignIn is foreignAt over a snapshot: it runs no main-thread work, so
-// a caller already inside onMain can use it.
+// foreignIn is the point query over a snapshot: it runs no main-thread work,
+// so a caller already inside onMain can use it.
 func foreignIn(windows []smokeWindow, p mygo.Point, minLayer platform.Layer) (smokeWindow, bool) {
 	for _, w := range windows {
 		if w.Owner == launchSeams.OwnPID() || w.Layer < platform.WindowLayerNumber(minLayer) {
@@ -83,7 +83,7 @@ func foreignAt(t *testing.T, p mygo.Point, minLayer platform.Layer) (smokeWindow
 	return foreignIn(screenWindows(t), p, minLayer)
 }
 
-// foreignOverArena is foreignAt for any window overlapping r.
+// foreignOverArena is the area query over a fresh snapshot.
 func foreignOverArena(t *testing.T, r mygo.Rectangle, minLayer platform.Layer) (smokeWindow, bool) {
 	t.Helper()
 	for _, w := range screenWindows(t) {

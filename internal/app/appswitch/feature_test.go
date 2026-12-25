@@ -109,19 +109,13 @@ func (q *appsMain) drain(t *testing.T) {
 // It returns the test's main-thread queue: tests that wait on the
 // installed scan pump it explicitly, everyone else can ignore it.
 type appsStub struct {
-	// headless mirrors the caller's rakko: true when the scan delivery
-	// must ride the test's pump queue instead of the smoke run's loop.
-	headless      bool
 	running       []platform.RunningApp
 	paths         map[string]string
 	names         map[string]string
 	installed     []mygo.InstalledApp
 	installErr    error
 	installedFunc func() ([]mygo.InstalledApp, error) // overrides installed/installErr when set
-	activated     []int
 	opened        []string
-	actOK         map[int]bool
-	openErr       error
 	reopened      []string
 	reopenErr     map[string]bool // true => reopen fails for this bundle
 	reg           map[string]func()
@@ -153,7 +147,7 @@ func stubApps(t *testing.T, a *testHost, s *appsStub) *appsMain {
 	}
 	f.seams.OpenPath = func(path string) error {
 		s.opened = append(s.opened, path)
-		return s.openErr
+		return nil
 	}
 	f.seams.ReopenApp = func(bundleID string) bool {
 		s.reopened = append(s.reopened, bundleID)
@@ -344,8 +338,8 @@ func TestSwitchToAppRaces(t *testing.T) {
 		if len(st.reopened) != 1 || st.reopened[0] != "com.test.x" {
 			t.Fatalf("reopen called with %v", st.reopened)
 		}
-		if len(st.opened) != 0 || len(st.activated) != 0 {
-			t.Fatalf("pid activate/launch leaked past the reopen: %v/%v", st.activated, st.opened)
+		if len(st.opened) != 0 {
+			t.Fatalf("launch leaked past the reopen: %v", st.opened)
 		}
 	})
 	t.Run("reopen failure falls to launch-by-path", func(t *testing.T) {
@@ -383,7 +377,7 @@ func TestSwitchToAppRaces(t *testing.T) {
 	})
 	t.Run("unresolvable path reports, never fakes", func(t *testing.T) {
 		a := appSwitchRakko(t)
-		st := &appsStub{actOK: map[int]bool{}, paths: map[string]string{}}
+		st := &appsStub{paths: map[string]string{}}
 		stubApps(t, a, st)
 		a.switchToApp(appEntry{bundleID: "com.test.gone", name: "Ghost", pid: 42})
 		if a.apps.on {
@@ -395,10 +389,10 @@ func TestSwitchToAppRaces(t *testing.T) {
 	})
 	t.Run("missing entries are inert", func(t *testing.T) {
 		a := appSwitchRakko(t)
-		st := &appsStub{actOK: map[int]bool{1: true}}
+		st := &appsStub{}
 		stubApps(t, a, st)
 		a.switchToApp(appEntry{bundleID: "com.test.dead", name: "Dead", missing: true})
-		if len(st.activated)+len(st.opened) != 0 {
+		if len(st.opened) != 0 {
 			t.Fatal("a missing seat must never switch or launch")
 		}
 	})
@@ -416,7 +410,6 @@ func TestAppSelectionWalkAndEnter(t *testing.T) {
 			{AppID: "com.test.run", Name: "Run", PID: 8},
 		},
 		paths: map[string]string{"com.test.pin": "/Pin.app"},
-		actOK: map[int]bool{7: true, 8: true},
 	}
 	stubApps(t, a, st)
 	a.openAppSwitch()
@@ -445,8 +438,8 @@ func TestAppSelectionWalkAndEnter(t *testing.T) {
 	if len(st.reopened) != 1 || st.reopened[0] != "com.test.run" {
 		t.Fatalf("Enter reopened %v, want the running seat's bundle", st.reopened)
 	}
-	if len(st.activated) != 0 || len(st.opened) != 0 {
-		t.Fatalf("Enter on a running seat went the old ways: pid %v, launch %v", st.activated, st.opened)
+	if len(st.opened) != 0 {
+		t.Fatalf("Enter on a running seat went the old ways: launch %v", st.opened)
 	}
 	if a.apps.on {
 		t.Fatal("wings stayed open after Enter")
@@ -623,7 +616,6 @@ func TestManageRowsModel(t *testing.T) {
 func TestEnsureInstalledDegrades(t *testing.T) {
 	a := appSwitchRakko(t)
 	st := &appsStub{
-		headless:   true, // pump-driven scan delivery
 		running:    []platform.RunningApp{{AppID: "com.t.x", Name: "X", PID: 1}},
 		paths:      map[string]string{},
 		installErr: errors.New("ls boom"),
@@ -677,7 +669,6 @@ func TestAppsGeomCramped(t *testing.T) {
 func TestInstalledScanStates(t *testing.T) {
 	a := appSwitchRakko(t)
 	st := &appsStub{
-		headless:  true, // the scan delivery must ride the test's pump queue
 		running:   []platform.RunningApp{{AppID: "com.t.x", Name: "X", PID: 1}},
 		paths:     map[string]string{},
 		installed: []mygo.InstalledApp{{ID: "com.t.cand", Name: "Cand"}},

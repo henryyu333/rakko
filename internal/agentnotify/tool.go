@@ -1,11 +1,5 @@
 // Package agentnotify tells the notch when an agent finishes a turn.
 //
-// One path only: every supported tool's hook or plugin hands Rakko the
-// tool's own event (through the app binary's --agent-hook mode), and Rakko
-// drops a completion onto the notch. Nothing here approves, answers or
-// reads a conversation; the hook side only forwards the fields needed to
-// name the session and its task.
-//
 // The hook entries Rakko writes into a tool's configuration are its own:
 // they carry a marker, they are removed whole when the switch goes off, and
 // a file that cannot be parsed is never rewritten.
@@ -115,7 +109,6 @@ type spec struct {
 // approveSpec is one tool's approval surface: the event its hook entry
 // registers, the timeout written into that entry, and how the entry is
 // installed. The timeout is the outer wall of the three-level budget
-// (45 s card, 55 s client, 60 s hook).
 type approveSpec struct {
 	event   string
 	timeout int

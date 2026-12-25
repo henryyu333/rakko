@@ -474,10 +474,6 @@ func TestClockDoneChipStops(t *testing.T) {
 	}
 }
 
-// TestClockRegistrationDrivesTheDeadline exercises the production
-// registration: registerClockModules is the function ready() calls, and
-// tickModules is the dispatch monitorTick runs. No test rakko fills in
-// modules or calls clockModule.tick by hand.
 func TestClockRegistrationDrivesTheDeadline(t *testing.T) {
 	a := &rakko{settings: settings.Default()}
 	a.playerFeature()

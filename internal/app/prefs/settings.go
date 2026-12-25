@@ -614,8 +614,6 @@ func ToggleRowCap(key, label, caption string, captionColor s.Color, on bool, app
 	SwitchRow(key, label, caption, captionColor, nil, on, apply)
 }
 
-// settingsMark draws a row's lead logo inside a 20×20 slot scaled to 16pt.
-
 // Switch is the 38×22 v6 switch with a 220ms spring knob.
 func Switch(on *ui.Signal[bool], label string) ui.Element {
 	c := ui.Current()

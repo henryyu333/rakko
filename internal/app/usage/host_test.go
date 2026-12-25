@@ -2,8 +2,8 @@ package usage
 
 // The fixture's shell: just enough of the app for the page to draw and
 // report. It keeps the state the page reads (settings, visibility, page
-// name) and records what the page says (toasts, notices, repaints), so a
-// test asserts the feature's behaviour without a window server.
+// name) and records what the page says (toasts), so a test asserts the
+// feature's behaviour without a window server.
 
 import (
 	"sync"
@@ -29,22 +29,16 @@ type fixtureHost struct {
 	tabPhase float32
 	window   bool
 
-	invalidated int
-	hidden      int
-	notices     []string
-	toasts      []fixtureToast
+	toasts []fixtureToast
 
-	// Live cards: what the feature pushed, the queue and who is on screen.
-	pushed  []LiveCard
+	// Live cards: the queue and who is on screen.
 	live    fixtureQueue
-	back    int
 	anchorW float32
 	anchorH float32
 	notchH  float32
 	island  bool
 	maxCard float32
 	focused bool
-	keys    int
 	keyFn   map[string]func()
 
 	// view renders the page as the panel would; a test that needs a new
@@ -91,10 +85,8 @@ func (h *fixtureHost) Loc() locales.Messages {
 
 func (h *fixtureHost) DataDir() string { return h.dataDir }
 func (h *fixtureHost) HasWindow() bool { return h.window }
-func (h *fixtureHost) Invalidate()     { h.mu.Lock(); h.invalidated++; h.mu.Unlock() }
+func (h *fixtureHost) Invalidate()     {}
 func (h *fixtureHost) Wake()           {}
-
-func (h *fixtureHost) Report(err error) { h.recordToast("report", err.Error()) }
 
 func (h *fixtureHost) ToastInfo(msg string, until time.Time)     { h.recordToast("info", msg) }
 func (h *fixtureHost) ToastError(msg string, until time.Time)    { h.recordToast("error", msg) }
@@ -105,14 +97,6 @@ func (h *fixtureHost) recordToast(kind, msg string) {
 	h.toasts = append(h.toasts, fixtureToast{msg: msg, kind: kind})
 	h.mu.Unlock()
 }
-
-func (h *fixtureHost) Notice(msg string) {
-	h.mu.Lock()
-	h.notices = append(h.notices, msg)
-	h.mu.Unlock()
-}
-
-func (h *fixtureHost) Notify(title, body string) bool { return true }
 
 func (h *fixtureHost) PanelVisible() bool  { return h.visible }
 func (h *fixtureHost) PanelLevel() int     { return h.level }
@@ -126,7 +110,6 @@ func (h *fixtureHost) TabPhase(time.Time) float32 {
 
 func (h *fixtureHost) HidePanel() {
 	h.visible = false
-	h.hidden++
 	q := &h.live
 	if q.shown {
 		if ask, ok := q.cur.card.(LiveAsk); !ok || !ask.Active() {
@@ -223,7 +206,6 @@ func (h *fixtureHost) PushLive(card LiveCard, hold time.Duration, at time.Time) 
 		kind = fixtureAgentAsk
 	}
 	h.live.queued = append(h.live.queued, fixtureEvent{kind: kind, card: card, hold: hold, queuedAt: at})
-	h.pushed = append(h.pushed, card)
 }
 
 // liveNow advances the fixture queue and returns the card to draw.
@@ -309,7 +291,6 @@ func (h *fixtureHost) ShownLive(card LiveCard) bool {
 }
 
 func (h *fixtureHost) PushAgentBack(n int, now time.Time) {
-	h.back += n
 	h.live.queued = append(h.live.queued, fixtureEvent{kind: fixtureAgentBack, pct: n, queuedAt: now})
 }
 
@@ -319,7 +300,7 @@ func (h *fixtureHost) Island() bool                   { return h.island }
 func (h *fixtureHost) MaxCardWidth() float32          { return h.maxCard }
 
 func (h *fixtureHost) FocusMode() bool { return h.focused }
-func (h *fixtureHost) TakeKeyboard()   { h.keys++; h.focused = true }
+func (h *fixtureHost) TakeKeyboard()   { h.focused = true }
 func (h *fixtureHost) LeaveFocusMode() { h.focused = false }
 
 func (h *fixtureHost) RegisterKey(combo string, fn func()) error {

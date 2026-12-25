@@ -180,9 +180,6 @@ func hidTickLoop(t *testing.T, a *rakko) (stop func()) {
 	}
 }
 
-// hidFrontPID stays the same helper as above; the pointer helpers use the
-// shared warpPointerTo (tools_drag_smoke) and mygo's screen API.
-
 // hidPointNow reads the real cursor position through mygo's Screen API.
 func hidPointNow() mygo.Point { return mygo.Screen.CursorScreenPoint() }
 

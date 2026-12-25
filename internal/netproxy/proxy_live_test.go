@@ -170,9 +170,7 @@ func TestSystemHTTPSProxyTunnelsAndKeepsTLS(t *testing.T) {
 	}
 }
 
-// TestEnvironmentProxyCarriesRequest is the same routing decided by the
-// environment instead, and that an environment proxy bypassed by NO_PROXY
-// connects directly (no CONNECT reaches the proxy).
+// TestEnvironmentProxyCarriesRequest routes an HTTP request through the environment proxy.
 func TestEnvironmentProxyCarriesRequest(t *testing.T) {
 	clearProxyEnv(t)
 	requests := make(chan string, 2)

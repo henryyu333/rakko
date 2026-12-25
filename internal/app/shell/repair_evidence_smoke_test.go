@@ -29,8 +29,6 @@ func TestSmokePinnedOneColumnMusic(t *testing.T) {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to capture the pinned card")
 	}
 	withPinDisplays(t, pinTestDisplays)
-	oldOpen, oldCursor := launchSeams.PinOpenWindow, launchSeams.CursorPoint
-	t.Cleanup(func() { launchSeams.PinOpenWindow = oldOpen; launchSeams.CursorPoint = oldCursor })
 
 	a := stageARakko(t)
 	fillRakko(t, a)

@@ -245,8 +245,6 @@ func TestHeadlessSnapNeverReadsTheRealBoard(t *testing.T) {
 	}
 }
 
-// #22: the drop zone changing panelH re-syncs the window on the same
-// frame, not at the next 30ms tick.
 // #22: the drop zone is content inside the fixed sheet, so the window's
 // size must not change when a drag appears or leaves.
 func TestDropZoneKeepsTheSheetSize(t *testing.T) {

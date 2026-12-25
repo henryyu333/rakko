@@ -112,7 +112,6 @@ func TestModeLifecycleExclusive(t *testing.T) {
 	if len(a.appSwitch().HeldKeys()) != 0 || a.appsMore() {
 		t.Fatal("ending left keys or the popover behind")
 	}
-	// While the wings are open, a panel-opening path folds first.
 	a.appSwitch().Open()
 	a.appSwitch().Open()
 	a.appSwitch().Open()
@@ -245,7 +244,6 @@ func TestAppsPopoverClicks(t *testing.T) {
 			{AppID: "com.t.w", Name: "Whisky", PID: 5},
 		},
 		paths: map[string]string{"com.t.pin": "/P"},
-		actOK: map[int]bool{5: true},
 	}
 	stubApps(t, a, st)
 	a.appSwitch().Open()
@@ -277,8 +275,8 @@ func TestAppsPopoverClicks(t *testing.T) {
 	if len(st.reopened) != 1 || st.reopened[0] != "com.t.z" {
 		t.Fatalf("popover row reopened %v, want zulu's bundle", st.reopened)
 	}
-	if len(st.activated) != 0 {
-		t.Fatalf("pid activate leaked past the reopen: %v", st.activated)
+	if len(st.opened) != 0 {
+		t.Fatalf("OpenPath leaked past the reopen: %v", st.opened)
 	}
 }
 

@@ -7,7 +7,6 @@ package appswitch
 
 import (
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"rakko/internal/settings"
 	"rakko/locales"
@@ -21,7 +20,7 @@ type testHost struct {
 	dir            string
 	settingsBroken bool
 
-	notchX, notchY int
+	notchX         int
 	y              int
 	notchW, notchH int
 	dispWork       mygo.Rectangle
@@ -48,7 +47,6 @@ type testHost struct {
 func newTestHost() *testHost {
 	h := &testHost{
 		notchX:   600,
-		notchY:   0,
 		notchW:   180,
 		notchH:   32,
 		frame:    mygo.Rectangle{X: 410, Y: 0, Width: 1000, Height: 70},
@@ -109,8 +107,6 @@ func (h *testHost) UpdateSettings(mutate func(*settings.Settings)) bool {
 	h.settings = next
 	return true
 }
-
-var _ = ui.Rect{}
 
 func (h *testHost) anchorSize() (float32, float32) {
 	return float32(h.notchW), float32(h.notchH)

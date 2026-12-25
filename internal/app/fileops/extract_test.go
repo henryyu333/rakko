@@ -80,10 +80,6 @@ func writeGbkZip(t *testing.T, path string, names ...string) {
 	}
 }
 
-// gbkBytes encodes s as GBK using mac's decoder as a reference: brute
-// encode is impractical without a library, so encode through NSString by
-// round-tripping — the test only needs *some* non-UTF-8 byte name. The
-// table covers the fixture names below.
 func gbkBytes(t *testing.T, s string) string {
 	t.Helper()
 	// Hand-encoded: 报表.txt → 报=B1A8 表=B1ED, 数据/明细.csv…

@@ -56,7 +56,6 @@ func TestShortcutAcceleratorAndConfirmRules(t *testing.T) {
 	}
 }
 
-// A click outside the keycaps ends the recording, like Esc.
 func TestShortcutDefaultsForNewKindsAreUnset(t *testing.T) {
 	def := settings.Default().Shortcuts
 	for name, acc := range map[string]string{

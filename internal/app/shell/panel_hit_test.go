@@ -58,7 +58,6 @@ func hitRakko(t *testing.T) (*rakko, *ui.Tester, *[]string, *fakeVolume) {
 	a.setTab(pageTray)
 	a.tabAt = time.Time{} // the sheet rests: no page switch is under way
 	view := newRealTester(a.view, float32(sheetW), float32(panelTestH))
-	_ = vol
 	return a, view, &copied, vol
 }
 

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	apptools "rakko/internal/app/tools"
@@ -101,9 +100,6 @@ func cardByID(cards []layout.Card, id string) (layout.Card, bool) {
 	}
 	return layout.Card{}, false
 }
-
-// pinWindowRect is a convenient empty frame for pin seams in tests.
-func pinWindowRect() mygo.Rectangle { return mygo.Rectangle{Width: 200, Height: 100} }
 
 // settingsForTest is the default settings without touching the disk.
 func settingsForTest() settings.Settings { return settings.Default() }

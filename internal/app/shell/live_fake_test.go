@@ -22,7 +22,6 @@ type fakeAskCard struct {
 	deadline  time.Time
 	offscreen int
 	w, h      float32
-	drawnW    float32
 	drawnH    float32
 }
 
@@ -34,7 +33,7 @@ func (c *fakeAskCard) Size() (float32, float32) {
 }
 
 func (c *fakeAskCard) Draw(w, h, k float32) ui.Element {
-	c.drawnW, c.drawnH = w, h
+	c.drawnH = h
 	return ui.Box().Key("fake-ask").Style(s.Width(w), s.Height(h)).Label("fake-ask")
 }
 

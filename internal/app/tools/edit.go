@@ -2,7 +2,7 @@ package tools
 
 // The tools page's editing gestures (v3 §1, §3, §4): the card library,
 // the corner resize handle, the card context menu, and the fresh drag a
-// library tile starts. The cards themselves are drawn by tools_cards.go;
+// library tile starts. The cards themselves are drawn by page_cards.go;
 // this file owns the transient state and the pointer bookkeeping.
 
 import (

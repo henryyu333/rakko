@@ -310,7 +310,7 @@ func brightIn(img *image.RGBA, r ui.Rect) int {
 // idle row for pause/plus/cancel. The rebuilt row must fade in and lift
 // over 240ms (v2 §7), not appear at full strength in one frame.
 func TestTimerActionRowFadesOnPhaseChange(t *testing.T) {
-	a, m, now := stage2Rakko(t, []layout.Card{{ID: "timer", Span: 2, Rows: 1}})
+	a, m, _ := stage2Rakko(t, []layout.Card{{ID: "timer", Span: 2, Rows: 1}})
 	view := toolsTester(a)
 	view.Frame()
 	view.Frame()
@@ -332,7 +332,6 @@ func TestTimerActionRowFadesOnPhaseChange(t *testing.T) {
 	view.Advance(300 * time.Millisecond)
 	view.Frame()
 	settled := brightIn(view.Image(), pause)
-	_ = now
 	if settled == 0 {
 		t.Fatalf("the pause label never drew: %+v", pause)
 	}

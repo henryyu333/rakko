@@ -249,12 +249,6 @@ func (f *Feature) MaxSizeWithin(limit float32) (float32, float32) {
 	return WideSheetW, theme.SheetH
 }
 
-// icon is the left-ear's third icon: a miniature of the quota card's
-// rings showing the tool with the least remaining window (outer weekly,
-// inner 5h; a three-cycle plan adds the monthly ring outside). Without any
-// window data it falls back to a plain gauge. The ear recolours ordinary
-// icons for hover, but the rings keep their own colours — the colours are
-// the information.
 // leastWindow picks the tool with the least remaining window for the ear
 // icon and the tools page's AI 用量 card. A three-cycle plan compares all
 // three shares, so a nearly spent month wins; its 5-hour and weekly
@@ -1992,5 +1986,3 @@ func usageDeplete(l locales.Messages, d time.Duration) string {
 	}
 	return l.UsageRunsOutClock(usageClockText(d))
 }
-
-// --- settings ------------------------------------------------------------

@@ -82,7 +82,6 @@ type fakeSpot struct {
 	scopes  []platform.SearchScope
 	cancels int
 	emit    func([]platform.SearchHit)
-	done    func()
 }
 
 func withFakeSpot(t *testing.T) *fakeSpot {
@@ -93,7 +92,7 @@ func withFakeSpot(t *testing.T) *fakeSpot {
 			f.mu.Lock()
 			f.terms = append(f.terms, term)
 			f.scopes = append(f.scopes, scope)
-			f.emit, f.done = emit, done
+			f.emit = emit
 			f.mu.Unlock()
 			return func() {
 				f.mu.Lock()

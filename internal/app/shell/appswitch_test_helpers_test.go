@@ -41,21 +41,12 @@ func appSwitchRakko(t *testing.T) *rakko {
 }
 
 type appsStub struct {
-	headless      bool
-	running       []platform.RunningApp
-	paths         map[string]string
-	names         map[string]string
-	installed     []mygo.InstalledApp
-	installErr    error
-	installedFunc func() ([]mygo.InstalledApp, error)
-	activated     []int
-	opened        []string
-	actOK         map[int]bool
-	openErr       error
-	reopened      []string
-	reopenErr     map[string]bool
-	reg           map[string]func()
-	regErr        map[string]error
+	running   []platform.RunningApp
+	paths     map[string]string
+	names     map[string]string
+	installed []mygo.InstalledApp
+	opened    []string
+	reopened  []string
 }
 
 // stubApps installs the world on a fresh feature built on a.
@@ -66,32 +57,20 @@ func stubApps(t *testing.T, a *rakko, s *appsStub) {
 	seams.AppPath = func(id string) string { return s.paths[id] }
 	seams.AppName = func(id string) string { return s.names[id] }
 	seams.InstalledApps = func() ([]mygo.InstalledApp, error) {
-		if s.installedFunc != nil {
-			return s.installedFunc()
-		}
-		return s.installed, s.installErr
+		return s.installed, nil
 	}
 	seams.OpenPath = func(path string) error {
 		s.opened = append(s.opened, path)
-		return s.openErr
+		return nil
 	}
 	seams.ReopenApp = func(bundleID string) bool {
 		s.reopened = append(s.reopened, bundleID)
-		return !s.reopenErr[bundleID]
+		return true
 	}
 	seams.DispatchMain = mygo.RunOnMain
-	if s.reg == nil {
-		s.reg = map[string]func(){}
-	}
 	oldReg, oldUnreg := launchSeams.RegisterKey, launchSeams.UnregisterKey
-	launchSeams.RegisterKey = func(acc string, fn func()) error {
-		if err := s.regErr[acc]; err != nil {
-			return err
-		}
-		s.reg[acc] = fn
-		return nil
-	}
-	launchSeams.UnregisterKey = func(acc string) { delete(s.reg, acc) }
+	launchSeams.RegisterKey = func(acc string, fn func()) error { return nil }
+	launchSeams.UnregisterKey = func(acc string) {}
 	t.Cleanup(func() { launchSeams.RegisterKey, launchSeams.UnregisterKey = oldReg, oldUnreg })
 	launchSeams.AppSwitchSeams = func() appswitch.Seams { return seams }
 	a.appsF = appswitch.NewWithSeams(a, seams)

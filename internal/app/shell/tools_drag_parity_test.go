@@ -725,7 +725,7 @@ func TestToolsDropTargetMatchesShownSlot(t *testing.T) {
 		{ID: "playing", Span: 2, Rows: 2},
 		{ID: "zip", Span: 1, Rows: 1},
 	}
-	a, p, view := setupToolsDragTester(t, cards)
+	_, p, view := setupToolsDragTester(t, cards)
 	if g := p.Grid(); g.Cols != 5 {
 		t.Fatalf("expected 5-col starting grid, got %d", g.Cols)
 	}
@@ -767,7 +767,6 @@ func TestToolsDropTargetMatchesShownSlot(t *testing.T) {
 	if p.DragCols != 0 {
 		t.Fatalf("dragCols did not unlock after settle: got %d", p.DragCols)
 	}
-	_ = a
 }
 
 func TestToolsLibraryDragFollowsOutsideAndFliesBackOnCancel(t *testing.T) {

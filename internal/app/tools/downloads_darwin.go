@@ -66,9 +66,6 @@ var readPlist = func(path string) (map[string]platform.PlistValue, bool) {
 	return platform.PlistValues(path)
 }
 
-// readXMLPlist is a minimal reader for the top-level dictionary of an XML
-// property list (integers, strings and booleans). Everything else yields
-// ok == false so the platform reader can try binary plists.
 func readXMLPlist(path string) (map[string]platform.PlistValue, bool) {
 	f, err := os.Open(path)
 	if err != nil {

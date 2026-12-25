@@ -607,7 +607,6 @@ func splitYAML(raw []byte) yamlLines {
 
 func (d yamlLines) bytes() []byte { return []byte(strings.Join(d.lines, "")) }
 
-// bare returns the line without its newline.
 func yamlBare(line string) string {
 	line = strings.TrimSuffix(line, "\n")
 	return strings.TrimSuffix(line, "\r")
@@ -733,7 +732,6 @@ func yamlInsertAt(d *yamlLines, at int, line string) {
 	d.lines[at] = line
 }
 
-// yamlAppendLine adds a line at the end of the document.
 func yamlAppendLine(d *yamlLines, line string) {
 	if len(d.lines) > 0 && !strings.HasSuffix(d.lines[len(d.lines)-1], "\n") {
 		d.lines[len(d.lines)-1] += "\n"
@@ -741,7 +739,6 @@ func yamlAppendLine(d *yamlLines, line string) {
 	d.lines = append(d.lines, line)
 }
 
-// yamlRemove deletes one line.
 func yamlRemove(d *yamlLines, at int) {
 	d.lines = append(d.lines[:at], d.lines[at+1:]...)
 }

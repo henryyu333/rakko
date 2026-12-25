@@ -14,7 +14,7 @@ import (
 	"rakko/locales"
 )
 
-// The now-playing module's drawing lives here; nowplaying_module.go owns
+// The now-playing module's drawing lives here; nowplaying.go owns
 // the helper's state. Two surfaces: the hover wings that grow out of the
 // notch (a cover in the left wing, the equalizer in the right — nothing
 // else) and the expanded panel's activity (36pt cover, title/「artist ·

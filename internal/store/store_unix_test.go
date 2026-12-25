@@ -535,9 +535,6 @@ func TestRemoveKeepsPngWhenReferenceUnreadable(t *testing.T) {
 	}
 }
 
-// writeLegacyStateWithImage prepares a root whose state.json uses the old
-// absolute image path format (triggering migration on Open); it returns
-// the original state.json bytes and the managed image file name.
 // 常规备份名被目录占用时，应改用独立的新
 // 备份文件保留本次迁移前的原件，再继续迁移；绝不能在无恢复点的情况下
 // 覆盖原件，也不得覆盖占位者。

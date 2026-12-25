@@ -371,10 +371,6 @@ func TestShortcutRecordingNonTypingKeysSaveAtOnce(t *testing.T) {
 	}
 }
 
-// The recorder's grammar and the question's rule: a named key always makes
-// an accelerator; a text key without Control, Option or Command asks.
-// Every new global shortcut ships unset: a fresh install registers only the
-// three combinations it always had.
 func TestShortcutRecordingClickCancels(t *testing.T) {
 	a, view, f := shortcutRakko(t)
 	openSettingsPage(t, view, "快捷键")

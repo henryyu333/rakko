@@ -11,8 +11,6 @@ import (
 // TestOtterImageDecodesOnce: the same name is decoded once and cached.
 func TestOtterImageDecodesOnce(t *testing.T) {
 	f := newTestHost()
-	t.Cleanup(func() {
-	})
 	dir := t.TempDir()
 	f.seams.OtterDir = func() string { return dir }
 	// Write one real PNG under the expected name.
@@ -37,8 +35,6 @@ func TestOtterImageDecodesOnce(t *testing.T) {
 // family.
 func TestOtterFindsBothInstalledPrefixes(t *testing.T) {
 	f := newTestHost()
-	t.Cleanup(func() {
-	})
 	dir := t.TempDir()
 	f.seams.OtterDir = func() string { return dir }
 	for _, name := range []string{"shelfu-otter_ui_neutral_v001.png", "rakko-otter_pet_idle_v001.png"} {

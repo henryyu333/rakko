@@ -40,14 +40,12 @@ func (f *fakePermissionTimer) Stop() bool {
 type permissionClock struct {
 	timers []*fakePermissionTimer
 	fns    []func()
-	delays []time.Duration
 }
 
 func (c *permissionClock) after(d time.Duration, fn func()) appprefs.Timer {
 	t := &fakePermissionTimer{}
 	c.timers = append(c.timers, t)
 	c.fns = append(c.fns, fn)
-	c.delays = append(c.delays, d)
 	return t
 }
 
@@ -529,7 +527,6 @@ func TestPermissionsSectionWorksWhileSettingsBroken(t *testing.T) {
 	}
 }
 
-// The permission list is the one source of titles, order and short names.
 func TestRelaunchRakkosesSameArgsAndQuits(t *testing.T) {
 	st, _ := stubPermissions(t)
 	st.fda, st.ax, st.screen = true, true, true

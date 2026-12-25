@@ -39,8 +39,6 @@ import (
 	"time"
 )
 
-// testUpdateKey is generated per run; it signs the fake archive and is
-// baked into both builds as the public key.
 type testApp struct {
 	exe string // the running binary, inside app
 	app string // the .app bundle path
@@ -229,8 +227,6 @@ func TestUpdateEndToEnd(t *testing.T) {
 	feedManifest.Store(manifest)
 
 	dataDir := filepath.Join(work, "data")
-	// syncLog guards the child's output: the exec copy goroutines write to
-	// it while the test reads it.
 	var logBuf syncLog
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
