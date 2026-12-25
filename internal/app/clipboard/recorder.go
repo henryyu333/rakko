@@ -59,9 +59,6 @@ type activation struct {
 	prev, next string
 }
 
-// New is the recorder and paste flow with the real OS calls.
-func New(host Host) *Feature { return NewWithSeams(host, DefaultSeams()) }
-
 // NewWithSeams is New with the OS calls replaced, for headless tests.
 func NewWithSeams(host Host, seams Seams) *Feature {
 	seams = seams.withDefaults()

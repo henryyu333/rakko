@@ -1104,7 +1104,6 @@ func hermesRemoveTransport(raw []byte) ([]byte, bool, error) {
 		yamlRemove(&d, approval)
 		if start, end, ok = yamlTopBlock(d, "security"); ok && yamlBlockEmpty(d, start) {
 			yamlRemove(&d, start)
-			_ = start
 		}
 	}
 	return d.bytes(), true, nil

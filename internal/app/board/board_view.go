@@ -1336,13 +1336,9 @@ func (b *Feature) pasteFromClipboard(pagePt *geo.Vec) bool {
 	return false
 }
 
-// pasteText turns clipboard text into one selected TypeText shape at the
+// pasteTextAt turns clipboard text into one selected TypeText shape at the
 // pointer, or at the viewport center when the pointer has not been in the
 // canvas. It reports whether the paste was handled.
-func (b *Feature) pasteText() bool {
-	return b.pasteTextAt(nil)
-}
-
 func (b *Feature) pasteTextAt(pagePt *geo.Vec) bool {
 	c := ui.Current()
 	if b.locked || b.ed == nil || c == nil {

@@ -673,16 +673,6 @@ func (s *shotSession) refreshWindows() {
 	s.windowsAt = now
 }
 
-// displayAt returns the index of the display containing p, or -1.
-func (s *shotSession) displayAt(p mygo.Point) int {
-	for i, d := range s.displays {
-		if geometry.Contains(p, d.Bounds) {
-			return i
-		}
-	}
-	return -1
-}
-
 // overlayPointer is the root canvas's pointer handler: presses, moves and
 // releases that land on the overlay itself (child controls handle theirs).
 func (s *shotSession) overlayPointer(ev ui.PointerEvent, di int) {

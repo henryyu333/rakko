@@ -799,11 +799,6 @@ func (s *neSource) settle(now time.Time) {
 		s.pending = nil
 		return
 	}
-	if p.done {
-		s.pending = nil
-		return
-	}
-	p.done = true
 	verb := "pause"
 	if p.want {
 		verb = "resume"

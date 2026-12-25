@@ -117,7 +117,7 @@ func makeTestSysMonRakko(t *testing.T, lang string, cards []layout.Card) (*rakko
 		Now:      func() time.Time { return now },
 		Dispatch: func(fn func()) { fn() },
 		ReadBattery: func() sysmon.BatteryInfo {
-			return sysmon.BatteryInfo{Present: true, Percent: 82, Charging: true, External: true}
+			return sysmon.BatteryInfo{Present: true, Percent: 82, Charging: true}
 		},
 	}))
 	a.sysmonWidget().SetSyncSample(true)

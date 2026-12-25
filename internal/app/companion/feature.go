@@ -34,9 +34,6 @@ type Feature struct {
 	otterMisses map[string]bool
 }
 
-// New is the feature with the real OS seams.
-func New(host Host) *Feature { return NewWithSeams(host, DefaultSeams()) }
-
 // NewWithSeams is New with OS calls replaced, for a headless test.
 func NewWithSeams(host Host, seams Seams) *Feature {
 	return &Feature{
@@ -53,9 +50,6 @@ func (f *Feature) Start() { f.petStart() }
 
 // Close takes the window down; the placement stays in settings.
 func (f *Feature) Close() { f.closePet() }
-
-// Hide is 收进刘海: the otter leaves and the choice is remembered.
-func (f *Feature) Hide() { f.hidePet() }
 
 // SetShown is 显示海獭 from Settings or the tray menu.
 func (f *Feature) SetShown(on bool) { f.setPetShown(on) }
@@ -98,10 +92,6 @@ func (f *Feature) PinnedFrame() (mygo.Rectangle, bool) {
 	return f.pet.frame, true
 }
 
-// LastActivity is when the user last touched the otter; the home line's
-// sleepy pose and the monitor's next deadline read it.
-func (f *Feature) LastActivity() time.Time { return f.lastAct }
-
 // Sleeping reports the otter asleep after a long quiet spell.
 func (f *Feature) Sleeping(now time.Time) bool {
 	return !f.lastAct.IsZero() && now.Sub(f.lastAct) > otterSleepyAfter
@@ -109,9 +99,6 @@ func (f *Feature) Sleeping(now time.Time) bool {
 
 // Pose is the picture for the moment.
 func (f *Feature) Pose(now time.Time, hover bool) string { return f.petPoseFor(now, hover) }
-
-// HappyUntil is the cheerful deadline, zero when none.
-func (f *Feature) HappyUntil() time.Time { return f.happyUntil }
 
 // NextTick is the next moment the otter's pose changes on its own: the end
 // of good news, or the sleepy turn after a quiet spell. Zero when the otter

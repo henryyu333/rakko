@@ -245,7 +245,7 @@ func (p *trayPage) body(_ bool, _ bool) ui.Element {
 			// 托盘网格不做滚动边缘模糊：格子是 85pt 高、5 列一块，比模糊边带
 			// 宽得多，任何模糊都会落到整块缩略图和文件名上，而不是把半行融进
 			// 壳里（用户实测：托盘看起来整页糊掉）。模糊只留给 30pt 一行的
-			// 剪贴板列表（见 fadedRow）。
+			// 剪贴板列表。
 			ui.ScrollView().Key("items").Style(s.Grow(1), s.MinHeight(0)).TrackScroll(p.scroll).Children(func() {
 				ui.Box().Key("grid").Style(s.Columns(s.Tracks(s.Fr(1), s.Fr(1), s.Fr(1), s.Fr(1), s.Fr(1))), s.Gap(gapGrid), s.Width(s.Fill)).Children(func() {
 					ui.For(func() []store.Item {
@@ -507,23 +507,4 @@ func rowFade(rowTop, rowH, viewH float32, top, bottom bool, band float32) float3
 		t = max(t, edgeFade(viewH-(rowTop+rowH), band))
 	}
 	return t
-}
-
-// fadedRow wraps one scrolling clipboard row so the edge blur follows it as
-// it scrolls; the row itself keeps its key and behaviour. A page switch
-// pauses the blur: both pages are moving and re-rasterising blurred rows
-// for 240ms would cost more than the fade shows.
-func (a *rakko) fadedRow(id string, rowTop, rowH, viewH float32, top, bottom bool, band float32, children func()) {
-	c := ui.Current()
-	row := ui.Column().Key(id + "-fade").Style(s.Height(rowH))
-	if a.win == nil || a.tabPhase(c.Now()) >= 1 {
-		if t := rowFade(rowTop, rowH, viewH, top, bottom, band); t > 0 {
-			sigma := band * edgeBlurPerPT * t
-			if a.seam().OnRowBlur != nil {
-				a.seam().OnRowBlur(a, id, sigma)
-			}
-			row.Blur(sigma)
-		}
-	}
-	row.Children(children)
 }

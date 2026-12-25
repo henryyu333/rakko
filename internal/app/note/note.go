@@ -131,11 +131,6 @@ type Feature struct {
 	watch *notestore.Watch
 }
 
-// New opens the note behind the card, with its file and its change watch.
-// A host without a data directory, or a folder that cannot be made, returns
-// no Feature.
-func New(host Host) (*Feature, error) { return NewWithSeams(host, defaultSeams()) }
-
 // DefaultSeams is the real OS seam set. The app's headless tests take it and
 // replace the file watch, exactly as the feature's own tests do.
 func DefaultSeams() Seams { return defaultSeams() }

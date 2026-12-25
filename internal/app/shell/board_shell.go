@@ -59,8 +59,6 @@ func (a *rakko) newBoard() {
 // boardModule is the module tick: it lands a debounced save when its delay is over.
 type boardModule struct{ host *rakko }
 
-func (boardModule) live() bool { return false }
-
 func (m boardModule) tick(now time.Time) {
 	if m.host.board == nil {
 		return

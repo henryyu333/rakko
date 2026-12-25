@@ -94,21 +94,15 @@ var (
 	procWindowFromPoint     = sysProc(user32, "WindowFromPoint")
 	procGetAncestor         = sysProc(user32, "GetAncestor")
 	procMonitorFromPoint    = sysProc(user32, "MonitorFromPoint")
-	procMonitorFromWindow   = sysProc(user32, "MonitorFromWindow")
 	procGetMonitorInfo      = sysProc(user32, "GetMonitorInfoW")
 	procEnumDisplayMonitors = sysProc(user32, "EnumDisplayMonitors")
 	procEnumDisplayDevices  = sysProc(user32, "EnumDisplayDevicesW")
-	procGetDpiForWindow     = sysProc(user32, "GetDpiForWindow")
 	procGetAsyncKeyState    = sysProc(user32, "GetAsyncKeyState")
 	procSetWindowsHookEx    = sysProc(user32, "SetWindowsHookExW")
-	procUnhookWindowsHookEx = sysProc(user32, "UnhookWindowsHookEx")
 	procCallNextHookEx      = sysProc(user32, "CallNextHookEx")
-	procGetSystemMetrics    = sysProc(user32, "GetSystemMetrics")
-	procSetSysColors        = sysProc(user32, "SetSysColors")
 	procDestroyIcon         = sysProc(user32, "DestroyIcon")
 	procSetWinEventHook     = sysProc(user32, "SetWinEventHook")
 	procUnhookWinEvent      = sysProc(user32, "UnhookWinEvent")
-	procMsgWaitForMultiple  = sysProc(user32, "MsgWaitForMultipleObjects")
 	procGetMessage          = sysProc(user32, "GetMessageW")
 	procTranslateMessage    = sysProc(user32, "TranslateMessage")
 	procDispatchMessage     = sysProc(user32, "DispatchMessageW")
@@ -130,14 +124,11 @@ var (
 	procQueryFullProcessImg              = sysProc(kernel32, "QueryFullProcessImageNameW")
 	procCloseHandle                      = sysProc(kernel32, "CloseHandle")
 	procGetProcessTimes                  = sysProc(kernel32, "GetProcessTimes")
-	procGetConsoleWindow                 = sysProc(kernel32, "GetConsoleWindow")
-	procGetModuleFileName                = sysProc(kernel32, "GetModuleFileNameW")
 
 	procShellExecute                = sysProc(shell32, "ShellExecuteW")
 	procSHGetFileInfo               = sysProc(shell32, "SHGetFileInfoW")
 	procSHCreateItemFromParsingName = sysProc(shell32, "SHCreateItemFromParsingName")
 	procSHGetKnownFolderPath        = sysProc(shell32, "SHGetKnownFolderPath")
-	procExtractIconEx               = sysProc(shell32, "ExtractIconExW")
 
 	procDwmSetWindowAttr = sysProc(dwmapi, "DwmSetWindowAttribute")
 	procDwmGetWindowAttr = sysProc(dwmapi, "DwmGetWindowAttribute")
@@ -149,7 +140,6 @@ var (
 	procGetObject          = sysProc(gdi32, "GetObjectW")
 	procGetDIBits          = sysProc(gdi32, "GetDIBits")
 	procGetIconInfo        = sysProc(user32, "GetIconInfo")
-	procDestroyIconW       = sysProc(user32, "DestroyIcon")
 
 	procCoInitializeEx = sysProc(ole32, "CoInitializeEx")
 	procCoUninitialize = sysProc(ole32, "CoUninitialize")
@@ -160,7 +150,6 @@ var (
 	procGetDisplayConfigBufferSizes      = sysProc(user32, "GetDisplayConfigBufferSizes")
 	procQueryDisplayConfig               = sysProc(user32, "QueryDisplayConfig")
 	procDisplayConfigGetDeviceInfo       = sysProc(user32, "DisplayConfigGetDeviceInfo")
-	procWTSQuerySession                  = sysProc(wtsapi32, "WTSQuerySessionInformationW")
 	procPowerSettingRegisterNotification = sysProc(powrprof, "PowerSettingRegisterNotification")
 	procOpenInputDesktop                 = sysProc(user32, "OpenInputDesktop")
 	procCloseDesktop                     = sysProc(user32, "CloseDesktop")
@@ -170,7 +159,6 @@ var (
 const (
 	gwlStyle   = -16
 	gwlExStyle = -20
-	gwlpID     = -12
 
 	wsCaption = 0x00C00000
 	wsPopup   = 0x80000000
@@ -187,7 +175,6 @@ const (
 	swpNoActivate   = 0x0010
 	swpFrameChanged = 0x0020
 	swpNoOwnerZ     = 0x0200
-	swpShowWindow   = 0x0040
 
 	lwaAlpha = 0x00000002
 
@@ -203,17 +190,13 @@ const (
 
 	hcAction = 0
 
-	vkLeftButton   = 0x01
-	vkRightButton  = 0x02
-	vkMiddleButton = 0x04
+	vkLeftButton = 0x01
 
 	mdvEffDPI = 0
 
 	shgfiIcon         = 0x000000100
-	shgfiSmallIcon    = 0x000000001
 	shgfiLargeIcon    = 0x000000000
 	shgfiUseFileAttrs = 0x000000400
-	shgfiSysIconIndex = 0x000004000
 
 	fileAttributeNormal = 0x00000080
 
@@ -245,12 +228,7 @@ const (
 	esSystemRequired  = 0x00000001
 	esDisplayRequired = 0x00000002
 	esContinuous      = 0x80000000
-
-	pppWildcard = 1
-
-	statusCharging = 8
-
-	wmSettingChange = 0x001A
+	statusCharging    = 8
 )
 
 // hwndTopmost and hwndNoTopmost are the SetWindowPos insert-after
@@ -1011,16 +989,6 @@ func monitorForPixels(ms []screenMonitor, r winRect) int {
 		return -1
 	}
 	return order[0]
-}
-
-// overlapArea is the area two rectangles share, 0 when they do not meet.
-func overlapArea(a, b winRect) int64 {
-	w := int64(min(a.Right, b.Right) - max(a.Left, b.Left))
-	h := int64(min(a.Bottom, b.Bottom) - max(a.Top, b.Top))
-	if w <= 0 || h <= 0 {
-		return 0
-	}
-	return w * h
 }
 
 // StableDisplayID returns a display's persistent identity: a hash of the

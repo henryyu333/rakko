@@ -145,8 +145,7 @@ const (
 
 // QuotaSource describes the detected credential source for a quota tool.
 type QuotaSource struct {
-	Kind   QuotaSourceKind
-	Detail string
+	Kind QuotaSourceKind
 }
 
 // Quota is one tool's subscription quota at FetchedAt; Windows is empty

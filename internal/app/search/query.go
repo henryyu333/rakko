@@ -110,9 +110,6 @@ type Feature struct {
 	warm  sync.Once
 }
 
-// New is the search with the real index calls.
-func New(host Host) *Feature { return NewWithSeams(host, DefaultSeams()) }
-
 // NewWithSeams is New with the index and timer replaced, for a headless test.
 func NewWithSeams(host Host, seams Seams) *Feature {
 	return &Feature{host: host, seams: seams.withDefaults()}

@@ -34,7 +34,6 @@ const (
 	eConsole                = 0
 	deviceStateActive       = 0x1
 	vtLPWStr                = 31
-	vtUI4                   = 19
 )
 
 var (

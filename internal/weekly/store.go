@@ -89,13 +89,12 @@ const formatVersion = 1
 // Store is the report history for one data directory. It is safe for
 // concurrent use.
 type Store struct {
-	mu        sync.Mutex
-	dir       string
-	days      map[string]*Day
-	corrupt   bool
-	saveErr   error
-	dirty     bool
-	lastWrite time.Time
+	mu      sync.Mutex
+	dir     string
+	days    map[string]*Day
+	corrupt bool
+	saveErr error
+	dirty   bool
 }
 
 // Open loads dir/weekly.json. A missing file starts an empty history. A file
@@ -247,21 +246,14 @@ func (s *Store) Flush() error {
 	}
 	s.dirty = false
 	s.saveErr = nil
-	s.lastWrite = time.Now()
 	return nil
 }
 
-// MaybeFlush writes a dirty history at most once per interval. It reports
-// the save's error so the page can say the data is not on disk yet.
-func (s *Store) MaybeFlush(now time.Time, interval time.Duration) error {
+// MaybeFlush writes a dirty history to disk. It reports the save's error so
+// the page can say the data is not on disk yet.
+func (s *Store) MaybeFlush(_ time.Time, _ time.Duration) error {
 	s.mu.Lock()
 	due := s.dirty && !s.corrupt && s.dir != ""
-	if due && interval > 0 && !s.lastWrite.IsZero() && now.Sub(s.lastWrite) < interval {
-		due = false
-	}
-	if due {
-		s.lastWrite = now
-	}
 	s.mu.Unlock()
 	if !due {
 		return nil

@@ -474,7 +474,6 @@ func nePlayVerdict(tierA, haveClock, clockPlaying, audioPlaying bool) neEvidence
 type nePending struct {
 	want bool
 	at   time.Time
-	done bool
 }
 
 // neVerdict is what a pending command's confirmation says.

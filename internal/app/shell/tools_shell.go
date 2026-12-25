@@ -13,9 +13,7 @@ import (
 	"rakko/internal/app/tools"
 	"rakko/internal/platform"
 	"rakko/internal/settings"
-	"rakko/internal/sysmon"
 	"rakko/internal/weekly"
-	"rakko/locales"
 )
 
 // playerFeature is the feature behind the tool widgets, created on first use.
@@ -252,15 +250,6 @@ func (a *rakko) weeklyEvent(kind weekly.EventKind) {
 	if a.weekly != nil {
 		a.weekly.AddEvent(kind, time.Now())
 	}
-}
-
-// sysmon's live data for the settings page and the popover.
-func (a *rakko) sysmonSnapshot() (sysmon.Snapshot, sysmon.History) {
-	return a.playerFeature().SysMon().Snapshot()
-}
-
-func (a *rakko) sysmonCardTitle(l locales.Messages) string {
-	return a.playerFeature().SysMon().CardTitle(l)
 }
 
 // timerWingsShown reports whether the countdown's wings are the shape to

@@ -20,9 +20,6 @@ type Feature struct {
 	view  *appViewState
 }
 
-// New is the feature with the real OS seams.
-func New(host Host) *Feature { return NewWithSeams(host, DefaultSeams()) }
-
 // NewWithSeams is New with OS calls replaced, for a headless test.
 func NewWithSeams(host Host, seams Seams) *Feature {
 	return &Feature{host: host, seams: seams.withDefaults()}

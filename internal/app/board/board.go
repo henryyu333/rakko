@@ -65,7 +65,6 @@ var (
 	boardFocusSymbol    = icons.Symbol(`<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>`)
 	boardLaserSymbol    = icons.Symbol(`<path d="M9 15 4 20"/><circle cx="15" cy="9" r="3"/><path d="M15 2v2M15 14v2M22 9h-2M10 9H8"/>`)
 	boardExportSymbol   = icons.Symbol(`<path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5"/>`)
-	boardWheelSymbol    = icons.Symbol(`<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>`)
 
 	boardAlignLeftSymbol   = icons.Symbol(`<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>`)
 	boardAlignCenterSymbol = icons.Symbol(`<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>`)
@@ -115,7 +114,6 @@ type Feature struct {
 	boards            []doc.BoardInfo
 	renaming          bool
 	renameDraft       string
-	renameBoot        bool
 	confirmDelete     bool
 	confirmPageDelete bool
 
@@ -142,15 +140,11 @@ type Feature struct {
 	miniDrag          bool
 	renamingPage      bool
 	renamePageDraft   string
-	renamePageBoot    bool
 	ctxPt             geo.Vec
 	hoverScreenPt     geo.Vec
 	radialOn          bool
 	radialPt          geo.Vec
-	wasMenuOpen       bool
 	canvasFocus       bool
-	editKey           int
-	lastEditing       doc.ID
 	t0                time.Time
 	bitmaps           map[doc.ID]*ui.Bitmap
 
@@ -406,10 +400,6 @@ func (b *Feature) pickImage() {
 		offset := float64(i * 24)
 		b.insertImageFile(p, geo.V(at.X+offset, at.Y+offset))
 	}
-}
-
-func (b *Feature) pasteImage(formats []transfer.Format) bool {
-	return b.pasteImageAt(formats, nil)
 }
 
 func (b *Feature) pasteImageAt(formats []transfer.Format, pagePt *geo.Vec) bool {
@@ -775,7 +765,6 @@ func (b *Feature) startRename() {
 	}
 	b.renaming = true
 	b.renameDraft = b.ed.Doc.Name
-	b.renameBoot = false
 	b.canvasFocus = false
 	b.invalidate()
 }
@@ -786,7 +775,6 @@ func (b *Feature) commitRename() {
 	}
 	name := strings.TrimSpace(b.renameDraft)
 	b.renaming = false
-	b.renameBoot = false
 	b.canvasFocus = false
 	if name != "" && b.ed != nil && name != b.ed.Doc.Name {
 		b.ed.SetName(name)
@@ -798,7 +786,6 @@ func (b *Feature) commitRename() {
 
 func (b *Feature) cancelRename() {
 	b.renaming = false
-	b.renameBoot = false
 	b.canvasFocus = false
 	b.invalidate()
 }
@@ -845,7 +832,6 @@ func (b *Feature) startPageRename() {
 	}
 	b.renamingPage = true
 	b.renamePageDraft = b.pageTitle(b.host.Loc(), pg)
-	b.renamePageBoot = false
 	b.canvasFocus = false
 	b.invalidate()
 }
@@ -856,7 +842,6 @@ func (b *Feature) commitPageRename() {
 	}
 	name := strings.TrimSpace(b.renamePageDraft)
 	b.renamingPage = false
-	b.renamePageBoot = false
 	b.canvasFocus = false
 	if name != "" && b.ed != nil {
 		b.ed.RenamePage(b.ed.Page, name)
@@ -866,7 +851,6 @@ func (b *Feature) commitPageRename() {
 
 func (b *Feature) cancelPageRename() {
 	b.renamingPage = false
-	b.renamePageBoot = false
 	b.canvasFocus = false
 	b.invalidate()
 }

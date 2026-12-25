@@ -44,12 +44,6 @@ func (f *Feature) bumpSheet() {
 	f.sheetRev.Set(f.sheetRev.Peek() + 1)
 }
 
-// SheetRevision publishes the permission card's state to retained views.
-func (f *Feature) SheetRevision() *ui.Signal[int] {
-	f.ensureSheetSignals()
-	return f.sheetRev
-}
-
 // New is the feature with the real OS seams.
 func New(host Host) *Feature { return NewWithSeams(host, DefaultSeams()) }
 

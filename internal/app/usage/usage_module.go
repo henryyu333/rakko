@@ -152,7 +152,6 @@ type Feature struct {
 	scanDone           atomic.Int64
 	scanTotal          atomic.Int64
 	localBusy          bool
-	scanned            bool      // a local pass finished at least once (errors count)
 	localErr           error     // last local scan/summary error, nil after success
 	localAt            time.Time // last successful local refresh (drives 「N 前更新」)
 	lastLocal          time.Time // last local refresh attempt (schedules the next)
@@ -163,7 +162,6 @@ type Feature struct {
 	wasVisible         bool
 	hoverTool          aiusage.Tool // the quota card under the pointer this frame
 	hoverCol           int          // 0 or 1 in wide grid, so popover avoids covering it
-	lastHoverCol       int
 	lastInteractivePop bool
 	popHovered         bool
 
@@ -614,7 +612,6 @@ func (f *Feature) gotLocal(sum aiusage.Summary, unreadable []aiusage.Tool, r aiu
 		return // retired by stopWork or a page/settings change while in flight
 	}
 	f.localBusy = false
-	f.scanned = true
 	f.localErr = err
 	if err == nil {
 		sum.Range = r

@@ -26,8 +26,6 @@ func (a *rakko) clipboardFeature() *appclipboard.Feature {
 // clipboardModule is the monitor tick for the recorder.
 type clipboardModule struct{ host *rakko }
 
-func (clipboardModule) live() bool { return false }
-
 func (m clipboardModule) tick(now time.Time) {
 	if m.host.clip != nil {
 		m.host.clip.Tick(now)

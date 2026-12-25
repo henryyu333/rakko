@@ -11,7 +11,6 @@ import (
 
 // NSApplicationActivationOptions, as NSRunningApplication expects them.
 const (
-	nsApplicationActivateAllWindows        = 1 << 0
 	nsApplicationActivateIgnoringOtherApps = 1 << 1
 )
 

@@ -415,7 +415,7 @@ func (a *rakko) buildPageStack(geom *ui.Memo[panelGeom]) {
 					left := a.tabOutShift * (1 - min(t/tabOutShare, 1))
 					return s.Of(s.Position(s.Absolute), s.Top(0), s.Left(left), s.Width(pageBoxW(p)), s.Height(pageBodyHeight(p)), s.Opacity(op))
 				})).IgnoreInput(true).AccessHidden(true)
-				frame.Children(func() { a.buildPageBlock(p, false, opRef(geom, p)) })
+				frame.Children(func() { a.buildPageBlock(p, false) })
 			})
 		})
 
@@ -441,7 +441,7 @@ func (a *rakko) buildPageStack(geom *ui.Memo[panelGeom]) {
 				shift := tabShift * dir * (1 - inK)
 				return s.Of(s.Position(s.Absolute), s.Top(0), s.Left(shift), s.Width(pageBoxW(p)), s.Height(pageBodyHeight(p)), s.Opacity(op))
 			}))
-			frame.Children(func() { a.buildPageBlock(p, true, opRef(geom, p)) })
+			frame.Children(func() { a.buildPageBlock(p, true) })
 		})
 		// A plain box takes the hit chain in the switch's first phase so the
 		// unseen outgoing/incoming pictures cannot take clicks.
@@ -505,23 +505,6 @@ func (a *rakko) observePageBlocks(g panelGeom) {
 	}
 }
 
-type opRefFn func() (opacity, left float32)
-
-func opRef(geom *ui.Memo[panelGeom], p panelPage) opRefFn {
-	return func() (float32, float32) {
-		g := geom.Get()
-		if g.tabPhase >= 1 {
-			return 1, 0
-		}
-		_, inK := switchOpacities(g.tabPhase)
-		dir := g.tabDir
-		if dir == 0 {
-			dir = 1
-		}
-		return inK, tabShift * dir * (1 - inK)
-	}
-}
-
 type pageContentKey interface {
 	contentKey() string
 }
@@ -541,8 +524,7 @@ func (a *rakko) mountPageBody(p panelPage, live bool) {
 	p.body(false, live)
 }
 
-func (a *rakko) buildPageBlock(p panelPage, live bool, op opRefFn) {
-	_ = op
+func (a *rakko) buildPageBlock(p panelPage, live bool) {
 	block := ui.Column().Key("block").Style(s.Dynamic(func() s.Attr {
 		_ = a.panelEpoch.Get()
 		return s.Of(s.Width(pageBoxW(p)), s.Height(pageBodyHeight(p)))
@@ -584,9 +566,6 @@ func (a *rakko) buildPageActions(p panelPage, live bool) {
 // clock. The chip set is rebuilt only when the set of activities changes;
 // its measurements are committed after layout as before.
 func (a *rakko) buildBandRow() {
-	if a.bandBuilt() {
-		// The band is only mounted once per expanded stage.
-	}
 	row := ui.Row().Key("band").Style(s.Height(bandH), s.Width(s.Fill), s.Padding(0, sheetPadX, 0, sheetPadX), s.Align(s.Center))
 	var hits []ui.Element
 	addHit := func(e ui.Element) { hits = append(hits, e) }
@@ -635,8 +614,6 @@ func (a *rakko) buildBandRow() {
 	})
 	ui.AfterFrame(func() { a.bandMeasure(row.Bounds(), hits) })
 }
-
-func (a *rakko) bandBuilt() bool { return false }
 
 func (a *rakko) bandSignature() string {
 	acts := a.liveActivities()
@@ -762,9 +739,7 @@ func (a *rakko) buildPanelPeek(geom *ui.Memo[panelGeom]) {
 func (a *rakko) buildPeekKind(geom *ui.Memo[panelGeom], kind peekKind) {
 	g := geom.Peek()
 	now := ui.Current().Now()
-	_ = a.panelOver
 	folding := a.panelD.peekFolding
-	_ = g
 	switch kind {
 	case peekCapsule:
 		a.buildCapsuleView(geom)
@@ -915,7 +890,6 @@ func (a *rakko) peekClip(geom *ui.Memo[panelGeom], key string, center bool, chil
 func (a *rakko) buildCapsuleView(geom *ui.Memo[panelGeom]) {
 	c := ui.Current()
 	f := &a.fb
-	_ = c
 	f.arm(c.Now())
 	cw, ch := a.capsuleSize()
 	col := f.color()
@@ -937,8 +911,6 @@ func (a *rakko) buildCapsuleView(geom *ui.Memo[panelGeom]) {
 				rowH, justify = ch, s.Center
 			}
 			body := ui.Column().Key("fb-body").Style(s.Width(cw), s.Height(ch), s.Justify(justify))
-			bodyChildren := func() {}
-			_ = bodyChildren
 			body.Children(func() {
 				row := ui.Row().Key("fb-msg").Style(s.Height(rowH), s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(fbGap))
 				row.Children(func() {
@@ -961,13 +933,6 @@ func (a *rakko) buildCapsuleView(geom *ui.Memo[panelGeom]) {
 		})
 	})
 	box.OnClick(func() { a.show(false) })
-}
-
-// buildPeekBodyOpacity is a small helper for peek opacity bindings.
-func peekKFn(geom *ui.Memo[panelGeom]) func() float32 {
-	return func() float32 {
-		return min(max(geom.Get().peekK, 0), 1)
-	}
 }
 
 // schedulePanelStatusWake arms one wake for the status pill's fade/expiry.

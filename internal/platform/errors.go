@@ -14,8 +14,6 @@ var (
 	ErrPermission = errors.New("platform: permission denied")
 	// ErrNameTooLong means the name exceeds the filesystem's limit.
 	ErrNameTooLong = errors.New("platform: name too long")
-	// ErrNotDirectory means a path component is not a directory.
-	ErrNotDirectory = errors.New("platform: not a directory")
 	// ErrHEIFExtensionMissing means the Windows build cannot open a HEIC
 	// image at all: the HEIF Image Extensions that register its decoder and
 	// encoder are not installed.

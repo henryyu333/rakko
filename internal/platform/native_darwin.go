@@ -65,7 +65,6 @@ var (
 
 	// Typed variants for arguments/returns that travel in floating-point
 	// registers (RegisterFunc, not raw SyscallN).
-	msgSetSize func(obj id, sel objc.SEL, s NSSize)
 
 	// msgSetRectBool sends setFrame:display: — an NSRect plus a BOOL.
 	msgSetRectBool func(obj id, sel objc.SEL, r NSRect, display bool)
@@ -88,12 +87,6 @@ var (
 	// msgRect reads NSRect-returning selectors (frame, auxiliaryTopLeftArea,
 	// auxiliaryTopRightArea); the struct return needs RegisterFunc too.
 	msgRect func(id, objc.SEL) NSRect
-
-	// msgInitRect allocates an object with an NSRect (initWithFrame:);
-	// msgSetFloat sends a double argument (a layer's cornerRadius).
-	msgInitRect func(obj id, sel objc.SEL, r NSRect) id
-	msgSetRect  func(obj id, sel objc.SEL, r NSRect) id
-	msgSetFloat func(obj id, sel objc.SEL, v float64) id
 
 	// msgFirstRectForRange calls a text input client's
 	// firstRectForCharacterRange:actualRange: — the screen rect IME
@@ -211,13 +204,9 @@ func load() {
 		var copySymbol func(dst *id, src uintptr, size uintptr) uintptr
 		purego.RegisterLibFunc(&copySymbol, purego.RTLD_DEFAULT, "memcpy")
 		copySymbol(&dragBoardName, address, unsafe.Sizeof(dragBoardName))
-		purego.RegisterFunc(&msgSetSize, msgSendAddr)
 		purego.RegisterFunc(&msgSetRectBool, msgSendAddr)
 		purego.RegisterFunc(&msgSetPoint, msgSendAddr)
 		purego.RegisterFunc(&msgFirstRectForRange, msgSendAddr)
-		purego.RegisterFunc(&msgInitRect, msgSendAddr)
-		purego.RegisterFunc(&msgSetRect, msgSendAddr)
-		purego.RegisterFunc(&msgSetFloat, msgSendAddr)
 		purego.RegisterLibFunc(&cgEventSourceButtonState, libCG, "CGEventSourceButtonState")
 		purego.RegisterLibFunc(&cgDisplayIsAsleep, libCG, "CGDisplayIsAsleep")
 		purego.RegisterLibFunc(&classReplaceMethod, libObjC, "class_replaceMethod")

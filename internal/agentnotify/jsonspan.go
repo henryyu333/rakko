@@ -20,10 +20,6 @@ type jkind byte
 const (
 	jObject jkind = 'o'
 	jArray  jkind = 'a'
-	jString jkind = 's'
-	jNumber jkind = 'n'
-	jBool   jkind = 'b'
-	jNull   jkind = 'z'
 )
 
 // jnode is one JSON value and the bytes it occupies.
@@ -34,14 +30,12 @@ type jnode struct {
 	members []jmember
 	// for arrays: items in file order.
 	items []*jnode
-	// for strings: the decoded text.
-	text string
 }
 
 type jmember struct {
-	key              string
-	keyStart, keyEnd int
-	value            *jnode
+	key      string
+	keyStart int
+	value    *jnode
 }
 
 // lookup returns the member value and its index, or nil and -1.
@@ -107,25 +101,24 @@ func (p *jparser) value(depth int) (*jnode, error) {
 		return p.array(depth)
 	case c == '"':
 		start := p.i
-		text, err := p.str()
-		if err != nil {
+		if _, err := p.str(); err != nil {
 			return nil, err
 		}
-		return &jnode{kind: jString, start: start, end: p.i, text: text}, nil
+		return &jnode{start: start, end: p.i}, nil
 	case c == '-' || (c >= '0' && c <= '9'):
 		return p.number()
 	case bytes.HasPrefix(p.src[p.i:], []byte("true")):
 		start := p.i
 		p.i += 4
-		return &jnode{kind: jBool, start: start, end: p.i, text: "true"}, nil
+		return &jnode{start: start, end: p.i}, nil
 	case bytes.HasPrefix(p.src[p.i:], []byte("false")):
 		start := p.i
 		p.i += 5
-		return &jnode{kind: jBool, start: start, end: p.i, text: "false"}, nil
+		return &jnode{start: start, end: p.i}, nil
 	case bytes.HasPrefix(p.src[p.i:], []byte("null")):
 		start := p.i
 		p.i += 4
-		return &jnode{kind: jNull, start: start, end: p.i}, nil
+		return &jnode{start: start, end: p.i}, nil
 	}
 	return nil, p.errf("unexpected %q", p.src[p.i])
 }
@@ -169,7 +162,7 @@ func (p *jparser) number() (*jnode, error) {
 			p.i++
 		}
 	}
-	return &jnode{kind: jNumber, start: start, end: p.i}, nil
+	return &jnode{start: start, end: p.i}, nil
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
@@ -216,7 +209,6 @@ func (p *jparser) object(depth int) (*jnode, error) {
 		if err != nil {
 			return nil, err
 		}
-		keyEnd := p.i
 		p.skipSpace()
 		if p.i >= len(p.src) || p.src[p.i] != ':' {
 			return nil, p.errf("':' expected")
@@ -227,7 +219,7 @@ func (p *jparser) object(depth int) (*jnode, error) {
 		if err != nil {
 			return nil, err
 		}
-		n.members = append(n.members, jmember{key: key, keyStart: keyStart, keyEnd: keyEnd, value: val})
+		n.members = append(n.members, jmember{key: key, keyStart: keyStart, value: val})
 		p.skipSpace()
 		if p.i >= len(p.src) {
 			return nil, p.errf("unterminated object")

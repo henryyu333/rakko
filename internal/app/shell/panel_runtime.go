@@ -218,12 +218,6 @@ func (a *rakko) panelCloseFadeK(now time.Time) float32 {
 	return 0
 }
 
-func (a *rakko) panelOpenKAt(c *ui.Context) float32 {
-	now := c.Now()
-	_ = now
-	return a.panelCh.open.get()
-}
-
 // livePeekKind reports whether kind draws a live activity.
 func livePeekKind(kind peekKind) bool {
 	return kind == peekLiveWings || kind == peekLiveCapsule
@@ -776,7 +770,6 @@ func (a *rakko) computePanelGeom(c *ui.Context) panelGeom {
 	if a.peeking || a.appsOn() || d.capsule || d.liveUp || d.alarmUp || d.sysmonUp {
 		peekTarget = 1
 	}
-	_ = peekTarget
 
 	nativeGlass := a.usesNativeNotchGlass()
 	nativePanelShell := nativeGlass && !a.snap.panel && !a.snap.drawn

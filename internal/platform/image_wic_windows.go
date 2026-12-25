@@ -22,19 +22,13 @@ import (
 
 // WIC identifiers (wincodec.h).
 var (
-	wiCLSIDWICImagingFactory    = wiParseGUID("cacaf262-9370-4615-a13b-9f5539da4c0a")
-	wiIIDWICImagingFactory      = wiParseGUID("ec5ec8a9-c395-4314-9c77-54d7a935ff70")
-	wiIIDWICBitmapFrameDecode   = wiParseGUID("3b16811b-6a43-4ec9-a813-3d930c13b940")
-	wiIIDWICFormatConverter     = wiParseGUID("00000301-a8f2-4877-ba0a-fd2b6645fb94")
-	wiIIDWICStream              = wiParseGUID("135ff860-22b7-4ddf-b0f6-218f4f299a43")
-	wiIIDWICBitmapEncoder       = wiParseGUID("00000103-a8f2-4877-ba0a-fd2b6645fb94")
-	wiIIDWICBitmapFrameEncode   = wiParseGUID("00000105-a8f2-4877-ba0a-fd2b6645fb94")
-	wiIIDWICMetadataQueryReader = wiParseGUID("30989668-e1c9-4597-b395-458eedb808df")
-	wiGUIDPixelBGRA             = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc90f")
-	wiGUIDPixelPBGRA            = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc910")
-	wiGUIDPixel24BGR            = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc90c")
-	wiGUIDPixel32BGR            = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc90e")
-	wiGUIDContainerHeif         = wiParseGUID("e1e62521-6787-405b-a339-500715b5763f")
+	wiCLSIDWICImagingFactory = wiParseGUID("cacaf262-9370-4615-a13b-9f5539da4c0a")
+	wiIIDWICImagingFactory   = wiParseGUID("ec5ec8a9-c395-4314-9c77-54d7a935ff70")
+	wiGUIDPixelBGRA          = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc90f")
+	wiGUIDPixelPBGRA         = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc910")
+	wiGUIDPixel24BGR         = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc90c")
+	wiGUIDPixel32BGR         = wiParseGUID("6fddc324-4e03-4bfe-b185-3d77768dc90e")
+	wiGUIDContainerHeif      = wiParseGUID("e1e62521-6787-405b-a339-500715b5763f")
 )
 
 // wiCLSCTXInProcServer: WIC's codecs live in-process.

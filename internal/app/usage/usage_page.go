@@ -103,10 +103,10 @@ func (f *Feature) bumpHover() {
 // clearHover drops the card under the pointer when the pointer leaves the
 // page, so a retained hover detail cannot outlive it.
 func (f *Feature) clearHover() {
-	if f.hoverTool == "" && f.hoverCol == 0 && f.lastHoverCol == 0 && !f.lastInteractivePop && !f.popHovered {
+	if f.hoverTool == "" && f.hoverCol == 0 && !f.lastInteractivePop && !f.popHovered {
 		return
 	}
-	f.hoverTool, f.hoverCol, f.lastHoverCol = "", 0, 0
+	f.hoverTool, f.hoverCol = "", 0
 	f.lastInteractivePop, f.popHovered = false, false
 	f.bumpHover()
 }
@@ -631,7 +631,7 @@ func (f *Feature) updateHover(root ui.Element, cards map[aiusage.Tool]ui.Element
 			continue
 		}
 		changed := f.hoverTool != t || f.hoverCol != cols[t]
-		f.hoverTool, f.hoverCol, f.lastHoverCol = t, cols[t], cols[t]
+		f.hoverTool, f.hoverCol = t, cols[t]
 		f.popHovered = false
 		q, _ := f.QuotaShown(t)
 		f.lastInteractivePop = t == aiusage.ToolCodex && q.ResetCredits != nil && q.ResetCredits.Count > 0

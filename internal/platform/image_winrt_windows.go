@@ -68,14 +68,10 @@ func wiParseGUID(s string) wiGUID {
 }
 
 var (
-	wiIIDUnknown     = wiParseGUID("00000000-0000-0000-c000-000000000046")
-	wiIIDInspectable = wiParseGUID("af86e2e0-b12d-4c6a-9c5a-d7aa65101e90")
 	// wiIIDAsyncInfo is the interface an async operation answers beside
 	// itself; Status and ErrorCode live there, not in the operation's own
 	// vtable.
 	wiIIDAsyncInfo = wiParseGUID("00000036-0000-0000-c000-000000000046")
-	// wiIIDAgileObject lets a local object be used from any apartment.
-	wiIIDAgileObject = wiParseGUID("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90")
 )
 
 // Failed reports whether a COM call returned an error code.
@@ -114,9 +110,6 @@ func wiInvoke(obj uintptr, index int, args ...uintptr) uintptr {
 	return r
 }
 
-// wiAddRef and wiRelease are IUnknown::AddRef / Release.
-func wiAddRef(obj uintptr) { wiInvoke(obj, 1) }
-
 // wiRelease drops one reference to a COM object.
 func wiRelease(obj uintptr) {
 	if obj != 0 {
@@ -131,9 +124,9 @@ func wiQueryInterface(obj uintptr, iid *wiGUID, out *uintptr) uintptr {
 
 // The system libraries, resolved on first use.
 var (
-	wiCombase, wiOle32, wiUser32 lazyDLL
-	wiOnce                       sync.Once
-	wiProcs                      wiProcsT
+	wiCombase, wiOle32 lazyDLL
+	wiOnce             sync.Once
+	wiProcs            wiProcsT
 )
 
 type lazyDLL struct {
@@ -157,15 +150,12 @@ type wiProcsT struct {
 	roInitialize, roUninitialize, roGetActivationFactory, roActivateInstance *windows.LazyProc
 	windowsCreateString, windowsDeleteString, windowsGetStringRawBuffer      *windows.LazyProc
 	coCreateInstance                                                         *windows.LazyProc
-	createRandomAccessStreamOverStream                                       *windows.LazyProc
-	shCreateStreamOnFileEx                                                   *windows.LazyProc
 }
 
 func wiLoad() {
 	wiOnce.Do(func() {
 		wiCombase.dll = windows.NewLazySystemDLL("combase.dll")
 		wiOle32.dll = windows.NewLazySystemDLL("ole32.dll")
-		wiUser32.dll = windows.NewLazySystemDLL("user32.dll")
 		wiProcs = wiProcsT{
 			roInitialize:           wiCombase.p("RoInitialize"),
 			roUninitialize:         wiCombase.p("RoUninitialize"),
@@ -270,7 +260,6 @@ func wiActivate(class string) (uintptr, error) {
 
 // IAsyncInfo status values.
 const (
-	wiAsyncStarted   = 0
 	wiAsyncCompleted = 1
 	wiAsyncCanceled  = 2
 	wiAsyncError     = 3

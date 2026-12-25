@@ -33,8 +33,6 @@ func (a *rakko) startScreenOCR() { a.captureFeature().StartScreenOCR() }
 // captureModule is the monitor tick for the background OCR index.
 type captureModule struct{ host *rakko }
 
-func (captureModule) live() bool { return false }
-
 func (m captureModule) tick(now time.Time) {
 	m.host.captureFeature().TickOCR(now)
 }

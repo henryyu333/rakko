@@ -24,12 +24,10 @@ type BatteryInfo struct {
 	Present  bool
 	Percent  int
 	Charging bool
-	External bool
 }
 
 // ProcEntry is one process ranked by CPU or memory usage.
 type ProcEntry struct {
-	PID        int32
 	Name       string
 	CPUPercent float64
 	MemBytes   uint64
@@ -45,7 +43,6 @@ type RawProc struct {
 
 // Snapshot is one sampled frame ready for cards, wings, and the detail popover.
 type Snapshot struct {
-	At time.Time
 	// Ready says at least one metric could be read; the per-metric flags
 	// say which ones, so a failed counter draws "--" without blanking the
 	// rest of the card.
@@ -139,22 +136,10 @@ func NewSampler(reader RawReader) *Sampler {
 	}
 }
 
-// Reset clears differential baselines while preserving nothing stale across sleep.
-func (s *Sampler) Reset() {
-	s.hasPrev = false
-	s.prevAt = time.Time{}
-	s.hasCPU = false
-	s.hasNet = false
-	s.hasDiskIO = false
-	clear(s.prevProcs)
-	s.prevProcsAt = time.Time{}
-	s.procsStale = true
-}
-
 // Sample captures a new Snapshot at now and appends to the 60-point history.
 func (s *Sampler) Sample(now time.Time, wantProcs bool, batt BatteryInfo) Snapshot {
 	if s.reader == nil {
-		return Snapshot{At: now, Battery: batt}
+		return Snapshot{Battery: batt}
 	}
 
 	var dt time.Duration
@@ -176,7 +161,6 @@ func (s *Sampler) Sample(now time.Time, wantProcs bool, batt BatteryInfo) Snapsh
 	}
 
 	snap := Snapshot{
-		At:      now,
 		Battery: batt,
 	}
 
@@ -335,7 +319,6 @@ func (s *Sampler) rankProcs(raw []RawProc, dt time.Duration, validDelta bool) (t
 			}
 		}
 		entries = append(entries, ProcEntry{
-			PID:        p.PID,
 			Name:       name,
 			CPUPercent: max(0, cpuPct),
 			MemBytes:   p.MemBytes,
@@ -394,11 +377,6 @@ func (s *Sampler) History() History {
 		NetDown: slices.Clone(s.downHist),
 		NetUp:   slices.Clone(s.upHist),
 	}
-}
-
-// Last returns the most recent snapshot.
-func (s *Sampler) Last() Snapshot {
-	return s.last
 }
 
 func appendRingFloat32(buf []float32, v float32) []float32 {

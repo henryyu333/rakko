@@ -99,10 +99,7 @@ func (w AppWindow) Settable() (move, resize bool) {
 	if !w.Valid() {
 		return false, false
 	}
-	const (
-		wsCaption    = 0x00C00000
-		wsThickFrame = 0x00040000
-	)
+	const wsThickFrame = 0x00040000
 	style := getWindowLong(w.handle, gwlStyle)
 	move = true
 	resize = style&wsThickFrame != 0

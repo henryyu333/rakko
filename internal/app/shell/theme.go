@@ -21,72 +21,44 @@ import (
 // Colours. The values the Settings and Rename windows share come from
 // internal/theme; the app's own pages keep reading them unqualified.
 var (
-	accent   = theme.Accent
-	ink      = theme.Ink
-	ink2     = theme.Ink2
-	ink3     = theme.Ink3
-	danger   = theme.Danger
-	success  = theme.Success
-	accent16 = accent.Alpha(0.16) // 网格选中底
-	accent24 = theme.Accent24     // 列表选中底
+	accent  = theme.Accent
+	ink     = theme.Ink
+	ink2    = theme.Ink2
+	ink3    = theme.Ink3
+	danger  = theme.Danger
+	success = theme.Success
 )
 
 // The panel's own colours, plus the inks and state colours every page uses.
 var (
-	fill1    = theme.Fill1    // 悬停底、搜索框、卡片底
-	fill2    = theme.Fill2    // 激活胶囊、按钮悬停、分隔线
-	fill3    = theme.Fill3    // 进度条与音量条轨道
-	progress = theme.Progress // 进度条已播部分
-	warning  = theme.Warning  // 进行中、5 小时额度、节奏告警
+	fill1   = theme.Fill1   // 悬停底、搜索框、卡片底
+	fill2   = theme.Fill2   // 激活胶囊、按钮悬停、分隔线
+	fill3   = theme.Fill3   // 进度条与音量条轨道
+	warning = theme.Warning // 进行中、5 小时额度、节奏告警
 
-	// Surfaces outside the pure-black shell: raised cards over it, the ⊖
-	// badge, and the glyph knockout inside a coloured dot.
-	surface      = s.Hex("#000000")   // 外壳、固定项、篮子
-	surfaceRaise = theme.SurfaceRaise // 悬停明细、目录卡片、格式角标
-	surfaceBadge = s.Hex("#3A3A3C")   // ⊖ 移除角标
-	knockout     = s.Hex("#000000")   // 彩色圆点上的字
+	surface = s.Hex("#000000") // 外壳、固定项、篮子
 )
 
 // Corner radii, in points.
 const (
 	rPage = 24 // 页面外壳底角
-	rCard = 14 // 卡片、投放区、明细浮层
 	rTile = 12 // 托盘格子
-	rRow  = 8  // 列表行、搜索框
-	rPill = 11 // 22pt 胶囊
 )
 
 // Spacing, in points.
 const (
-	padX        = 12 // 外壳左右内边距
-	padBottom   = 12 // 外壳底边
-	bodyGap     = 6  // 顶栏到内容区
-	cardGap     = 6  // 卡片之间的间距
-	gapGrid     = 4  // 托盘格子、页面图标之间的间距
-	bodyActions = 22 // 页面在内容区顶部的动作行
-	actionsGap  = 4  // 动作行到页面内容
-)
-
-// Type sizes, in points (HIG: macOS body 13, small 11, footnote 10; no thin
-// weights, 9pt floor).
-const (
-	typeTitle   = 15             // 正在播放页的歌名
-	typeBody    = theme.TypeBody // 正文、行文字
-	typeCallout = 12             // 动作卡标题、剪贴板正文
-	typeSub     = 11             // 小标题、胶囊、返回行
-	typeFoot    = 10.5           // 格子文件名、来源 · 时间
-	typeMini    = 10             // 计数、单位
-	typeMicro   = 9              // 图表标签
+	padX       = 12 // 外壳左右内边距
+	padBottom  = 12 // 外壳底边
+	bodyGap    = 6  // 顶栏到内容区
+	gapGrid    = 4  // 托盘格子、页面图标之间的间距
+	actionsGap = 4  // 动作行到页面内容
 )
 
 // Durations, in seconds of wall clock.
 const (
-	durTab       = 240 * time.Millisecond // 切页：胶囊滑动、旧页淡出后新页淡入
 	durClose     = 220 * time.Millisecond // 收起外壳
-	durCloseFade = 120 * time.Millisecond // 收起时内容先淡出
 	durPeek      = 160 * time.Millisecond // 探头形态之间
 	durCapsule   = 380 * time.Millisecond // 完成胶囊长出
-	durSettle    = 300 * time.Millisecond // 松手吸附
 	durLongPress = 500 * time.Millisecond // 长按进入编辑
 	durFade      = 150 * time.Millisecond // 减少动态效果时唯一保留的淡入淡出
 	durToast     = 2500 * time.Millisecond
@@ -105,7 +77,6 @@ var (
 	closeSpring   = ui.Animation{Spring: ui.SpringOptions{Duration: durClose, Bounce: 0}}
 	peekSpring    = ui.Animation{Spring: ui.SpringOptions{Duration: durPeek, Bounce: 0.15}}
 	retractSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0}}
-	shakeSpring   = ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0}}
 	fadeAnimation = ui.Animation{Duration: durFade, Ease: ui.EaseOut}
 	// focusDropAnim carries the island's search drop between its own row and
 	// the row below the menu bar: 33pt on a bare screen, and it has to travel
@@ -152,10 +123,3 @@ func fadeOr(a ui.Animation) ui.Animation {
 	}
 	return a
 }
-
-// Symbols the pages share.
-var (
-	checkSymbol    = symbol(`<path d="M5 12.5l4.5 4.5L19 7.5"/>`)
-	warnSymbol     = symbol(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5v.1"/>`)
-	downloadSymbol = symbol(`<path d="M12 4v10m-4-4 4 4 4-4M5 19h14"/>`)
-)

@@ -19,7 +19,6 @@ import (
 // OCR identifiers (windows.media.ocr.h, windows.globalization.h).
 var (
 	wiIIDOcrEngineStatics              = wiParseGUID("5bffa85a-3384-3540-9940-699120d428a8")
-	wiIIDOcrEngine                     = wiParseGUID("5a14bc41-5b76-3140-b680-8825562683ac")
 	wiIIDOcrResult                     = wiParseGUID("9bd235b2-175b-3d6a-92e2-388c206e2f63")
 	wiIIDOcrLine                       = wiParseGUID("0043a16f-e31f-3a24-899c-d444bd088124")
 	wiIIDBitmapDecoderStatics          = wiParseGUID("438ccb26-bcef-4e95-bad6-23a822e58d01")

@@ -477,54 +477,6 @@ func (f *Feature) captureKey(k ui.KeyEvent) bool {
 	return true
 }
 
-// ShortcutCaptureInput is the recorder: Esc cancels, Delete clears, and a
-// named key saves its combination — with Control, Option or Command at
-// once, alone or with Shift only after the row asks first for a key that
-// types text.
-func (f *Feature) ShortcutCaptureInput(ev ui.InputEvent) bool {
-	if f.recording == ShortcutNone {
-		return false
-	}
-	switch ev.Kind {
-	case ui.InputKeyDown:
-	case ui.InputText, ui.InputCompose:
-		return true
-	case ui.InputPointerDown:
-		// The recording row's × clears the shortcut; a click anywhere else
-		// cancels, as Esc does.
-		b := f.clearBtn.Bounds()
-		if b.W > 0 && ev.X >= b.X && ev.X <= b.X+b.W && ev.Y >= b.Y && ev.Y <= b.Y+b.H {
-			f.FinishShortcut("")
-			return true
-		}
-		f.CancelShortcutRecording()
-		return true
-	default:
-		return false
-	}
-	switch ev.Key {
-	case ui.KeyEscape:
-		f.CancelShortcutRecording()
-		return true
-	case ui.KeyBackspace, ui.KeyDelete:
-		f.FinishShortcut("")
-		return true
-	}
-	acc, ok := ShortcutAccelerator(ev.Mods, ev.Key)
-	if !ok {
-		return true
-	}
-	if ShortcutNeedsConfirm(ev.Mods, ev.Key) {
-		f.ensureSignals()
-		f.confirm = &shortcutConfirmation{kind: f.recording, acc: acc}
-		f.syncConfirm()
-		f.repaint()
-		return true
-	}
-	f.FinishShortcut(acc)
-	return true
-}
-
 // confirmShortcut saves the combination the row is asking about.
 func (f *Feature) ConfirmShortcut() {
 	c := f.confirm

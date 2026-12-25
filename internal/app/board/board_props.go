@@ -33,21 +33,11 @@ func (b *Feature) boardPropPanel(l locales.Messages) {
 	b.liveShow(func() bool { return b.ed != nil && b.ed.PanelState().Visible }, func() {
 		card := ui.Column().Key("board-prop-panel").Style(b.live(func() s.Attr {
 			p := b.ed.Palette()
-			_, stacked, _ := b.boardChrome()
-			reserve := float32(96)
-			if stacked {
-				reserve = 136
-			}
-			maxH := float32(596)
-			if b.stageRect.H > 160 {
-				maxH = max(float32(b.stageRect.H)-reserve, 220)
-			}
 			narrow := b.stageRect.W > 0 && b.stageRect.W < 640
 			inset := float32(16)
 			if narrow {
 				inset = 10
 			}
-			_ = maxH
 			return s.Of(
 				s.Position(s.Absolute), s.Top(inset), s.Right(inset), s.Width(216), s.MinWidth(216),
 				s.Radius(12), s.Overflow(s.Clip), s.Background(boardColor(p.Bar)),

@@ -220,14 +220,6 @@ func bundleIdentifier() string {
 	return out
 }
 
-func clampDragPoint(p CGPoint, r DragGuardRegion) CGPoint {
-	nx, ny, changed := clampCorridorPoint(p.X, p.Y, r)
-	if !changed {
-		return p
-	}
-	return CGPoint{X: nx, Y: ny}
-}
-
 func evalMacEdgeGuard(p CGPoint, r DragGuardRegion, parked, leftDown, fileDrag bool) (CGPoint, bool) {
 	macEdgeMu.Lock()
 	nx, ny, changed := macEdgeState.Eval(p.X, p.Y, r, parked, leftDown, fileDrag, true)

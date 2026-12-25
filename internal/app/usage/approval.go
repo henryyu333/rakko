@@ -87,7 +87,6 @@ type ApprovalCard struct {
 	shownCh chan struct{}
 
 	state       approvalState
-	verdict     string
 	decision    agentnotify.Decision
 	reason      string
 	expanded    bool
@@ -98,7 +97,6 @@ type ApprovalCard struct {
 	scroll      *ui.ScrollState
 	viewRev     *ui.Signal[int]
 	reasonSig   *ui.Signal[string]
-	holdGen     int
 	holdTicking bool
 	// allowBtn is the mounted risky-allow button; the hold ticker repaints
 	// it directly so progress moves without rebuilding the card.
@@ -374,7 +372,6 @@ func (f *approvalFeature) finish(ap *ApprovalCard, d agentnotify.Decision, st ap
 	}
 	wasDenying := ap.state == approvalDenying
 	ap.state = st
-	ap.verdict = d.Decision
 	ap.decision = d
 	hold := approvalResultHold
 	switch st {
@@ -778,7 +775,6 @@ func (ap *ApprovalCard) ShowAnswer(verdict string, now time.Time) {
 		st = approvalTerminal
 	}
 	ap.state = st
-	ap.verdict = verdict
 	ap.resultUntil = now.Add(approvalResultHold)
 	ap.bumpView()
 }

@@ -3,6 +3,7 @@ package editor
 import (
 	"math"
 	"slices"
+	"strings"
 
 	"rakko/internal/board/doc"
 	"rakko/internal/board/geo"
@@ -246,7 +247,7 @@ func fallbackMeasure(text string, size, width float64) TextBlock {
 	}
 	var lines []TextLine
 	maxW := 0.0
-	for _, para := range splitLines(text) {
+	for _, para := range strings.Split(text, "\n") {
 		if width <= 0 {
 			w := float64(len([]rune(para))) * cw
 			lines = append(lines, TextLine{Text: para, Y: float64(len(lines)) * lineH, W: w})
@@ -312,19 +313,6 @@ func measureLineFallback(runes []rune, size, cw float64) float64 {
 		}
 	}
 	return w
-}
-
-func splitLines(s string) []string {
-	var out []string
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			out = append(out, s[start:i])
-			start = i + 1
-		}
-	}
-	out = append(out, s[start:])
-	return out
 }
 
 func (e *Editor) labelBox(s *doc.Shape, w, h, size float64) *geo.Box {

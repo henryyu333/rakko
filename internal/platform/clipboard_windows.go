@@ -57,7 +57,6 @@ var (
 	procClipboardSeq   = sysProc(user32, "GetClipboardSequenceNumber")
 	procOpenClipboard  = sysProc(user32, "OpenClipboard")
 	procCloseClipboard = sysProc(user32, "CloseClipboard")
-	procEmptyClipboard = sysProc(user32, "EmptyClipboard")
 	procEnumFormats    = sysProc(user32, "EnumClipboardFormats")
 	procFormatName     = sysProc(user32, "GetClipboardFormatNameW")
 	procFormatAvail    = sysProc(user32, "IsClipboardFormatAvailable")

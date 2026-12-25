@@ -181,14 +181,6 @@ func (m *Clock) WatchElapsed() time.Duration { return m.watchElapsed }
 // Finish turns a reached countdown into the alert.
 func (m *Clock) Finish(now time.Time) { m.finish(now) }
 
-// EditText is the focused field's input text.
-func (m *Clock) EditText() string {
-	if m.edit == nil {
-		return ""
-	}
-	return m.edit.raw
-}
-
 // HasEdit reports the custom-length editor is open.
 func (m *Clock) HasEdit() bool { return m.edit != nil }
 

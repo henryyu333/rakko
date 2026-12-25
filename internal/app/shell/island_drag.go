@@ -3,7 +3,6 @@ package shell
 import (
 	"math"
 	"strconv"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -59,7 +58,6 @@ type panelFlip struct {
 	k      float32
 	from   int
 	to     int
-	at     time.Time
 }
 
 // islandHoverH is how tall the closed island can draw: the idle capsule
@@ -223,24 +221,6 @@ func (a *rakko) bandBlank(p mygo.Point) bool {
 	return true
 }
 
-// bandBegin starts the band's press test for this frame: the band's box
-// comes from the last drawn frame, and its controls are added as they are
-// built (bandAdd). A frame that has not drawn the band yet measures
-// nothing, so no press can be taken for blank there.
-func (a *rakko) bandBegin(box ui.Rect) {
-	a.bandHits = a.bandHits[:0]
-	a.bandBox = mygo.Rectangle{}
-	if box.W <= 0 || box.H <= 0 {
-		return
-	}
-	a.bandBox = mygo.Rectangle{
-		X:      int(math.Round(float64(box.X))),
-		Y:      int(math.Round(float64(box.Y))),
-		Width:  int(math.Round(float64(box.W))),
-		Height: int(math.Round(float64(box.H))),
-	}
-}
-
 // bandMeasure records the laid-out band box and its controls after a
 // frame, relative to the band's own top-left for the press test.
 func (a *rakko) bandMeasure(box ui.Rect, hits []ui.Element) {
@@ -285,49 +265,6 @@ func (a *rakko) startPanelFlip(from, to panelPlacement) {
 
 // finishPanelFlip settles a side change at once.
 func (a *rakko) finishPanelFlip() { a.flip = panelFlip{} }
-
-// panelFlipStep advances a side change in the frame being drawn, on the
-// same spring the panel opens with; the value is the one panelPlacement
-// reads. Reduce Motion takes the new side at once, as every other spring
-// does. The flight ends when the spring has settled.
-func (a *rakko) panelFlipStep(zone ui.Element) {
-	_ = zone
-	if !a.flip.active {
-		return
-	}
-	c := ui.Current()
-	if c == nil {
-		return
-	}
-	if a.flip.start || a.flip.at.IsZero() {
-		a.flip.start = false
-		a.flip.at = c.Now()
-	}
-	elapsed := c.Now().Sub(a.flip.at)
-	const dur = 300 * time.Millisecond
-	p := min(max(float32(elapsed)/float32(dur), 0), 1)
-	if c.Preferences().ReduceMotion {
-		p = 1
-	}
-	inv := 1 - p
-	k := 1 - inv*inv*inv
-	a.flip.k = k
-	if p >= 1 {
-		a.finishPanelFlip()
-		// The side change lands on the exact box; take the envelope of the
-		// side it landed on now, so the next keystroke or page change does
-		// not resize the drawn panel again.
-		if a.visible && !a.dragging && !a.pointerDrag && !a.islandDrag {
-			a.beginSurfaceHold()
-		}
-		return
-	}
-	c.After(16*time.Millisecond, func() {
-		if a.flip.active {
-			a.invalidatePanelView()
-		}
-	})
-}
 
 // beginIslandPress arms a press on the closed island: the panel opens on the
 // release unless the press travels first (islandDragTick). The grab point is

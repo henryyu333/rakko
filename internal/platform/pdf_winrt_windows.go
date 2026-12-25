@@ -22,8 +22,6 @@ import (
 // windows.graphics.imaging.h).
 var (
 	wiIIDPdfDocumentStatics   = wiParseGUID("433a0b5f-c007-4788-90f2-08143d922599")
-	wiIIDPdfPage              = wiParseGUID("9db4b0c8-5320-4cfc-ad76-493fdad0e594")
-	wiIIDPdfRenderOptions     = wiParseGUID("3c98056f-b7cf-4c29-9a04-52d90267f425")
 	wiIIDBitmapEncoderStatics = wiParseGUID("a74356a7-a4e4-4eb9-8e40-564de7e1ccb2")
 	wiIIDStorageFileStatics   = wiParseGUID("5984c710-daf2-43c8-8bb4-a4d3eacfd03f")
 	wiIIDStorageFile          = wiParseGUID("fa3f6186-4214-428c-a64c-14c9ac7315ea")
@@ -33,7 +31,6 @@ var (
 // Vtable slots, after IInspectable's six.
 const (
 	pdfStaticsLoadFromFile   = 6
-	pdfStaticsLoadFromStream = 8
 	pdfDocumentPageCount     = 7
 	pdfDocumentGetPage       = 6
 	pdfPageSize              = 10

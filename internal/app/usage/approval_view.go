@@ -450,7 +450,6 @@ func (ap *ApprovalCard) files() {
 
 // tail is the buttons, the deny input or the result line.
 func (ap *ApprovalCard) tail(now time.Time) {
-	_ = now
 	l := l10n.Loc()
 	f := ap.owner.approvalFeature()
 	switch ap.state {

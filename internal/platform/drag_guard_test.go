@@ -4,6 +4,14 @@ package platform
 
 import "testing"
 
+func clampDragPoint(p CGPoint, r DragGuardRegion) CGPoint {
+	nx, ny, changed := clampCorridorPoint(p.X, p.Y, r)
+	if !changed {
+		return p
+	}
+	return CGPoint{X: nx, Y: ny}
+}
+
 func TestClampDragPointProtectsNotchCentre(t *testing.T) {
 	region := DragGuardRegion{X: 580, Y: 0, Width: 280, Height: 40}
 	for _, tt := range []struct {

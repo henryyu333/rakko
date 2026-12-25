@@ -54,8 +54,6 @@ func (a *rakko) newNote() {
 // noteModule is the module tick: it lands a debounced save when its delay is over.
 type noteModule struct{ host *rakko }
 
-func (noteModule) live() bool { return false }
-
 func (m noteModule) tick(now time.Time) {
 	if m.host.note == nil {
 		return

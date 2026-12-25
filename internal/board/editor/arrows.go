@@ -796,7 +796,6 @@ func (g *arrowEndDragGesture) cancel(e *Editor) {
 type arrowBendDragGesture struct {
 	id       doc.ID
 	elbowIdx int
-	virtual  bool
 }
 
 func newArrowBendDragGesture(e *Editor, h Handle) *arrowBendDragGesture {
@@ -822,7 +821,7 @@ func newArrowBendDragGesture(e *Editor, h Handle) *arrowBendDragGesture {
 			})
 		}
 	}
-	return &arrowBendDragGesture{id: id, elbowIdx: idx, virtual: h.Virtual}
+	return &arrowBendDragGesture{id: id, elbowIdx: idx}
 }
 
 func (g *arrowBendDragGesture) move(e *Editor) {

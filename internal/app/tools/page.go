@@ -183,9 +183,8 @@ type Page struct {
 	LibScrollTarget float32
 	Menu            *Menu
 	LP              *LibPress
-	ChromeAt        time.Time // first frame in editing, for the chrome's pop
-	LibraryRect     ui.Rect   // the drawn drawer's window rectangle
-	StageWNow       float32   // the drawn grid width, for hit tests outside grid()
+	LibraryRect     ui.Rect // the drawn drawer's window rectangle
+	StageWNow       float32 // the drawn grid width, for hit tests outside grid()
 	// reduceMotion is the window's preference, cached for the input paths
 	// that run outside a build.
 	ReduceMotion bool
@@ -330,13 +329,6 @@ func (p *Page) setEditing(on bool) {
 	p.EditingMode = on
 	if p.editSig != nil && p.editSig.Peek() != on {
 		p.editSig.Set(on)
-	}
-	if on {
-		if p.ChromeAt.IsZero() {
-			p.ChromeAt = p.nowTime()
-		}
-	} else {
-		p.ChromeAt = time.Time{}
 	}
 	p.notify()
 	if p.host != nil {
@@ -560,7 +552,6 @@ func (p *Page) endEditing() {
 		p.editSig.Set(false)
 	}
 	p.JiggleID = ""
-	p.ChromeAt = time.Time{}
 	p.SysmonHoveredThisFrame = false
 	p.SysmonPopOpen = false
 	p.SysmonPopHovered = false
@@ -855,13 +846,6 @@ func (p *Page) overLibrary() bool {
 	x0 := r.X - p.Viewport.X + p.Scroll.X()
 	y0 := r.Y - p.Viewport.Y + p.Scroll.Y()
 	return d.PX >= x0 && d.PX <= x0+r.W && d.PY >= y0 && d.PY <= y0+r.H
-}
-
-// toolSlot is kept for the public layout contract; the dashed landing slot
-// is a stable bound element inside the grid now.
-func (p *Page) toolSlot(cell toolCell, d *Press) {
-	_ = cell
-	_ = d
 }
 
 // toolCell draws one packed cell: a parked card (in-flow, possibly a
@@ -1162,9 +1146,8 @@ func (p *Page) toolCardDropAt(d *Press, cursor mygo.Point, now time.Time) {
 				return true
 			})
 		}
-		// Keep p.DragCols locked throughout the settle flight so the target cell
-		// matches the dashed slot shown during the drag; toolSettle unlocks
-		// dragCols once the card lands.
+		// Keep p.DragCols locked until the settle ends so the target cell
+		// matches the dashed slot shown during the drag.
 		cols := p.DragCols
 		var cells []toolCell
 		if cols > 0 {
@@ -1224,14 +1207,6 @@ func (p *Page) toolCardDropAt(d *Press, cursor mygo.Point, now time.Time) {
 func (p *Page) stageW() float32 {
 	g := p.grid()
 	return float32(g.cols)*CellW + float32(g.cols-1)*CellGap
-}
-
-// toolSettle reports the committed cell's size; the card root is styled at
-// its target cell and the press clears when the settle timer lands.
-func (p *Page) toolSettle(card ui.Element, d *Press, cell toolCell) (float32, float32) {
-	_ = card
-	_ = d
-	return cell.w, cell.h
 }
 
 // toolChrome draws the editing chrome over the whole shell: the ⊖ badge
@@ -1481,8 +1456,6 @@ func (p *Page) PointerSession() bool { return p.Press != nil }
 
 // DragActive reports a gesture that must keep the panel's overlay taking
 // the mouse: a card drag, a library drag, a resize, or a live preview.
-func (p *Page) ResizeActive() bool { return p.RS != nil }
-
 func (p *Page) DragActive() bool {
 	return (p.Press != nil && (p.Press.Dragging || p.Press.Fresh)) ||
 		(p.LP != nil && p.LP.Started) ||

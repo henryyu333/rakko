@@ -17,14 +17,13 @@ type historyEntry struct {
 	bindings              map[doc.ID]change[doc.Binding]
 	assets                map[doc.ID]change[doc.Asset]
 	pages                 *change[[]*doc.Page]
-	name                  *change[string]
 	selBefore             []doc.ID
 	selAfter              []doc.ID
 	pageBefore, pageAfter doc.ID
 }
 
 func (x *historyEntry) empty() bool {
-	return len(x.shapes) == 0 && len(x.bindings) == 0 && len(x.assets) == 0 && x.pages == nil && x.name == nil
+	return len(x.shapes) == 0 && len(x.bindings) == 0 && len(x.assets) == 0 && x.pages == nil
 }
 
 func (e *Editor) begin() {
@@ -133,13 +132,6 @@ func (e *Editor) applyHistory(x *historyEntry, back bool) {
 			e.Doc.Pages = slices.Clone(*x.pages.before)
 		} else {
 			e.Doc.Pages = slices.Clone(*x.pages.after)
-		}
-	}
-	if x.name != nil {
-		if back {
-			e.Doc.Name = *x.name.before
-		} else {
-			e.Doc.Name = *x.name.after
 		}
 	}
 	e.kids = nil

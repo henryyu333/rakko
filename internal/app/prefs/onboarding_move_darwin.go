@@ -58,11 +58,7 @@ func RunLocation(exe, home string) RunOrigin {
 		bundle = resolved
 	}
 	if strings.Contains(bundle, "/AppTranslocation/") {
-		if real := translocatedSource(bundle); real != "" {
-			bundle = real
-		} else {
-			return OriginTranslocated
-		}
+		return OriginTranslocated
 	}
 	if strings.HasPrefix(bundle, "/Volumes/") {
 		return OriginDiskImage
@@ -78,18 +74,6 @@ func RunLocation(exe, home string) RunOrigin {
 func withinDir(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// translocatedSource recovers the bundle a translocated app was staged
-// from: com.apple.quarantine's staging area keeps the original under the
-// same AppTranslocation uuid's sibling. When nothing resolves, the
-// translocated path itself still says the app was staged.
-func translocatedSource(bundle string) string {
-	// /private/var/folders/…/AppTranslocation/<uuid>/d/Rakko.app: the
-	// original bundle's location is what the user's own record says — the
-	// path the app was opened from, which the quarantine attribute does
-	// not preserve. With no reliable way back, still call it translocated.
-	return ""
 }
 
 // --- the move ---------------------------------------------------------------

@@ -332,14 +332,7 @@ func (m *Music) writeVolume(v float32, now time.Time) {
 	s.v, s.ok, s.at, s.loaded = v, true, now, true
 }
 
-// ClockLabelW is the width of a time label of size pt needs, rounded up with a
-// point of slack: the row spends exactly this much on the label.
-func ClockLabelW(s string, size float32) float32 {
-	l := ui.ShapeText(s, style.Of(style.FontSize(size), style.FontWeight(500)), 0)
-	return float32(math.Ceil(float64(l.Width))) + 1
-}
-
-// ClockTextW is ClockLabelW with tabular digits, matching the tnum style
+// ClockTextW is the width of a time label with tabular digits, matching the tnum style
 // used by the seek clock labels so the rail width does not shift when the
 // displayed time changes under a held pointer.
 func ClockTextW(s string, size float32) float32 {

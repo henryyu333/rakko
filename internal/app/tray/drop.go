@@ -255,14 +255,6 @@ const (
 	ClassMixed                     // anything else: folders, other files, a mix
 )
 
-// ClassifyPathsByExt classifies paths by filename extension without
-// filesystem I/O. The drop zone uses it on the first frame so slow or
-// disconnected network volumes cannot stall rendering while a background
-// stat runs.
-func ClassifyPathsByExt(paths []string) DropClass {
-	return classifyPaths(paths, fileKindOf, nil)
-}
-
 // ClassifyPaths sorts the dragged paths into the group the action rules
 // read, stating each one. A path that fails os.Stat counts as mixed — a
 // vanished file could be anything, and the file actions would only fail

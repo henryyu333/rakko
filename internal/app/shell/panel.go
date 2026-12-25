@@ -26,9 +26,6 @@ var (
 	textSymbol  = icons.Text
 	fileSymbol  = symbol(`<path d="M14 3H6v18h12V7zM14 3v5h4M9 12h6M9 16h6"/>`)
 	closeSymbol = icons.Close
-	// 图钉：置顶标记（网格角标与列表行尾），填充的竖向 pin。
-	pinSymbol = icons.Pin
-	pinFill   = icons.PinFilled
 	// 页面图标在一级岛与二级返回行；全局按钮（设置、收起）在菜单栏行；清空在返回行。
 	trayNavSymbol   = symbol(`<path d="M4 13h4.5l1.5 2.5h4l1.5-2.5H20"/><path d="M5.5 6h13L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z"/>`)
 	clipNavSymbol   = symbol(`<rect x="6" y="4.5" width="12" height="16" rx="2"/><path d="M9.5 4.5h5v2.5h-5zM9 11h6M9 14.5h6"/>`)
@@ -48,18 +45,6 @@ var (
 // the shell's own files move out in the last batches.
 func symbol(paths string) *ui.SVG {
 	return icons.Symbol(paths)
-}
-
-// symbolWidth is symbol with a custom stroke width (the peek chevron uses
-// the mock's heavier 2.2).
-func symbolWidth(paths string, w float64) *ui.SVG {
-	return icons.SymbolWidth(paths, w)
-}
-
-// fillSymbol is symbol for solid glyphs (pin badge, transport controls):
-// the path fills with currentColor instead of stroking it.
-func fillSymbol(paths string) *ui.SVG {
-	return icons.FillSymbol(paths)
 }
 
 // The palette and every other design token live in theme.go.
@@ -163,14 +148,9 @@ const (
 	bandH          = 32 // 顶栏那一行
 	sheetPadX      = padX
 	sheetPadBottom = padBottom
-	contentGap     = bodyGap
 	sheetRadius    = rPage
-	tileRadius     = rTile
 
-	bandBtn        = 22 // 顶栏行的按钮
-	bandIcon       = 22 // 顶栏的页面图标
-	bandIconGlyph  = 14
-	bandIconGap    = 2
+	bandBtn        = 22                // 顶栏行的按钮
 	pageActionH    = theme.PageActionH // 页面动作行
 	pageActionsGap = theme.PageActionGap
 	chipH          = 22 // 活动小胶囊

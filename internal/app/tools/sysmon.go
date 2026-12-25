@@ -64,7 +64,6 @@ func (s SysMonSeams) withDefaults() SysMonSeams {
 				Present:  true,
 				Percent:  b.Percent,
 				Charging: b.Charging,
-				External: b.External,
 			}
 		}
 	}

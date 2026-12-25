@@ -59,7 +59,6 @@ func TestApprovalCardButtonAccessibleNames(t *testing.T) {
 					t.Errorf("locale %s: missing denying button %q", lang, name)
 				}
 			}
-			_ = time.Now
 		})
 	}
 }

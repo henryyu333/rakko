@@ -202,9 +202,6 @@ func (a *Awake) Tick(now time.Time) {
 	}
 }
 
-// Live reports whether the sheet's left ear shows the awake chip.
-func (a *Awake) Live() bool { return a.Active() }
-
 // refresh redraws the panel and awake pins when the countdown text changed.
 func (a *Awake) refresh(now time.Time) {
 	next := a.remainText(now)

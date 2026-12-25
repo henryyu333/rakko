@@ -55,10 +55,8 @@ const (
 	// state is taken at face value: AppKit answers "covered" for a window
 	// it has not placed yet, and the arrival must not be cut short by it.
 	petSettleTrust = 500 * time.Millisecond
-	// otterSleepyAfter is how long without any use makes the otter sleepy,
-	// and otterHappyFor how long good news keeps it cheerful.
+	// otterSleepyAfter is how long without any use makes the otter sleepy.
 	otterSleepyAfter = 10 * time.Minute
-	otterHappyFor    = 1600 * time.Millisecond
 )
 
 // petWindow is the desktop otter: its place, its press session, and the

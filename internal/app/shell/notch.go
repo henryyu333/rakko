@@ -298,8 +298,8 @@ func (a *rakko) desiredFrame() mygo.Rectangle {
 	if a.fx.peek {
 		// The shell can still be the larger shape it is folding back from,
 		// e.g. the capsule just expired or a track stopped playing. The
-		// frameHold taken by holdClosedPeek keeps this room after the shell
-		// has shrunk; here it only has to cover what is drawn now.
+		// held frame keeps this room after the shell has shrunk; here it
+		// only has to cover what is drawn now.
 		pw, ph = max(pw, a.fx.w), max(ph, a.fx.h)
 	}
 	w := int(math.Ceil(float64(pw))) + 2*ears
@@ -500,23 +500,6 @@ func (a *rakko) beginClosedPeekBlank() {
 	a.win.Invalidate()
 }
 
-// holdClosedPeek takes the envelope a closed peek morph draws in and keeps
-// it until the shell is back on the resting capsule: the shape the morph
-// heads for plus the springs' overshoot room (desiredFrame), not the shape
-// it passes through. Following the drawn shell resized the native surface
-// on every frame of a morph. The hold ends with the fold (targetFrame's
-// holdFaded), which then returns the strip's exact box in one resize.
-func (a *rakko) holdClosedPeek() {
-	if a.win == nil || a.visible || a.fx.openK > 0.002 ||
-		a.dragging || a.pointerDrag || a.islandDrag {
-		return
-	}
-	if !a.closedPeekUp(time.Now()) {
-		return
-	}
-	a.holdSurface(a.desiredFrame())
-}
-
 // holdSurface grows the held envelope (or starts one) to cover t. It does
 // nothing while the rakko is settled closed, or while a drag owns the
 // frame.
@@ -525,8 +508,8 @@ func (a *rakko) holdSurface(t mygo.Rectangle) {
 		return
 	}
 	// Nothing is up to hold a surface for: a closed, unpeeked rakko's
-	// frame is the strip's own. A closed peek morph holds the envelope it
-	// draws in (holdClosedPeek).
+	// frame is the strip's own. A closed peek morph keeps the envelope it
+	// draws in.
 	if !a.visible && a.fx.openK <= 0.002 && !a.peeking && !a.fb.drawn && !a.fb.retracting &&
 		!a.closedPeekUp(time.Now()) {
 		return
@@ -784,7 +767,7 @@ func (a *rakko) syncWindowFrame() {
 	// bigger frame (issue #5). A closed peek morph grows out of that same
 	// capsule, so its one growth resize takes the same path: a transparent
 	// frame covered by the capsule's picture, then the envelope. Every
-	// later resize of the morph is held off by holdClosedPeek.
+	// later resize of the morph is held off by the surface hold.
 	closedGrowth := !a.visible && a.fx.openK <= 0.002 &&
 		!a.dragging && !a.pointerDrag && !a.islandDrag && a.closedPeekUp(time.Now())
 	if a.island && !a.blankReady && a.resizeStretches(r) && (a.idleIslandDrawn || closedGrowth) && a.canWaitBlankFrame(r) {

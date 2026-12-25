@@ -526,10 +526,6 @@ func settingsBrokenBanner() {
 	})
 }
 
-func (f *Feature) settingsPageBody() {
-	f.settingsPageBodyFor(f.page)
-}
-
 func (f *Feature) settingsPageBodyFor(page Page) {
 	// Pages without a transient text field rebuild their small control groups
 	// when preferences state changes (a menu choice, a system probe, a save);

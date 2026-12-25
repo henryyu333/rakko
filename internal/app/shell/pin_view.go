@@ -48,10 +48,8 @@ func pinCardWidth(id string, span int) int {
 }
 
 var (
-	pinStripMark  = s.RGBA(255, 255, 255, 0.40)
-	pinEdgeStrip  = s.RGBA(255, 255, 255, 0.22)
-	pinHotFill    = s.Hex("#06192E")
-	pinExpandAnim = ui.Animation{Spring: ui.SpringOptions{Duration: pinExpand, Bounce: 0.12}}
+	pinStripMark = s.RGBA(255, 255, 255, 0.40)
+	pinEdgeStrip = s.RGBA(255, 255, 255, 0.22)
 )
 
 // view draws the pinned window: the tool card while free or expanded,
@@ -263,9 +261,6 @@ func (it *pinItem) pinMenu(e ui.Element) {
 		})
 	})
 }
-
-// pinRevealKey keys the strip-to-card slide to this pin's window.
-type pinRevealKey struct{ it *pinItem }
 
 // viewPreview draws the transient drag preview window, matching the lifted
 // panel card on the handoff frame and morphing to the desktop pin card over
