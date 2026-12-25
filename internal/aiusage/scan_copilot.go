@@ -433,7 +433,7 @@ func copilotUnifiedID(top, attrs, msg map[string]any) string {
 		return s
 	}
 	if msg != nil {
-		if s := copilotFirstString(msg, "id", "message_id", "request_id"); s != "" && !isAllDigits(s) {
+		if s := copilotFirstString(msg, "id", "message_id", "request_id"); s != "" && !allDigits(s) {
 			return s
 		}
 	}
@@ -441,7 +441,7 @@ func copilotUnifiedID(top, attrs, msg map[string]any) string {
 	if s := copilotFirstString(top, "event_id", "eventId", "uuid"); s != "" {
 		return s
 	}
-	if s := copilotFirstString(top, "id"); s != "" && !isAllDigits(s) {
+	if s := copilotFirstString(top, "id"); s != "" && !allDigits(s) {
 		return s
 	}
 	if s := copilotFirstString(top, "spanId", "span_id"); s != "" {
@@ -450,14 +450,6 @@ func copilotUnifiedID(top, attrs, msg map[string]any) string {
 	return ""
 }
 
-func isAllDigits(s string) bool {
-	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return len(s) > 0
-}
 func copilotRowMillis(v any) int64 {
 	switch x := v.(type) {
 	case string:

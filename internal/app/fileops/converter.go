@@ -72,17 +72,6 @@ func resizeExt(item store.Item) string {
 	return "jpg"
 }
 
-// extFormat is the encoder for an output extension.
-func extFormat(ext string) platform.ImageFormat {
-	switch ext {
-	case "jpg":
-		return platform.FormatJPEG
-	case "heic":
-		return platform.FormatHEIC
-	}
-	return platform.FormatPNG
-}
-
 // convertShowAfter keeps instant conversions (a format change takes a few
 // milliseconds) from flashing an activity chip into the band.
 const convertShowAfter = 250 * time.Millisecond

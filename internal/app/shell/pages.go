@@ -396,14 +396,8 @@ func (p *clipboardPage) body(_ bool, _ bool) ui.Element {
 							list := p.items()
 							listH := float32(len(list)*(apptray.ClipRowH+clipRowGap) - clipRowGap)
 							y := p.scroll.Y()
-							maxY := p.scroll.MaxY()
-							viewH := listH - maxY
-							if viewH <= 0 {
-								viewH = listH
-							}
+							top, bottom, viewH := scrollEdges(p.scroll, listH)
 							band := edgeBandFor(apptray.ClipRowH)
-							top := y > 0.5
-							bottom := maxY > 0.5 && y < maxY-0.5
 							rowTop := float32(i*(apptray.ClipRowH+clipRowGap)) - y
 							sigma := float32(0)
 							if t := rowFade(rowTop, apptray.ClipRowH, viewH, top, bottom, band); t > 0 {

@@ -256,7 +256,7 @@ func TestIslandDragBandAndGuard(t *testing.T) {
 	}
 	// The notch path is untouched.
 	n := islandRakko(true, settings.ShellStyleNotch)
-	if g := n.dragGuardRegion(); g.Height != menuBandH(n.notchH)-1 || g.Y != 0 {
+	if g := n.dragGuardRegion(); g.Height != n.menuBand()-1 || g.Y != 0 {
 		t.Fatalf("notch guard changed: %+v", g)
 	}
 }

@@ -99,11 +99,7 @@ func (f *Feature) StartRenameForTest(items []store.Item) {
 		f.rn = &renameUI{f: f, host: f.host, seams: f.seams}
 	}
 	r := f.rn
-	r.items = items
-	r.mode, r.find, r.replace = int(ModeReplace), "", ""
-	r.addText, r.addSeg = "", 1
-	r.fmtName, r.fmtStartText, r.digitsSeg, r.posSeg = "", "1", 0, 1
-	r.done, r.undoUntil, r.err, r.booted = nil, time.Time{}, "", false
+	r.resetSession(items)
 	r.syncFromFields()
 	r.bumpPreview()
 	f.bumpPill()

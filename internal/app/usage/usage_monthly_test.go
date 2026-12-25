@@ -85,7 +85,7 @@ func monthlyPage(t *testing.T, cards []aiusage.Tool, now time.Time) (*fixtureHos
 			aiusage.ToolOpencode:    noop,
 			aiusage.ToolCommandCode: noop,
 		},
-		NewScanner: func() Scanner { return popFakeScanner{} },
+		NewScanner: func() Scanner { return balanceFakeScanner{} },
 		Pace:       fakePace,
 		Now:        func() time.Time { return now },
 		GoWork:     func(fn func()) { fn() },

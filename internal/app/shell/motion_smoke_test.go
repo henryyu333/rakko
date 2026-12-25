@@ -292,7 +292,7 @@ func TestSmokeCapsuleRunning(t *testing.T) {
 		if frame.Width < int(w+0.5) || frame.Height < int(h+0.5) {
 			t.Fatalf("frame %d: window %+v cuts the capsule drawn at %.1fx%.1f", i, frame, w, h)
 		}
-		if i == 23 && frame.Width < capsuleFrameW() {
+		if i == 23 && frame.Width < a.capsuleFrameW() {
 			t.Fatalf("frame %d: strip %+v cannot hold the capsule's full width", i, frame)
 		}
 		time.Sleep(10 * time.Millisecond)

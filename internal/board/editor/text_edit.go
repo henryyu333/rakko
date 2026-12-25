@@ -21,34 +21,47 @@ func textEditable(s *doc.Shape) bool {
 	return false
 }
 
-func (e *Editor) createTextAndEdit(pagePt geo.Vec) doc.ID {
-	e.begin()
+// newTextShape builds a text shape at pagePt with text and applies the next style.
+func (e *Editor) newTextShape(pagePt geo.Vec, text string) *doc.Shape {
 	id := doc.NewRecordID("shape")
 	s := doc.NewShape(id, doc.TypeText)
 	e.applyNextStyle(s)
-	s.Text = ""
+	s.Text = text
 	s.AutoSize = true
 	s.Seed = geo.Hash(string(id))
 	h := textFontSize(s) * 1.3
 	e.placeAt(s, geo.V(pagePt.X, pagePt.Y-h/2))
+	return s
+}
+
+// newNoteShape builds a note shape centered at pagePt with text and applies
+// the next style.
+func (e *Editor) newNoteShape(pagePt geo.Vec, text string) *doc.Shape {
+	id := doc.NewRecordID("shape")
+	s := doc.NewShape(id, doc.TypeNote)
+	e.applyNextStyle(s)
+	s.Text = text
+	s.Seed = geo.Hash(string(id))
+	e.placeAt(s, geo.V(pagePt.X-s.W/2, pagePt.Y-s.H/2))
+	return s
+}
+
+func (e *Editor) createTextAndEdit(pagePt geo.Vec) doc.ID {
+	e.begin()
+	s := e.newTextShape(pagePt, "")
 	e.put(s)
-	e.Select(id)
-	e.StartEditing(id)
-	return id
+	e.Select(s.ID)
+	e.StartEditing(s.ID)
+	return s.ID
 }
 
 func (e *Editor) createNoteAndEdit(pagePt geo.Vec) doc.ID {
 	e.begin()
-	id := doc.NewRecordID("shape")
-	s := doc.NewShape(id, doc.TypeNote)
-	e.applyNextStyle(s)
-	s.Text = ""
-	s.Seed = geo.Hash(string(id))
-	e.placeAt(s, geo.V(pagePt.X-s.W/2, pagePt.Y-s.H/2))
+	s := e.newNoteShape(pagePt, "")
 	e.put(s)
-	e.Select(id)
-	e.StartEditing(id)
-	return id
+	e.Select(s.ID)
+	e.StartEditing(s.ID)
+	return s.ID
 }
 
 // EnterEdit starts inline editing for the single selected editable shape.

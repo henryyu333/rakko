@@ -701,16 +701,10 @@ func (g *clickCreateGesture) cancel(*Editor) {}
 func (e *Editor) CreateText(pagePt geo.Vec, text string) doc.ID {
 	var id doc.ID
 	e.transact(func() {
-		id = doc.NewRecordID("shape")
-		s := doc.NewShape(id, doc.TypeText)
-		e.applyNextStyle(s)
-		s.Text = text
-		s.AutoSize = true
-		s.Seed = geo.Hash(string(id))
-		h := textFontSize(s) * 1.3
-		e.placeAt(s, geo.V(pagePt.X, pagePt.Y-h/2))
+		s := e.newTextShape(pagePt, text)
 		e.put(s)
-		e.Select(id)
+		e.Select(s.ID)
+		id = s.ID
 	})
 	return id
 }
@@ -719,14 +713,10 @@ func (e *Editor) CreateText(pagePt geo.Vec, text string) doc.ID {
 func (e *Editor) CreateNote(pagePt geo.Vec, text string) doc.ID {
 	var id doc.ID
 	e.transact(func() {
-		id = doc.NewRecordID("shape")
-		s := doc.NewShape(id, doc.TypeNote)
-		e.applyNextStyle(s)
-		s.Text = text
-		s.Seed = geo.Hash(string(id))
-		e.placeAt(s, geo.V(pagePt.X-s.W/2, pagePt.Y-s.H/2))
+		s := e.newNoteShape(pagePt, text)
 		e.put(s)
-		e.Select(id)
+		e.Select(s.ID)
+		id = s.ID
 	})
 	return id
 }

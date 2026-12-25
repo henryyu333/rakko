@@ -534,7 +534,7 @@ func (f *Feature) StopwatchCard(card ui.Element, w float32, span int, surf Surfa
 				}, ButtonPrimary, false)
 				play.OnClick(func() {
 					if m != nil {
-						m.resumeWatch(m.Now())
+						m.startWatch(m.Now())
 					}
 				})
 				reset := f.cards.Pill("watch-reset", l.StopwatchReset(), func(fg style.Color) {
@@ -586,7 +586,7 @@ func (f *Feature) toolStopwatchNarrow(card ui.Element, w float32, m *Clock, surf
 				btn := f.cards.SwapRound(card, "watch-11-toggle", false, 22, l.TimerResume())
 				btn.OnClick(func() {
 					if m != nil {
-						m.resumeWatch(m.Now())
+						m.startWatch(m.Now())
 					}
 				})
 			}

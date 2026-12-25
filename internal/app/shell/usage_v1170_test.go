@@ -19,17 +19,6 @@ import (
 	"rakko/internal/theme"
 )
 
-// usageEvidenceDir is where the usage page's evidence screenshots go:
-// under RAKKO_SHOTS when a run asks for them, and "" to write none.
-func usageEvidenceDir(t *testing.T, seg string) string {
-	t.Helper()
-	root := os.Getenv("RAKKO_SHOTS")
-	if root == "" {
-		return ""
-	}
-	return filepath.Join(root, seg)
-}
-
 func saveTestPNG(t *testing.T, dir, name string, view *ui.Tester) {
 	t.Helper()
 	if dir == "" {
@@ -159,7 +148,7 @@ func makeV1170Rakko(t *testing.T, lang string, cards []aiusage.Tool, now time.Ti
 
 func TestUsagePanelDynamicWidthAndRenderEvidence(t *testing.T) {
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
-	evidenceDir := usageEvidenceDir(t, "Rakko-v1170")
+	evidenceDir := shotPath("Rakko-v1170", "")
 
 	cardSets := []struct {
 		name  string
@@ -273,7 +262,7 @@ func TestSettingsAIUsageMaxFourAndEvidence(t *testing.T) {
 	view.SetScale(2)
 	view.Frame()
 	view.Frame()
-	saveTestPNG(t, usageEvidenceDir(t, "Rakko-v1170"), "settings-aiusage-4selected.png", view)
+	saveTestPNG(t, shotPath("Rakko-v1170", ""), "settings-aiusage-4selected.png", view)
 
 	// Enabling a 5th card is allowed (no 4-card cap).
 	if !a.settings.AIUsage.SetQuotaCard(aiusage.ToolKimi, true) {

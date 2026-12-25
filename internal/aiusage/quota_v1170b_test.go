@@ -81,10 +81,7 @@ func TestGLMErrorCodesAndShortErr(t *testing.T) {
 		}))
 		env := testEnv(t.TempDir())
 		env.GLMBaseURL = srv.URL
-		claudeDir := filepath.Join(env.Home, ".claude")
-		_ = os.MkdirAll(claudeDir, 0o755)
-		_ = os.WriteFile(filepath.Join(claudeDir, "settings.json"),
-			[]byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"glm-key","ANTHROPIC_BASE_URL":"https://open.bigmodel.cn/api/anthropic"}}`), 0o600)
+		writeClaudeSettings(t, env.Home, "glm-key", "https://open.bigmodel.cn/api/anthropic")
 		q := FetchGLM(context.Background(), env)
 		srv.Close()
 		if q.Status != tc.want {
@@ -98,10 +95,7 @@ func TestGLMErrorCodesAndShortErr(t *testing.T) {
 	defer srvMsg.Close()
 	env := testEnv(t.TempDir())
 	env.GLMBaseURL = srvMsg.URL
-	claudeDir := filepath.Join(env.Home, ".claude")
-	_ = os.MkdirAll(claudeDir, 0o755)
-	_ = os.WriteFile(filepath.Join(claudeDir, "settings.json"),
-		[]byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"glm-key","ANTHROPIC_BASE_URL":"https://open.bigmodel.cn/api/anthropic"}}`), 0o600)
+	writeClaudeSettings(t, env.Home, "glm-key", "https://open.bigmodel.cn/api/anthropic")
 	q := FetchGLM(context.Background(), env)
 	if q.Status != QuotaFailed || strings.Contains(q.Err, "vendor internal secret message") {
 		t.Fatalf("GLM failed q=%+v, must not expose raw vendor msg in Err", q)
@@ -116,10 +110,7 @@ func TestKimiMonthLimitsAndUnits(t *testing.T) {
 	defer srv1.Close()
 	env1 := testEnv(t.TempDir())
 	env1.KimiBaseURL = srv1.URL
-	claudeDir1 := filepath.Join(env1.Home, ".claude")
-	_ = os.MkdirAll(claudeDir1, 0o755)
-	_ = os.WriteFile(filepath.Join(claudeDir1, "settings.json"),
-		[]byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"kimi-key","ANTHROPIC_BASE_URL":"https://api.kimi.com/coding"}}`), 0o600)
+	writeClaudeSettings(t, env1.Home, "kimi-key", "https://api.kimi.com/coding")
 	q1 := FetchKimi(context.Background(), env1)
 	if q1.Status != QuotaOK || len(q1.Windows) == 0 || q1.Windows[0].Name != "Month" || q1.Windows[0].UsedPct != 42 {
 		t.Fatalf("Kimi limit_month_total: q=%+v, want QuotaOK Month 42%%", q1)
@@ -143,10 +134,7 @@ func TestKimiMonthLimitsAndUnits(t *testing.T) {
 	defer srv2.Close()
 	env2 := testEnv(t.TempDir())
 	env2.KimiBaseURL = srv2.URL
-	claudeDir2 := filepath.Join(env2.Home, ".claude")
-	_ = os.MkdirAll(claudeDir2, 0o755)
-	_ = os.WriteFile(filepath.Join(claudeDir2, "settings.json"),
-		[]byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"kimi-key","ANTHROPIC_BASE_URL":"https://api.kimi.com/coding"}}`), 0o600)
+	writeClaudeSettings(t, env2.Home, "kimi-key", "https://api.kimi.com/coding")
 	q2 := FetchKimi(context.Background(), env2)
 	if q2.Status != QuotaOK || len(q2.Windows) != 2 || q2.Windows[0].Length != 7*24*time.Hour || q2.Windows[1].Name != "Month" {
 		t.Fatalf("Kimi TIME_UNIT_WEEK/MONTH: q=%+v, want 7d + Month windows", q2)
@@ -185,10 +173,7 @@ func TestKimiHostValidation(t *testing.T) {
 		{"file:///etc/passwd", false},
 	} {
 		env := testEnv(t.TempDir())
-		claudeDir := filepath.Join(env.Home, ".claude")
-		_ = os.MkdirAll(claudeDir, 0o755)
-		_ = os.WriteFile(filepath.Join(claudeDir, "settings.json"),
-			[]byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"tok","ANTHROPIC_BASE_URL":"`+tc.url+`"}}`), 0o600)
+		writeClaudeSettings(t, env.Home, "tok", tc.url)
 		_, _, ok := readKimiKey(env)
 		if ok != tc.want {
 			t.Fatalf("readKimiKey(%q) = %v, want %v", tc.url, ok, tc.want)

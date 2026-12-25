@@ -60,18 +60,18 @@ func TestDragBelowTheBarIsNotTheBand(t *testing.T) {
 	a.dragging = false
 	cx := a.stripCenter()
 	g := a.dragGuardRegion()
-	if g.Height != menuBandH(a.notchH)-1 {
-		t.Fatalf("unentered guard corridor %d high, want menu-bar %d", g.Height, menuBandH(a.notchH)-1)
+	if g.Height != a.menuBand()-1 {
+		t.Fatalf("unentered guard corridor %d high, want menu-bar %d", g.Height, a.menuBand()-1)
 	}
-	for _, y := range []int{menuBandH(a.notchH), menuBandH(a.notchH) + 8, dropBandH(a.notchH) - 1} {
+	for _, y := range []int{a.menuBand(), a.menuBand() + 8, dropBandH(a.notchH) - 1} {
 		driveMonitor(t, a, mygo.Point{X: cx, Y: y}, true, 1, []string{"public.file-url"})
 		if a.inBand || a.dropHot || a.visible {
 			t.Fatalf("Y=%d below the bar: inBand=%v dropHot=%v visible=%v", y, a.inBand, a.dropHot, a.visible)
 		}
-		if f := a.desiredFrame(); f.Height > menuBandH(a.notchH) {
+		if f := a.desiredFrame(); f.Height > a.menuBand() {
 			t.Fatalf("Y=%d: frame %dpt tall exceeds the menu bar", y, f.Height)
 		}
-		if g := a.dragGuardRegion(); g.Height != menuBandH(a.notchH)-1 {
+		if g := a.dragGuardRegion(); g.Height != a.menuBand()-1 {
 			t.Fatalf("Y=%d: corridor grew to %d without band entry", y, g.Height)
 		}
 	}
@@ -87,11 +87,11 @@ func TestMonitorDragBandTransitions(t *testing.T) {
 	a.dragging = false // the monitor owns the flag; start idle
 	cx := a.stripCenter()
 	// Outside the band's entry edge (below the bar): hint only.
-	driveMonitor(t, a, mygo.Point{X: cx, Y: a.notchY + menuBandH(a.notchH) + 8}, true, 1, []string{"public.file-url"})
+	driveMonitor(t, a, mygo.Point{X: cx, Y: a.notchY + a.menuBand() + 8}, true, 1, []string{"public.file-url"})
 	if !a.dragging || a.inBand || a.dropHot || a.visible {
 		t.Fatalf("below bar: dragging=%v inBand=%v dropHot=%v visible=%v", a.dragging, a.inBand, a.dropHot, a.visible)
 	}
-	if f := a.desiredFrame(); f.Height > menuBandH(a.notchH) {
+	if f := a.desiredFrame(); f.Height > a.menuBand() {
 		t.Fatalf("below the bar the frame is %dpt tall, above the menu bar", f.Height)
 	}
 	// Inside the menu bar: the drag enters the band and the panel opens.

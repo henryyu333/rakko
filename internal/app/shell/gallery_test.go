@@ -675,7 +675,7 @@ func galleryGroupC() []galleryItem {
 					for i, line := range c.lyrics {
 						b = append(b, "["+[]string{"00:00", "00:05", "00:10", "00:15", "00:20"}[i]+".00]"+line)
 					}
-					p.lines = lyrics.ParseLRC(stJoin(b, "\n"))
+					p.lines = lyrics.ParseLRC(strings.Join(b, "\n"))
 					p.fetched = true
 				}
 			})

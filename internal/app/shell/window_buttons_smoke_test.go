@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
 
 	appnote "rakko/internal/app/note"
@@ -20,27 +19,9 @@ import (
 	"rakko/internal/platform"
 )
 
-func seg2WarpCursor(x, y float64) {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY)
-	if err != nil {
-		return
-	}
-	var warp func(p platform.CGPoint) int32
-	purego.RegisterLibFunc(&warp, lib, "CGWarpMouseCursorPosition")
-	warp(platform.CGPoint{X: x, Y: y})
-}
-
-func seg2ShotPath(name string) string {
-	root := os.Getenv("RAKKO_SHOTS")
-	if root == "" {
-		return ""
-	}
-	return filepath.Join(root, "seg2", name)
-}
-
 func seg2CaptureRegion(t *testing.T, r mygo.Rectangle, name string) {
 	t.Helper()
-	outPath := seg2ShotPath(name)
+	outPath := shotPath("seg2", name)
 	if outPath == "" {
 		return
 	}
@@ -64,7 +45,7 @@ func seg2CaptureWindow(t *testing.T, win *mygo.Window, name string) {
 	if num == 0 {
 		t.Fatalf("%s: zero CGWindowID", name)
 	}
-	outPath := seg2ShotPath(name)
+	outPath := shotPath("seg2", name)
 	if outPath == "" {
 		return
 	}
@@ -80,13 +61,13 @@ func seg2CaptureWindow(t *testing.T, win *mygo.Window, name string) {
 
 func TestWindowButtonsSmokeShotPathUsesEnv(t *testing.T) {
 	t.Setenv("RAKKO_SHOTS", "")
-	if got := seg2ShotPath("shot.png"); got != "" {
-		t.Fatalf("seg2ShotPath without RAKKO_SHOTS = %q, want empty", got)
+	if got := shotPath("seg2", "shot.png"); got != "" {
+		t.Fatalf("shotPath without RAKKO_SHOTS = %q, want empty", got)
 	}
 	t.Setenv("RAKKO_SHOTS", "/tmp/custom-shots")
 	want := filepath.Join("/tmp/custom-shots", "seg2", "shot.png")
-	if got := seg2ShotPath("shot.png"); got != want {
-		t.Fatalf("seg2ShotPath with RAKKO_SHOTS = %q, want %q", got, want)
+	if got := shotPath("seg2", "shot.png"); got != want {
+		t.Fatalf("shotPath with RAKKO_SHOTS = %q, want %q", got, want)
 	}
 }
 
@@ -96,7 +77,7 @@ func TestWindowButtonsMacSmokeAndScreenshots(t *testing.T) {
 	}
 	origCursor := mygo.Screen.CursorScreenPoint()
 	t.Cleanup(func() {
-		seg2WarpCursor(float64(origCursor.X), float64(origCursor.Y))
+		warpPointerTo(t, float64(origCursor.X), float64(origCursor.Y))
 	})
 
 	a := resetShellFixture(t)

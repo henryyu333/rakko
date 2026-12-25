@@ -161,10 +161,6 @@ func TestSettingsOrangeDot(t *testing.T) {
 	}
 }
 
-func rectHelper(x, y, w, h int) mygo.Rectangle {
-	return mygo.Rectangle{X: x, Y: y, Width: w, Height: h}
-}
-
 // openSettingsPage clicks a sidebar destination and settles the page's
 // first frame. The destination's label also titles the page, so the click
 // lands on the sidebar's item, which the tree draws first.
@@ -931,7 +927,7 @@ func TestSettingsRememberSizeAndPageSwitchKeepsSize(t *testing.T) {
 	}
 
 	// Reopening uses the remembered size centered inside the cursor display's work area.
-	work := rectHelper(0, 25, 1512, 955)
+	work := mygo.Rectangle{X: 0, Y: 25, Width: 1512, Height: 955}
 	w, h := a.prefsFeature().LastSize()
 	f := appprefs.SettingsFrame(work, w, h)
 	if f.Width != 740 || f.Height != 520 {

@@ -91,22 +91,7 @@ func (e *Editor) Geometry(s *doc.Shape) *Geometry {
 		return e.groupGeometry(s)
 	}
 	c := cacheOf(s)
-	switch s.Type {
-	case doc.TypeArrow:
-		info := e.Arrow(s)
-		if c.arrowInfo != info {
-			c.arrowInfo = info
-			c.geom = nil
-			c.ok = [2][3]bool{}
-		}
-	case doc.TypeLine:
-		pts := e.linePoints(s)
-		if !slices.Equal(c.linePts, pts) {
-			c.linePts = pts
-			c.geom = nil
-			c.ok = [2][3]bool{}
-		}
-	}
+	e.syncLinearCache(s, c)
 	if c.geom == nil {
 		c.geom = e.computeGeometry(s)
 	}

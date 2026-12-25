@@ -194,18 +194,24 @@ func (f *Feature) petHoverAt(p mygo.Point) bool {
 	return f.pet != nil && f.host.Dragging() && !f.host.OwnDrag() && geometry.Contains(p, f.pet.frame)
 }
 
-// petHome picks the display the otter belongs on and where it stood there:
-// the display it was last left on, else the primary one — at that display's
-// remembered spot, or its default one. A single window, so one place is
-// current; the other displays keep their spots for when they come back.
-func (f *Feature) petHome() (display int64, spot settings.IslandPos, remembered bool) {
-	ds := f.host.Displays()
+// primaryDisplay picks the first primary display, else the first one.
+func primaryDisplay(ds []mygo.Display) int64 {
 	var primary int64
 	for _, d := range ds {
 		if d.Primary || primary == 0 {
 			primary = d.ID
 		}
 	}
+	return primary
+}
+
+// petHome picks the display the otter belongs on and where it stood there:
+// the display it was last left on, else the primary one — at that display's
+// remembered spot, or its default one. A single window, so one place is
+// current; the other displays keep their spots for when they come back.
+func (f *Feature) petHome() (display int64, spot settings.IslandPos, remembered bool) {
+	ds := f.host.Displays()
+	primary := primaryDisplay(ds)
 	// The last display wins even though other displays still hold older
 	// spots: dragging the otter to a second screen must bring it back there,
 	// not to whichever display the list happens to start with.
@@ -422,12 +428,7 @@ func (f *Feature) petDisplaysChanged() {
 			return
 		}
 	}
-	var primary int64
-	for _, d := range f.host.Displays() {
-		if d.Primary || primary == 0 {
-			primary = d.ID
-		}
-	}
+	primary := primaryDisplay(f.host.Displays())
 	pet.display = primary
 	pet.frame = petDefaultSpot(f.petArea(primary), pet.frame.Width, pet.frame.Height)
 	pet.slideAt = time.Time{}

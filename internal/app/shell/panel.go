@@ -677,20 +677,7 @@ func (a *rakko) emptyState(icon *ui.SVG, title, hint string) ui.Element {
 
 // statusVisible reports whether the panel's status pill has time left now.
 func (a *rakko) statusVisible() bool {
-	if a.status == "" {
-		return false
-	}
-	c := ui.Current()
-	now := c.Now()
-	seen := a.statusSeen
-	if !a.statusSeenAt.IsZero() {
-		seen += now.Sub(a.statusSeenAt)
-	}
-	until := a.statusUntil
-	if until.IsZero() {
-		until = now.Add(toastLife - seen)
-	}
-	return until.Sub(now) > 0
+	return a.status != "" && a.statusRemaining(ui.Current().Now()) > 0
 }
 
 // statusRemaining is how long the pill has left; negative once expired.
@@ -1038,7 +1025,6 @@ func (a *rakko) openPage(id pageID) {
 
 // showPage opens a page's global shortcut or a card tap: the panel comes
 // up when it is closed, grows from the search bar, and lands on the page.
-// openTray is the same move for the tray, which also has a page of its own.
 func (a *rakko) showPage(id pageID) {
 	p := a.page(id)
 	if p == nil || !p.enabled() {

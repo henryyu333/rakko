@@ -620,8 +620,8 @@ func TestDragGuardLandsInsideCollapsedStrip(t *testing.T) {
 	}
 	// Unentered: the corridor is menu-bar high; its push lands on the
 	// last row — inside the band's entry edge, so pushing enters.
-	if g.Height != menuBandH(a.notchH)-1 {
-		t.Fatalf("unentered corridor %dpt high, want menu-bar %d", g.Height, menuBandH(a.notchH)-1)
+	if g.Height != a.menuBand()-1 {
+		t.Fatalf("unentered corridor %dpt high, want menu-bar %d", g.Height, a.menuBand()-1)
 	}
 	// In-band: the corridor reaches the landing row below the bar.
 	a.inBand = true

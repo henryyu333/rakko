@@ -924,15 +924,6 @@ func (a *rakko) shellSizeAt(openK, levelK, peekK, peekW, peekH, pageW, pageH flo
 	return w0 + (lvlW-w0)*openK, h0 + (lvlH-h0)*openK
 }
 
-// capsuleFrameW is the window width the completion capsule needs once the
-// glow margin is gone: the widest capsule, plus both ear corners, the
-// failure shake's reach, and the grow-out spring's overshoot (Bounce 0.28
-// widens the notch→capsule delta by about openOvershoot).
-func capsuleFrameW() int {
-	wide := int(math.Ceil(float64((fbMaxW - 180) * openOvershoot)))
-	return fbMaxW + 2*(earR+fbShakeX+wide)
-}
-
 // peekPillRect is the on-screen box of the hovered notch capsule, matching
 // the shell drawn in view(): the now-playing pill while a track is
 // loaded, otherwise the chevron bulge. A press anywhere on it expands the

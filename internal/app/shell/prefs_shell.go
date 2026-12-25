@@ -715,7 +715,7 @@ func (a *rakko) ShortcutAction(kind appprefs.ShortcutKind) func() {
 	case appprefs.ShortcutScreenshot:
 		return a.startScreenshot
 	case appprefs.ShortcutOpenTray:
-		return func() { a.togglePageShortcut(pageTray, a.openTray) }
+		return func() { a.togglePageShortcut(pageTray, func() { a.showPage(pageTray) }) }
 	case appprefs.ShortcutPlayPause:
 		return a.runPlayerShortcut(platform.NPPlayPause)
 	case appprefs.ShortcutPrevious:
@@ -759,21 +759,5 @@ func (a *rakko) runPlayerShortcut(cmd platform.NowPlayingCommand) func() {
 		if a.settings.LiveActivities.NowPlaying {
 			a.seam().PlayerShortcut(a, cmd)
 		}
-	}
-}
-
-// openTray shows the panel on the 托盘 page: it opens the rakko when it is
-// closed, grows it from the search bar, and switches it when another page is
-// showing.
-func (a *rakko) openTray() {
-	if !a.visible {
-		a.show(false)
-	}
-	if a.currentLevel() == 1 {
-		a.setLevel(2)
-	}
-	a.setTab(pageTray)
-	if a.win != nil {
-		a.win.Invalidate()
 	}
 }

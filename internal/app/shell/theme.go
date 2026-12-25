@@ -114,12 +114,3 @@ func focusDropEase(t float32) float32 {
 
 // reduceMotion reports whether motion should collapse to fades only.
 func reduceMotion() bool { c := ui.Current(); return c.Preferences().ReduceMotion }
-
-// fadeOr returns the spring-backed animation normally and the plain fade
-// when the desktop asks for less motion: no scale, no travel, no bounce.
-func fadeOr(a ui.Animation) ui.Animation {
-	if reduceMotion() {
-		return fadeAnimation
-	}
-	return a
-}

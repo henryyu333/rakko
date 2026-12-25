@@ -903,16 +903,9 @@ func RenderPDFPage(src string, page int, dst string, format ImageFormat) (err er
 	if err := loadConvert(); err != nil {
 		return err
 	}
-	var uti id
-	switch format {
-	case FormatJPEG:
-		uti = utiJPEG
-	case FormatPNG:
-		uti = utiPNG
-	case FormatHEIC:
-		uti = utiHEIC
-	default:
-		return fmt.Errorf("mac: unknown image format %d", int(format))
+	uti, err := formatUTI(format)
+	if err != nil {
+		return err
 	}
 	withPool(func() {
 		doc, e := pdfDocument(src)

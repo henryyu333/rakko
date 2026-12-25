@@ -175,7 +175,7 @@ func TestScribbleEraseDeletesOnlyHitShapesInGroupAndUndoRestores(t *testing.T) {
 	// rectA and strokeC remain grouped, 1 Undo restores strokeB into the group.
 	t.Run("three_item_group_keeps_siblings", func(t *testing.T) {
 		e := newTestEditor()
-		rectA := addTestRect(e, 100, 100, 120, 80, 0.1)
+		rectA := createRect(t, e, 100, 100, 120, 80)
 		strokeB := addTestFreehandLine(e, 100, 220, 240, 220, 0.3)
 		strokeC := addTestFreehandLine(e, 100, 320, 240, 320, 0.5)
 		e.Select(rectA, strokeB, strokeC)
@@ -209,7 +209,7 @@ func TestScribbleEraseDeletesOnlyHitShapesInGroupAndUndoRestores(t *testing.T) {
 	// rectA promoted to page preserving its page bounds, 1 Undo restores group + strokeB.
 	t.Run("two_item_group_dissolves_to_remaining_shape", func(t *testing.T) {
 		e := newTestEditor()
-		rectA := addTestRect(e, 100, 100, 120, 80, 0.1)
+		rectA := createRect(t, e, 100, 100, 120, 80)
 		strokeB := addTestFreehandLine(e, 100, 220, 240, 220, 0.3)
 		e.Select(rectA, strokeB)
 		if !e.GroupSelected() {
@@ -283,7 +283,7 @@ func TestScribbleEraseDeletesOnlyHitShapesInGroupAndUndoRestores(t *testing.T) {
 		}
 		g2 := e.Selection()[0]
 
-		rectC := addTestRect(e, 320, 100, 120, 80, 0.5)
+		rectC := createRect(t, e, 320, 100, 120, 80)
 		e.Select(g2, rectC)
 		if !e.GroupSelected() {
 			t.Fatal("outer GroupSelected failed")

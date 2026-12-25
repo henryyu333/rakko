@@ -12,6 +12,16 @@ import (
 // shotDirs gives every test and segment its one folder for the whole test.
 var shotDirs sync.Map
 
+// shotPath is RAKKO_SHOTS/<seg>/<name> when a run asks for screenshots,
+// and "" to skip the capture.
+func shotPath(seg, name string) string {
+	root := os.Getenv("RAKKO_SHOTS")
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, seg, name)
+}
+
 // smokeShotDir is a native smoke test's evidence folder: RAKKO_SHOTS/<seg>
 // when a run asks for files, and an auto-cleaned temp folder otherwise, so
 // a plain test run leaves nothing behind.

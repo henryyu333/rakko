@@ -16,9 +16,6 @@ func replace(src, dst string) error {
 	if err := os.Rename(src, dst); err != nil {
 		return err
 	}
-	if dir, err := os.Open(filepath.Dir(dst)); err == nil {
-		_ = syncData(dir)
-		dir.Close()
-	}
+	_ = SyncDir(filepath.Dir(dst))
 	return nil
 }

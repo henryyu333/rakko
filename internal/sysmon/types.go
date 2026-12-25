@@ -273,14 +273,14 @@ func (s *Sampler) Sample(now time.Time, wantProcs bool, batt BatteryInfo) Snapsh
 	s.last = snap
 
 	if snap.CPUReady {
-		s.cpuHist = appendRingFloat32(s.cpuHist, float32(snap.CPUPercent))
+		s.cpuHist = appendRing(s.cpuHist, float32(snap.CPUPercent))
 	}
 	if memReady {
-		s.memHist = appendRingFloat32(s.memHist, float32(snap.MemPercent))
+		s.memHist = appendRing(s.memHist, float32(snap.MemPercent))
 	}
 	if netReady {
-		s.downHist = appendRingUint64(s.downHist, snap.NetDownBps)
-		s.upHist = appendRingUint64(s.upHist, snap.NetUpBps)
+		s.downHist = appendRing(s.downHist, snap.NetDownBps)
+		s.upHist = appendRing(s.upHist, snap.NetUpBps)
 	}
 
 	return snap
@@ -379,16 +379,7 @@ func (s *Sampler) History() History {
 	}
 }
 
-func appendRingFloat32(buf []float32, v float32) []float32 {
-	if len(buf) >= HistoryCap {
-		copy(buf, buf[1:])
-		buf[len(buf)-1] = v
-		return buf
-	}
-	return append(buf, v)
-}
-
-func appendRingUint64(buf []uint64, v uint64) []uint64 {
+func appendRing[T any](buf []T, v T) []T {
 	if len(buf) >= HistoryCap {
 		copy(buf, buf[1:])
 		buf[len(buf)-1] = v

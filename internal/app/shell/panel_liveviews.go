@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -153,13 +154,6 @@ func (a *rakko) resultsViewLive(geom *ui.Memo[panelGeom]) {
 	})
 }
 
-func filepathExt(path string) string {
-	if i := strings.LastIndexByte(path, '.'); i >= 0 {
-		return path[i:]
-	}
-	return ""
-}
-
 type spotIconState struct {
 	path string
 	bmp  *ui.Bitmap
@@ -179,7 +173,7 @@ func (a *rakko) spotIconCell(h homeHit, key any) {
 	}, func(st spotIconState) {
 		switch {
 		case st.bmp != nil:
-			if filekind.ImageExts[strings.ToLower(filepathExt(st.path))] {
+			if filekind.ImageExts[strings.ToLower(filepath.Ext(st.path))] {
 				ui.Image(st.bmp).Fit(ui.Cover).Key(key).Style(s.Width(19), s.Height(19), s.Radius(4))
 			} else {
 				ui.Image(st.bmp).Key(key).Style(s.Width(19), s.Height(19))

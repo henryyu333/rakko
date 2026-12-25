@@ -27,6 +27,7 @@
 package netproxy
 
 import (
+	"cmp"
 	"errors"
 	"log"
 	"net"
@@ -134,9 +135,9 @@ func (s System) proxyFor(reqURL *url.URL) (*url.URL, error) {
 func (s System) address(scheme string) string {
 	switch scheme {
 	case "https":
-		return firstNonEmpty(httpURL(s.HTTPS), socksURL(s.SOCKS))
+		return cmp.Or(httpURL(s.HTTPS), socksURL(s.SOCKS))
 	case "http":
-		return firstNonEmpty(httpURL(s.HTTP), socksURL(s.SOCKS))
+		return cmp.Or(httpURL(s.HTTP), socksURL(s.SOCKS))
 	}
 	return socksURL(s.SOCKS)
 }
@@ -263,15 +264,6 @@ func allDigits(s string) bool {
 		}
 	}
 	return true
-}
-
-func firstNonEmpty(vs ...string) string {
-	for _, v := range vs {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // Shared returns the process's one transport: every client that goes through

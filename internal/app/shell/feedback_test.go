@@ -161,7 +161,7 @@ func TestPeekStripHoldsFoldingShapes(t *testing.T) {
 	// margin — appears with it.
 	a.fx = shellMotion{}
 	a.toastStatus("已压缩 3 张", time.Now().Add(3*time.Second), statusOK)
-	if f := a.desiredFrame(); f.Width < capsuleFrameW() || f.Height < 32+fbBody {
+	if f := a.desiredFrame(); f.Width < a.capsuleFrameW() || f.Height < 32+fbBody {
 		t.Fatalf("strip %+v cannot hold the capsule", f)
 	}
 }

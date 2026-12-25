@@ -370,21 +370,13 @@ func (m *Clock) pauseWatch(now time.Time) {
 	m.refresh()
 }
 
-func (m *Clock) resumeWatch(now time.Time) {
-	if m.watchRun {
-		return
-	}
-	m.watchRun, m.watchStart = true, now
-	m.refresh()
-}
-
 // toggleWatch is a card tap: idle starts, running pauses, paused resumes.
 func (m *Clock) ToggleWatch(now time.Time) {
 	switch {
 	case m.watchRun:
 		m.pauseWatch(now)
 	case m.watchElapsed > 0:
-		m.resumeWatch(now)
+		m.startWatch(now)
 	default:
 		m.startWatch(now)
 	}

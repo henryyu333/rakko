@@ -30,11 +30,6 @@ type dragGuard struct {
 // bar and inside the grown window.
 func dropBandH(notchH int) int { return max(notchH+guardDropPad, 48) }
 
-// menuBandH is the menu bar's height as the code knows it — the entry
-// boundary of the band (the true menu bar is a point taller on some
-// Macs, so the guard's first push still lands inside it).
-func menuBandH(notchH int) int { return max(32, notchH) }
-
 // The drag probes the shell and its overlays share: the system drag
 // session, its carrying types, the left button and the cursor.
 

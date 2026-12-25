@@ -133,7 +133,7 @@ func TestLocalUsageIncludesAllTools(t *testing.T) {
 
 func TestV1170cEvidenceScreenshots(t *testing.T) {
 	stubSettingsSeams(t, false, nil, nil)
-	outDir := usageEvidenceDir(t, "Rakko-v1170c")
+	outDir := shotPath("Rakko-v1170c", "")
 
 	// 1. Settings -> AI 用量 (zh-Hans, default 2 enabled) & (en) & (4 selected).
 	a, view := newSettingsRakko(t)

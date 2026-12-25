@@ -9,18 +9,10 @@ import (
 	"rakko/internal/board/geo"
 )
 
-func addTestRect(e *Editor, x, y, w, h float64, t float64) doc.ID {
-	e.SetGeoTool("rectangle")
-	e.PointerDown(x, y, 0, 1, Mods{}, t)
-	e.PointerMove(x+w, y+h, Mods{}, t+0.02)
-	e.PointerUp(x+w, y+h, Mods{}, t+0.04)
-	return e.Selection()[0]
-}
-
 func TestClipboardDuplicateAndStyleClipboard(t *testing.T) {
 	e := newTestEditor()
-	a := addTestRect(e, 40, 40, 80, 60, 0.1)
-	b := addTestRect(e, 180, 40, 100, 60, 0.2)
+	a := createRect(t, e, 40, 40, 80, 60)
+	b := createRect(t, e, 180, 40, 100, 60)
 
 	e.Select(a)
 	e.SetPropStroke("#F87171")
@@ -62,9 +54,9 @@ func TestClipboardDuplicateAndStyleClipboard(t *testing.T) {
 
 func TestArrangeOrderTransformGroupAndLock(t *testing.T) {
 	e := newTestEditor()
-	id1 := addTestRect(e, 20, 40, 60, 40, 0.1)
-	id2 := addTestRect(e, 140, 90, 100, 80, 0.2)
-	id3 := addTestRect(e, 340, 60, 80, 50, 0.3)
+	id1 := createRect(t, e, 20, 40, 60, 40)
+	id2 := createRect(t, e, 140, 90, 100, 80)
+	id3 := createRect(t, e, 340, 60, 80, 50)
 
 	// Z-Order: BringToFront / SendBackward / BringForward / SendToBack.
 	e.Select(id1)
@@ -193,8 +185,8 @@ func TestArrangeOrderTransformGroupAndLock(t *testing.T) {
 func TestNavigationFitContentVisibleAndMultiPage(t *testing.T) {
 	e := newTestEditor()
 	e.SetViewport(1000, 640)
-	id1 := addTestRect(e, 100, 100, 160, 100, 0.1)
-	id2 := addTestRect(e, 1800, 1200, 120, 90, 0.2)
+	id1 := createRect(t, e, 100, 100, 160, 100)
+	id2 := createRect(t, e, 1800, 1200, 120, 90)
 
 	// Pan far away -> ContentVisible becomes false.
 	e.SetCam(Camera{X: 5000, Y: 5000, Z: 1})

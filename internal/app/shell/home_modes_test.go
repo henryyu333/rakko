@@ -8,6 +8,7 @@ package shell
 // mode is never saved.
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,14 +71,14 @@ func TestHomeModesShowTheirOwnGroups(t *testing.T) {
 
 	all := groups(a.homeHits())
 	for _, want := range []string{l.HomeGroupTray(), l.HomeGroupClipboard(), l.HomeGroupApps(), l.HomeGroupFiles()} {
-		if !contains(all, want) {
+		if !slices.Contains(all, want) {
 			t.Fatalf("全部 shows %v, want %q", all, want)
 		}
 	}
 
 	setMode(a, platform.ScopeApps)
 	apps := groups(a.homeHits())
-	if !contains(apps, l.HomeGroupApps()) {
+	if !slices.Contains(apps, l.HomeGroupApps()) {
 		t.Fatalf("应用 shows %v, want the apps group", apps)
 	}
 	for _, g := range apps {
@@ -88,8 +89,8 @@ func TestHomeModesShowTheirOwnGroups(t *testing.T) {
 
 	setMode(a, platform.ScopeFiles)
 	files := groups(a.homeHits())
-	if !contains(files, l.HomeGroupTray()) || !contains(files, l.HomeGroupClipboard()) ||
-		!contains(files, l.HomeGroupFiles()) {
+	if !slices.Contains(files, l.HomeGroupTray()) || !slices.Contains(files, l.HomeGroupClipboard()) ||
+		!slices.Contains(files, l.HomeGroupFiles()) {
 		t.Fatalf("文件 shows %v, want tray, clipboard and files", files)
 	}
 	for _, g := range files {
@@ -103,11 +104,11 @@ func TestHomeModesShowTheirOwnGroups(t *testing.T) {
 		{Path: "/Applications/Find.app", Name: "Find", App: true},
 		{Path: "/Users/x/Documents/find", Name: "find", Folder: true},
 	}, true)
-	if gs := groups(a.homeHits()); !contains(gs, l.HomeGroupFolders()) {
+	if gs := groups(a.homeHits()); !slices.Contains(gs, l.HomeGroupFolders()) {
 		t.Fatalf("文件 shows %v, want the folders group", gs)
 	}
 	setMode(a, platform.ScopeApps)
-	if gs := groups(a.homeHits()); contains(gs, l.HomeGroupFolders()) {
+	if gs := groups(a.homeHits()); slices.Contains(gs, l.HomeGroupFolders()) {
 		t.Fatalf("应用 shows %v, want no folders", gs)
 	}
 }
@@ -120,12 +121,12 @@ func TestHomeModesKeepTheirActions(t *testing.T) {
 	a.homeQueryChanged()
 
 	setMode(a, platform.ScopeAll)
-	if gs := groups(a.homeHits()); !contains(gs, l.HomeGroupActions()) {
+	if gs := groups(a.homeHits()); !slices.Contains(gs, l.HomeGroupActions()) {
 		t.Fatalf("全部 shows %v, want the actions group", gs)
 	}
 	for _, scope := range []platform.SearchScope{platform.ScopeApps, platform.ScopeFiles} {
 		setMode(a, scope)
-		if gs := groups(a.homeHits()); contains(gs, l.HomeGroupActions()) {
+		if gs := groups(a.homeHits()); slices.Contains(gs, l.HomeGroupActions()) {
 			t.Fatalf("scope %d shows the actions group: %v", scope, gs)
 		}
 	}
@@ -325,14 +326,4 @@ func TestHomeModeCapsuleCyclesOnClick(t *testing.T) {
 func shows(v *ui.Tester, s string) bool {
 	_, ok := v.Find(s)
 	return ok
-}
-
-// contains reports whether list holds want.
-func contains(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
 }

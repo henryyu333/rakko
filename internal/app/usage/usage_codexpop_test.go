@@ -13,14 +13,6 @@ import (
 	"rakko/internal/theme"
 )
 
-type popFakeScanner struct{}
-
-func (popFakeScanner) Scan(context.Context, func(int64, int64)) error { return nil }
-func (popFakeScanner) Summary(r aiusage.Range, _ time.Time) aiusage.Summary {
-	return aiusage.Summary{Range: r}
-}
-func (popFakeScanner) UnreadableTools() []aiusage.Tool { return nil }
-
 // makeCodexPopFixture builds the two-or-more card page at a fixed time with
 // the readings these hover tests move between.
 func makeCodexPopFixture(t *testing.T, lang string, cards []aiusage.Tool, now time.Time) (*fixtureHost, *Feature) {
@@ -47,7 +39,7 @@ func makeCodexPopFixture(t *testing.T, lang string, cards []aiusage.Tool, now ti
 			aiusage.ToolOpencode:    noop,
 			aiusage.ToolCommandCode: noop,
 		},
-		NewScanner: func() Scanner { return popFakeScanner{} },
+		NewScanner: func() Scanner { return balanceFakeScanner{} },
 		Pace:       fakePace,
 		Now:        func() time.Time { return now },
 		GoWork:     func(fn func()) { fn() },

@@ -151,17 +151,20 @@ func (f *Feature) Tile(item store.Item) {
 			})
 		}
 	})
-	tile.OnClick(func() {
-		mods := ui.Current().Modifiers()
-		// 显示顺序来自当前标签（两个标签都是置顶在前），⇧ 选择跟着它走。
-		f.host.Selection().Click(f.host.VisibleItems(), item.ID, mods)
-		f.bumpTraySelection()
-		f.ClearReveal()
-		if mods&(ui.Cmd|ui.Shift) == 0 && item.Kind == store.KindText {
-			f.host.CopyText(item.Text)
-		}
-		f.host.InvalidatePanel()
-	})
+	tile.OnClick(func() { f.rowClicked(item) })
+}
+
+// rowClicked is the shared tap rule for tray tiles and clipboard rows.
+func (f *Feature) rowClicked(item store.Item) {
+	mods := ui.Current().Modifiers()
+	// 显示顺序来自当前标签（两个标签都是置顶在前），⇧ 选择跟着它走。
+	f.host.Selection().Click(f.host.VisibleItems(), item.ID, mods)
+	f.bumpTraySelection()
+	f.ClearReveal()
+	if mods&(ui.Cmd|ui.Shift) == 0 && item.Kind == store.KindText {
+		f.host.CopyText(item.Text)
+	}
+	f.host.InvalidatePanel()
 }
 
 // tileThumb draws the tile's 40pt thumbnail: the stored image (rounded,
@@ -314,16 +317,7 @@ func (f *Feature) ClipRow(item store.Item, number int) {
 			ui.Text(f.ClipRowMeta(l, item)).Style(style.SingleLine(true), style.FontSize(10.5), style.TextColor(ink3))
 		})
 	})
-	row.OnClick(func() {
-		mods := ui.Current().Modifiers()
-		f.host.Selection().Click(f.host.VisibleItems(), item.ID, mods)
-		f.bumpTraySelection()
-		f.ClearReveal()
-		if mods&(ui.Cmd|ui.Shift) == 0 && item.Kind == store.KindText {
-			f.host.CopyText(item.Text)
-		}
-		f.host.InvalidatePanel()
-	})
+	row.OnClick(func() { f.rowClicked(item) })
 }
 
 // parseColorSwatch reads a capture that is one solid colour: #RGB, #RRGGBB,

@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -274,6 +275,12 @@ func TestHomeCachedLyricsLoadWithoutNetwork(t *testing.T) {
 	}
 }
 
+// homeFixtureContent is the default tray and clipboard fixture.
+var homeFixtureContent = homeShotContent{
+	clip:  "git merge --ff-only fix 之后再继续",
+	names: [2]string{"cover.png", "photo.png"},
+}
+
 // homeFixtureStore fills the tray with two pictures and the clipboard with
 // one line of text, with thumbnails ready to draw.
 func homeFixtureStore(t *testing.T, a *rakko) {
@@ -374,7 +381,7 @@ func TestHomeIdleOtterAndStatus(t *testing.T) {
 }
 
 func TestHomeIdleAwakeThenQuota(t *testing.T) {
-	a, view, _ := homeHelfCompact(t)
+	a, view, _ := homeHelfCompactWith(t, homeFixtureContent)
 	view.Frame()
 	view.Frame()
 	if !view.HasText("保持唤醒 · 剩余 42:00") || view.HasText("Claude Code 额度剩 62%") {
@@ -389,26 +396,6 @@ func TestHomeIdleAwakeThenQuota(t *testing.T) {
 	if !view.HasText("Claude Code 额度剩 62%") {
 		t.Fatalf("with keep awake off the tightest quota shows; texts %v", view.Texts())
 	}
-}
-
-func homeHelfCompact(t *testing.T) (*rakko, *ui.Tester, *homePage) {
-	t.Helper()
-	a, view, p := homeRakko(t, nil)
-	homeFixtureStore(t, a)
-	now := time.Now()
-	aw := seededAwake(a, time.Hour, now.Add(42*time.Minute))
-	aw.SetNow(func() time.Time { return now })
-	a.settings.AIUsage.Enabled = true
-	today := aiusage.Quota{Tool: aiusage.ToolClaude, Status: aiusage.QuotaOK, FetchedAt: now,
-		Windows: []aiusage.Window{{Name: "5h", Length: 5 * time.Hour, UsedPct: 38, ResetsAt: now.Add(2 * time.Hour)}}}
-	a.usage = newUsageForTest(a, appusage.Deps{
-		Now:         func() time.Time { return now },
-		FetchClaude: func(context.Context) aiusage.Quota { return aiusage.Quota{} },
-		FetchCodex:  func(context.Context) aiusage.Quota { return aiusage.Quota{} },
-		LoadLast:    func() []aiusage.Quota { return []aiusage.Quota{today} },
-	})
-	a.invalidatePanelView()
-	return a, view, p
 }
 
 // The shell and the content share one width, and the drop refusal keeps a
@@ -528,7 +515,7 @@ func homeShotLyrics(t *testing.T, c homeShotContent) (*rakko, *ui.Tester, *homeP
 		for i, line := range c.lyrics {
 			b = append(b, "["+[]string{"00:00", "00:05", "00:10", "00:15", "00:20"}[i]+".00]"+line)
 		}
-		p.lines = lyrics.ParseLRC(stJoin(b, "\n"))
+		p.lines = lyrics.ParseLRC(strings.Join(b, "\n"))
 		p.fetched = true
 	})
 	a.playerWidget().SetArtwork(shotArt(), s.Hex("#D86B9E"))
@@ -636,17 +623,6 @@ func auditHome(t *testing.T, a *rakko, view *ui.Tester, lang, state string) {
 	if lang == "en" {
 		assertNoHan(t, state, texts)
 	}
-}
-
-func stJoin(parts []string, sep string) string {
-	out := ""
-	for i, p := range parts {
-		if i > 0 {
-			out += sep
-		}
-		out += p
-	}
-	return out
 }
 
 // The music card's tap opens the home page, not a second player page.

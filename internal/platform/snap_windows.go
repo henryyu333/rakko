@@ -39,8 +39,7 @@ var shellWindows = map[string]bool{
 // app's own overlay windows, or a window that cannot be moved.
 func AppWindowAt(x, y float64) (w AppWindow, pid int, ok bool) {
 	p := dipToPixels(Rect{X: x, Y: y, Width: 1, Height: 1})
-	pt := uintptr(uint32(p.Left)) | uintptr(uint32(p.Top))<<32
-	h, _, _ := procWindowFromPoint.Call(pt)
+	h := windowFromPointAt(winPoint{X: p.Left, Y: p.Top})
 	if h == 0 {
 		return AppWindow{}, 0, false
 	}

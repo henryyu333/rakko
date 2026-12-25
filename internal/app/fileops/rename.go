@@ -408,6 +408,15 @@ func (r *renameUI) undo() {
 	r.repaint()
 }
 
+// resetSession resets the rename session fields for items.
+func (r *renameUI) resetSession(items []store.Item) {
+	r.items = items
+	r.mode, r.find, r.replace = int(ModeReplace), "", ""
+	r.addText, r.addSeg = "", 1
+	r.fmtName, r.fmtStartText, r.digitsSeg, r.posSeg = "", "1", 0, 1
+	r.done, r.undoUntil, r.err, r.booted = nil, time.Time{}, "", false
+}
+
 // openRename shows the 重新命名 window for items, or re-focuses the one
 // already open — a single instance like Settings. The rakko releases its
 // global Esc/Space while the window is key (the same handover Settings
@@ -424,11 +433,7 @@ func (f *Feature) OpenRename(items []store.Item) {
 	r := f.rn
 	// Close the panel before opening Rename, as Settings and Note do.
 	f.host.Hide()
-	r.items = items
-	r.mode, r.find, r.replace = int(ModeReplace), "", ""
-	r.addText, r.addSeg = "", 1
-	r.fmtName, r.fmtStartText, r.digitsSeg, r.posSeg = "", "1", 0, 1
-	r.done, r.undoUntil, r.err, r.booted = nil, time.Time{}, "", false
+	r.resetSession(items)
 	r.syncFromFields()
 	r.bumpPreview()
 	f.host.ReleaseKeys()

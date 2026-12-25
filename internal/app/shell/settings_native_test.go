@@ -175,7 +175,7 @@ func TestSettingsClipboardAlwaysOnNative(t *testing.T) {
 	if id == 0 {
 		t.Fatal("settings window was not published to WindowServer")
 	}
-	if path := lShotPath("after-settings-clipboard.png"); path != "" {
+	if path := shotPath("L", "after-settings-clipboard.png"); path != "" {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}

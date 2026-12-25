@@ -3,6 +3,7 @@
 package netproxy
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -197,20 +198,10 @@ func valueString(v uintptr) string {
 	if !cfStringGetCStr(v, &buf[0], int64(len(buf)), cfUTF8) {
 		return ""
 	}
-	if i := indexNUL(buf); i >= 0 {
+	if i := bytes.IndexByte(buf, 0); i >= 0 {
 		return string(buf[:i])
 	}
 	return string(buf)
-}
-
-// indexNUL returns where the C string ends, or -1.
-func indexNUL(b []byte) int {
-	for i := range b {
-		if b[i] == 0 {
-			return i
-		}
-	}
-	return -1
 }
 
 func valueInt(v uintptr) int {

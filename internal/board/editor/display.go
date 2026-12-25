@@ -66,17 +66,9 @@ func lookIndex(look string) int {
 	}
 }
 
-// Display returns the cached display primitives for s in the current look and theme.
-func (e *Editor) Display(s *doc.Shape, pal *Palette) []Prim {
-	if s == nil {
-		return nil
-	}
-	di := 0
-	if !pal.Dark {
-		di = 1
-	}
-	li := lookIndex(e.Look())
-	c := cacheOf(s)
+// syncLinearCache invalidates a shape's geometry and display cache when its
+// arrow route or line points changed.
+func (e *Editor) syncLinearCache(s *doc.Shape, c *shapeCache) {
 	switch s.Type {
 	case doc.TypeArrow:
 		info := e.Arrow(s)
@@ -93,6 +85,20 @@ func (e *Editor) Display(s *doc.Shape, pal *Palette) []Prim {
 			c.ok = [2][3]bool{}
 		}
 	}
+}
+
+// Display returns the cached display primitives for s in the current look and theme.
+func (e *Editor) Display(s *doc.Shape, pal *Palette) []Prim {
+	if s == nil {
+		return nil
+	}
+	di := 0
+	if !pal.Dark {
+		di = 1
+	}
+	li := lookIndex(e.Look())
+	c := cacheOf(s)
+	e.syncLinearCache(s, c)
 	if !c.ok[di][li] {
 		c.display[di][li] = e.buildPrims(s, pal)
 		c.ok[di][li] = true

@@ -96,21 +96,11 @@ func (e *Editor) styledTargets() []*doc.Shape {
 	return out
 }
 
-func shapeArrowRoute(s *doc.Shape) string {
-	if s.Kind == "elbow" {
+func arrowRoute(kind string, bend float64) string {
+	if kind == "elbow" {
 		return "elbow"
 	}
-	if math.Abs(s.Bend) >= 1 {
-		return "curve"
-	}
-	return "straight"
-}
-
-func nextArrowRoute(n Style) string {
-	if n.ArrowKind == "elbow" {
-		return "elbow"
-	}
-	if math.Abs(n.ArrowBend) >= 1 {
+	if math.Abs(bend) >= 1 {
 		return "curve"
 	}
 	return "straight"
@@ -146,7 +136,7 @@ func (e *Editor) PanelState() PanelState {
 		Bold:       n.Bold,
 		Italic:     n.Italic,
 		Underline:  n.Underline,
-		ArrowRoute: nextArrowRoute(n),
+		ArrowRoute: arrowRoute(n.ArrowKind, n.ArrowBend),
 		HeadStart:  n.HeadStart,
 		HeadEnd:    n.HeadEnd,
 		Spline:     n.Spline,
@@ -252,7 +242,7 @@ func (e *Editor) PanelState() PanelState {
 					st.VAlign = s.VAlign
 				}
 				st.Bold, st.Italic, st.Underline = s.Bold, s.Italic, s.Underline
-				st.ArrowRoute = shapeArrowRoute(s)
+				st.ArrowRoute = arrowRoute(s.Kind, s.Bend)
 				if s.HeadStart != "" {
 					st.HeadStart = s.HeadStart
 				}

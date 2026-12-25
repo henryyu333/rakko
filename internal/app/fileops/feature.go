@@ -9,7 +9,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -307,7 +306,7 @@ func (f *Feature) Start(items []store.Item, target Target) bool {
 				job.ocr.Store(true)
 				out.noText, out.err = f.wordFromImage(t.src, t.dst)
 			case px > 0:
-				out.err = f.seams.ResizeImage(t.src, t.dst, extFormat(strings.TrimPrefix(filepath.Ext(t.dst), ".")), px)
+				out.err = f.seams.ResizeImage(t.src, t.dst, compressFormat(t.dst), px)
 				out.before, out.after = fileSize(t.src), fileSize(t.dst)
 			case fitLimit(target) > 0:
 				over, ferr := f.seams.FitImage(t.src, t.dst, compressFormat(t.dst), fitLimit(target))

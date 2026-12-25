@@ -42,7 +42,7 @@ func (m *Clock) StartWatch(now time.Time) { m.startWatch(now) }
 func (m *Clock) PauseWatch(now time.Time) { m.pauseWatch(now) }
 
 // ResumeWatch resumes the stopwatch.
-func (m *Clock) ResumeWatch(now time.Time) { m.resumeWatch(now) }
+func (m *Clock) ResumeWatch(now time.Time) { m.startWatch(now) }
 
 // ResetWatch clears the stopwatch.
 func (m *Clock) ResetWatch() { m.resetWatch() }

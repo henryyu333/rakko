@@ -73,18 +73,6 @@ func argvEntry(t *testing.T, e hookEntry) (value string, args []string) {
 	return e.fields[0].value, e.argv
 }
 
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // Each tool's entry uses the shape its own documentation runs: a program and
 // an argument array where the tool takes one, and otherwise the shim named
 // through the interpreter that tool actually uses on Windows.
@@ -94,12 +82,12 @@ func TestHookEntriesUseEachToolsOwnForm(t *testing.T) {
 	t.Setenv("TERM", "")
 
 	if value, args := argvEntry(t, hookEntryFor(testExe, ToolClaude, testData, "")); value != testExe ||
-		!equalStrings(args, []string{"--agent-hook", "--tool", "claude", "--data-dir", testData}) {
+		!slices.Equal(args, []string{"--agent-hook", "--tool", "claude", "--data-dir", testData}) {
 		t.Fatalf("claude = %q %q", value, args)
 	}
 	// Copilot CLI's exec form, with the event its payload does not name.
 	if value, args := argvEntry(t, hookEntryFor(testExe, ToolCopilot, testData, "agentStop")); value != testExe ||
-		!equalStrings(args, []string{"--agent-hook", "--tool", "copilot", "--event", "agentStop", "--data-dir", testData}) {
+		!slices.Equal(args, []string{"--agent-hook", "--tool", "copilot", "--event", "agentStop", "--data-dir", testData}) {
 		t.Fatalf("copilot = %q %q", value, args)
 	}
 	// Auggie expands ${VAR} in the program path and every argument; a
@@ -154,11 +142,11 @@ func TestHookEntriesUseEachToolsOwnForm(t *testing.T) {
 
 	// Approvals keep their own shim and their own flag.
 	if value, args := argvEntry(t, approveEntryFor(testExe, ToolClaude, testData)); value != testExe ||
-		!equalStrings(args, []string{"--agent-approve", "--tool", "claude", "--data-dir", testData}) {
+		!slices.Equal(args, []string{"--agent-approve", "--tool", "claude", "--data-dir", testData}) {
 		t.Fatalf("claude approval = %q %q", value, args)
 	}
 	if value, args := argvEntry(t, approveEntryFor(testExe, ToolCopilot, testData)); value != testExe ||
-		!equalStrings(args, []string{"--agent-approve", "--tool", "copilot", "--data-dir", testData}) {
+		!slices.Equal(args, []string{"--agent-approve", "--tool", "copilot", "--data-dir", testData}) {
 		t.Fatalf("copilot approval = %q %q", value, args)
 	}
 	if e := approveEntryFor(testExe, ToolAntigravity, testData); e.fields[0].value !=
@@ -276,7 +264,7 @@ func TestShimsCarryOddPathsAndPayloads(t *testing.T) {
 	if got.Stdin != payload {
 		t.Fatalf("cmd stdin = %q", got.Stdin)
 	}
-	if !equalStrings(got.Args, append(rakkoArgs(hookCompletion, ToolCursor, dataDir, ""), "extra")) {
+	if !slices.Equal(got.Args, append(rakkoArgs(hookCompletion, ToolCursor, dataDir, ""), "extra")) {
 		t.Fatalf("cmd args = %q", got.Args)
 	}
 
@@ -287,7 +275,7 @@ func TestShimsCarryOddPathsAndPayloads(t *testing.T) {
 	}
 	grok := hookEntryFor(exe, ToolGrok, dataDir, "")
 	grokOut := runRaw(t, "cmd.exe /d /s /c "+grok.fields[0].value, helperExe(t))
-	if !equalStrings(grokOut.Args, rakkoArgs(hookCompletion, ToolGrok, dataDir, "")) {
+	if !slices.Equal(grokOut.Args, rakkoArgs(hookCompletion, ToolGrok, dataDir, "")) {
 		t.Fatalf("grok args = %q", grokOut.Args)
 	}
 
@@ -297,7 +285,7 @@ func TestShimsCarryOddPathsAndPayloads(t *testing.T) {
 	if ps.Stdin != payload {
 		t.Fatalf("powershell stdin = %q", ps.Stdin)
 	}
-	if !equalStrings(ps.Args, rakkoArgs(hookCompletion, ToolCursor, dataDir, "")) {
+	if !slices.Equal(ps.Args, rakkoArgs(hookCompletion, ToolCursor, dataDir, "")) {
 		t.Fatalf("powershell args = %q", ps.Args)
 	}
 

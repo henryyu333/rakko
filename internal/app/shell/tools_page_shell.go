@@ -122,16 +122,7 @@ func (a *rakko) DisplayID() int64 { return a.dispID }
 // DropSnapshot is the live file drag's count, class and flight state.
 func (a *rakko) DropSnapshot() (count int, class apptools.DropClass, live bool) {
 	n := len(a.trayFeature().DropFiles())
-	switch a.trayFeature().DropClass() {
-	case apptray.ClassImages:
-		class = apptools.DropImages
-	case apptray.ClassPDFs:
-		class = apptools.DropPDFs
-	case apptray.ClassArchives:
-		class = apptools.DropArchives
-	default:
-		class = apptools.DropMixed
-	}
+	class = pageDropClass(a.trayFeature().DropClass())
 	return n, class, a.dragging && !a.ownDrag && n > 0
 }
 

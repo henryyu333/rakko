@@ -191,23 +191,13 @@ func newSmokePointerBackdrop(t *testing.T, r mygo.Rectangle) *mygo.Window {
 	return w
 }
 
-// lShotPath is the L evidence shot path: under RAKKO_SHOTS/L when a run
-// asks for screenshots, "" to skip the capture.
-func lShotPath(name string) string {
-	root := os.Getenv("RAKKO_SHOTS")
-	if root == "" {
-		return ""
-	}
-	return filepath.Join(root, "L", name)
-}
-
 func toolsDragShot(t *testing.T, r mygo.Rectangle, name string) {
 	t.Helper()
 	prefix := os.Getenv("RAKKO_L_EVIDENCE_PREFIX")
 	if prefix == "" {
 		prefix = "after"
 	}
-	path := lShotPath(prefix + "-" + name + ".png")
+	path := shotPath("L", prefix+"-"+name+".png")
 	if path == "" {
 		return
 	}

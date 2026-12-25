@@ -146,7 +146,7 @@ func (a *rakko) downloadWings(shellW, shellH, k float32, dl apptools.DownloadPro
 				p.StrokePath(&track, 2.2, style.RGBA(255, 255, 255, 0.16))
 				if f.Total > 0 {
 					frac := min(max(float32(f.Done)/float32(f.Total), 0), 1)
-					liveArc(p, cx, cy, rad, 0.75, frac, 2.2, liveBlue)
+					paint.ArcAt(p, cx, cy, rad, 0.75, frac, 2.2, liveBlue)
 				} else {
 					// The design rotates a 28% arc from the top.
 					k := float32(0)
@@ -154,7 +154,7 @@ func (a *rakko) downloadWings(shellW, shellH, k float32, dl apptools.DownloadPro
 						k = spin.Peek()
 						p.RepaintNext()
 					}
-					liveArc(p, cx, cy, rad, k, 0.28, 2.2, liveBlue)
+					paint.ArcAt(p, cx, cy, rad, k, 0.28, 2.2, liveBlue)
 				}
 				// The down arrow stays upright inside the ring.
 				var arrow ui.Path
@@ -405,26 +405,4 @@ func middleEllipsis(name string, maxW float32) string {
 		}
 	}
 	return "…"
-}
-
-// liveArc strokes a fraction of a circle starting at start (0.75 is the
-// top) and wraps past 12 o'clock instead of clamping at a full turn.
-func liveArc(p *ui.Painter, cx, cy, rad, start, frac, width float32, col style.Color) {
-	frac = min(max(frac, 0), 1)
-	if frac <= 0 {
-		return
-	}
-	end := start + frac
-	if end <= 1 {
-		var arc ui.Path
-		arc.Circle(cx, cy, rad).Trim(start, end)
-		p.StrokePath(&arc, width, col)
-		return
-	}
-	var head ui.Path
-	head.Circle(cx, cy, rad).Trim(start, 1)
-	p.StrokePath(&head, width, col)
-	var tail ui.Path
-	tail.Circle(cx, cy, rad).Trim(0, end-1)
-	p.StrokePath(&tail, width, col)
 }

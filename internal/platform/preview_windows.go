@@ -679,11 +679,7 @@ func previewExtensions(path string, isDir bool) []string {
 }
 
 func previewParseCLSID(value string) (windows.GUID, error) {
-	value = strings.TrimSpace(value)
-	if !strings.HasPrefix(value, "{") {
-		value = "{" + value + "}"
-	}
-	return windows.GUIDFromString(value)
+	return guidFromString(strings.TrimSpace(value))
 }
 
 // previewActivationContext answers the context the handler's registration asks

@@ -56,7 +56,7 @@ type Card struct {
 func (c Card) Cols() int { return clampSpan(c.Span) }
 
 // Height is the card's row span, clamped to 1 or 2.
-func (c Card) Height() int { return clampRows(c.Rows) }
+func (c Card) Height() int { return clampCells(c.Rows) }
 
 // Widget is one widget placed on the home canvas: the widget id and the
 // rectangle it covers, in cells. X and Y address the top-left cell; W
@@ -259,7 +259,7 @@ func (l *Layout) normalize() {
 			continue
 		}
 		card.Span = clampSpan(card.Span)
-		card.Rows = clampRows(card.Rows)
+		card.Rows = clampCells(card.Rows)
 		seen[card.ID] = true
 		cards = append(cards, card)
 	}
@@ -295,7 +295,7 @@ func (l *Layout) migrate() {
 		}
 		seen[card.ID] = true
 		if w, ok := defaultWidget(card.ID); ok {
-			widgets = append(widgets, Card{ID: w.ID, Span: clampSpan(w.W), Rows: clampRows(w.H)})
+			widgets = append(widgets, Card{ID: w.ID, Span: clampSpan(w.W), Rows: clampCells(w.H)})
 			continue
 		}
 		cards = append(cards, Card{ID: card.ID, Span: clampSpan(card.Span)})
@@ -344,7 +344,7 @@ func (l *Layout) AddCardSize(id string, span, rows int) {
 	if id == "" || l.hasCard(id) {
 		return
 	}
-	l.Cards = append(l.Cards, Card{ID: id, Span: clampSpan(span), Rows: clampRows(rows)})
+	l.Cards = append(l.Cards, Card{ID: id, Span: clampSpan(span), Rows: clampCells(rows)})
 }
 
 // SetCardSize switches id's rectangle; absent cards and out-of-range sizes
@@ -368,7 +368,7 @@ func (l *Layout) migratePins() {
 		p := &l.Pins[i]
 		if p.HomeW >= 1 && p.HomeH >= 1 {
 			p.Span = clampSpan(p.HomeW)
-			p.Rows = clampRows(p.HomeH)
+			p.Rows = clampCells(p.HomeH)
 		}
 		// The old fields have done their work; dropping them keeps a later
 		// write of this layout from re-applying a stale rectangle.
@@ -397,7 +397,7 @@ func (l *Layout) mergeHome() {
 			continue
 		}
 		seen[w.ID] = true
-		cards = append(cards, Card{ID: w.ID, Span: clampSpan(w.W), Rows: clampRows(w.H)})
+		cards = append(cards, Card{ID: w.ID, Span: clampSpan(w.W), Rows: clampCells(w.H)})
 	}
 	for _, c := range l.Cards {
 		if isRetiredCard(c.ID) || seen[c.ID] {
@@ -463,19 +463,9 @@ func (l *Layout) RemovePin(id string, putBack bool, before int) {
 	if !putBack || l.hasCard(pin.ID) {
 		return
 	}
-	card := Card{ID: pin.ID, Span: clampSpan(pin.Span), Rows: clampRows(pin.Rows)}
+	card := Card{ID: pin.ID, Span: clampSpan(pin.Span), Rows: clampCells(pin.Rows)}
 	before = max(0, min(before, len(l.Cards)))
 	l.Cards = slices.Insert(l.Cards, before, card)
-}
-
-func clampRows(rows int) int {
-	if rows < 1 {
-		return 1
-	}
-	if rows > 2 {
-		return 2
-	}
-	return rows
 }
 
 func clampSpan(span int) int {
@@ -498,5 +488,5 @@ func (l *Layout) InsertCardSize(id string, span, rows, at int) {
 		return
 	}
 	at = max(0, min(at, len(l.Cards)))
-	l.Cards = slices.Insert(l.Cards, at, Card{ID: id, Span: clampSpan(span), Rows: clampRows(rows)})
+	l.Cards = slices.Insert(l.Cards, at, Card{ID: id, Span: clampSpan(span), Rows: clampCells(rows)})
 }

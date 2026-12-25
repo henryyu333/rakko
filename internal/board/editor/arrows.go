@@ -660,31 +660,8 @@ func (e *Editor) unbind(shapeID doc.ID, term string) {
 	if s == nil || b == nil {
 		return
 	}
-	switch s.Type {
-	case doc.TypeArrow:
-		info := e.Arrow(s)
-		e.update(shapeID, func(c *doc.Shape) {
-			if term == "start" {
-				c.Start = info.Start
-			} else {
-				c.End = info.End
-			}
-		})
-	case doc.TypeLine:
-		pts := e.linePoints(s)
-		e.update(shapeID, func(c *doc.Shape) {
-			if len(c.Points) == 0 || len(pts) != len(c.Points) {
-				return
-			}
-			cloned := slices.Clone(c.Points)
-			if term == "start" {
-				cloned[0].X, cloned[0].Y = pts[0].X, pts[0].Y
-			} else {
-				last := len(cloned) - 1
-				cloned[last].X, cloned[last].Y = pts[last].X, pts[last].Y
-			}
-			c.Points = cloned
-		})
+	if s.Type == doc.TypeArrow || s.Type == doc.TypeLine {
+		e.update(shapeID, func(c *doc.Shape) { e.bakeUnclonedTerminal(s, c, term) })
 	}
 	e.removeBinding(b.ID)
 }

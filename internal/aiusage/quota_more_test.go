@@ -50,10 +50,7 @@ func TestFetchGLMStatuses(t *testing.T) {
 	}
 
 	// From ~/.claude/settings.json
-	claudeDir := filepath.Join(env.Home, ".claude")
-	_ = os.MkdirAll(claudeDir, 0o755)
-	_ = os.WriteFile(filepath.Join(claudeDir, "settings.json"),
-		[]byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"glm-key-1","ANTHROPIC_BASE_URL":"https://open.bigmodel.cn/api/anthropic"}}`), 0o600)
+	writeClaudeSettings(t, env.Home, "glm-key-1", "https://open.bigmodel.cn/api/anthropic")
 
 	mode = "ok"
 	q := FetchGLM(context.Background(), env)
@@ -93,10 +90,7 @@ func TestFetchGLMUnknownWindowsFail(t *testing.T) {
 	defer srv.Close()
 	env := testEnv(t.TempDir())
 	env.GLMBaseURL = srv.URL
-	claudeDir := filepath.Join(env.Home, ".claude")
-	_ = os.MkdirAll(claudeDir, 0o755)
-	_ = os.WriteFile(filepath.Join(claudeDir, "settings.json"),
-		[]byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"glm-key-1","ANTHROPIC_BASE_URL":"https://open.bigmodel.cn/api/anthropic"}}`), 0o600)
+	writeClaudeSettings(t, env.Home, "glm-key-1", "https://open.bigmodel.cn/api/anthropic")
 
 	q := FetchGLM(context.Background(), env)
 	if q.Status != QuotaFailed || q.Err != "no usage windows" || len(q.Windows) != 0 {

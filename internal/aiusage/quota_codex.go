@@ -82,11 +82,7 @@ func FetchCodex(ctx context.Context, env Env) Quota {
 		return q
 	}
 
-	res, err := env.get(ctx, env.codexBase()+"/wham/usage", [][2]string{
-		{"Authorization", "Bearer " + auth.Tokens.AccessToken},
-		{"chatgpt-account-id", auth.Tokens.AccountID},
-		{"Accept", "application/json"},
-	})
+	res, err := env.get(ctx, env.codexBase()+"/wham/usage", codexHeaders(auth.Tokens.AccessToken, auth.Tokens.AccountID))
 	q.FetchedAt = env.now() // response received (or the request failed) now
 	if finishStatus(&q, res, err) {
 		return q

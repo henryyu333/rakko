@@ -9,12 +9,14 @@ package platform
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
@@ -301,7 +303,7 @@ func TestPDFTextReadsTheTextLayer(t *testing.T) {
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-		"<< /Length " + itoa(len(body)) + " >>\nstream\n" + body + "\nendstream",
+		"<< /Length " + strconv.Itoa(len(body)) + " >>\nstream\n" + body + "\nendstream",
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 	}
 	var buf bytes.Buffer
@@ -309,15 +311,15 @@ func TestPDFTextReadsTheTextLayer(t *testing.T) {
 	offsets := make([]int, len(objs)+1)
 	for i, body := range objs {
 		offsets[i+1] = buf.Len()
-		buf.WriteString(strings.Join([]string{itoa(i + 1), "0 obj", body, "endobj"}, "\n"))
+		buf.WriteString(strings.Join([]string{strconv.Itoa(i + 1), "0 obj", body, "endobj"}, "\n"))
 		buf.WriteString("\n")
 	}
 	start := buf.Len()
-	buf.WriteString("xref\n0 " + itoa(len(objs)+1) + "\n0000000000 65535 f \n")
+	buf.WriteString("xref\n0 " + strconv.Itoa(len(objs)+1) + "\n0000000000 65535 f \n")
 	for i := 1; i <= len(objs); i++ {
-		buf.WriteString(pad10(offsets[i]) + " 00000 n \n")
+		buf.WriteString(fmt.Sprintf("%010d", offsets[i]) + " 00000 n \n")
 	}
-	buf.WriteString("trailer\n<< /Size " + itoa(len(objs)+1) + " /Root 1 0 R >>\nstartxref\n" + itoa(start) + "\n%%EOF\n")
+	buf.WriteString("trailer\n<< /Size " + strconv.Itoa(len(objs)+1) + " /Root 1 0 R >>\nstartxref\n" + strconv.Itoa(start) + "\n%%EOF\n")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "text.pdf")
 	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
@@ -346,24 +348,6 @@ func TestPDFLinesTrimsEdgesKeepsInnerBlanks(t *testing.T) {
 	if pdfLines("   \n\n") != nil {
 		t.Error("a page of blanks should read as no text")
 	}
-}
-
-// itoa and pad10 keep the fixture above readable.
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
-}
-
-func pad10(n int) string {
-	s := itoa(n)
-	return strings.Repeat("0", 10-len(s)) + s
 }
 
 // --- OCR ------------------------------------------------------------------
@@ -531,24 +515,24 @@ end`
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-		"<< /Length " + itoa(len(body)) + " >>\nstream\n" + body + "\nendstream",
+		"<< /Length " + strconv.Itoa(len(body)) + " >>\nstream\n" + body + "\nendstream",
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
-		"<< /Length " + itoa(len(cmap)) + " >>\nstream\n" + cmap + "\nendstream",
+		"<< /Length " + strconv.Itoa(len(cmap)) + " >>\nstream\n" + cmap + "\nendstream",
 	}
 	var buf bytes.Buffer
 	buf.WriteString("%PDF-1.4\n")
 	offsets := make([]int, len(objs)+1)
 	for i, objBody := range objs {
 		offsets[i+1] = buf.Len()
-		buf.WriteString(strings.Join([]string{itoa(i + 1), "0 obj", objBody, "endobj"}, "\n"))
+		buf.WriteString(strings.Join([]string{strconv.Itoa(i + 1), "0 obj", objBody, "endobj"}, "\n"))
 		buf.WriteString("\n")
 	}
 	start := buf.Len()
-	buf.WriteString("xref\n0 " + itoa(len(objs)+1) + "\n0000000000 65535 f \n")
+	buf.WriteString("xref\n0 " + strconv.Itoa(len(objs)+1) + "\n0000000000 65535 f \n")
 	for i := 1; i <= len(objs); i++ {
-		buf.WriteString(pad10(offsets[i]) + " 00000 n \n")
+		buf.WriteString(fmt.Sprintf("%010d", offsets[i]) + " 00000 n \n")
 	}
-	buf.WriteString("trailer\n<< /Size " + itoa(len(objs)+1) + " /Root 1 0 R >>\nstartxref\n" + itoa(start) + "\n%%EOF\n")
+	buf.WriteString("trailer\n<< /Size " + strconv.Itoa(len(objs)+1) + " /Root 1 0 R >>\nstartxref\n" + strconv.Itoa(start) + "\n%%EOF\n")
 
 	path := filepath.Join(t.TempDir(), "compat.pdf")
 	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {

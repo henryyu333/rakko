@@ -167,7 +167,7 @@ func TestSettingsEnglishCodexClaudeSourceLabels(t *testing.T) {
 
 func TestSettingsAntigravityPanelDashAndEvidence(t *testing.T) {
 	stubSettingsSeams(t, false, nil, nil)
-	dir := usageEvidenceDir(t, "Rakko-v1170b")
+	dir := shotPath("Rakko-v1170b", "")
 	a, view := newSettingsRakko(t)
 	a.settings.AIUsage.Enabled = true
 	a.usage = newUsageForTest(a, appusage.Deps{})
@@ -264,7 +264,7 @@ func TestRefreshSourcesForceQueuesWhileRunning(t *testing.T) {
 }
 
 func TestCodexResetBusyAndAfterEvidence(t *testing.T) {
-	dir := usageEvidenceDir(t, "Rakko-v1170b")
+	dir := shotPath("Rakko-v1170b", "")
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
 	codex := aiusage.Quota{
 		Tool: aiusage.ToolCodex, Plan: "Plus", Status: aiusage.QuotaOK, FetchedAt: now,

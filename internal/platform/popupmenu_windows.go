@@ -107,6 +107,15 @@ func isPopupMenu(h uintptr) bool {
 	return n != 0 && windows.UTF16ToString(class[:n]) == popupMenuClass
 }
 
+func menuOpenOnThread(tid uint32) bool {
+	var info guiThreadInfo
+	info.cbSize = uint32(unsafe.Sizeof(info))
+	if ok, _, _ := procGetGUIThreadInfo.Call(uintptr(tid), uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return false
+	}
+	return info.flags&(guiInMenuMode|guiSystemMenuMode|guiPopupMenuMode) != 0
+}
+
 // MenuOpen reports whether window's UI thread is currently running a system
 // popup menu loop (TrackPopupMenuEx).
 func MenuOpen(window uintptr) bool {
@@ -117,12 +126,7 @@ func MenuOpen(window uintptr) bool {
 	if tid == 0 {
 		return false
 	}
-	var info guiThreadInfo
-	info.cbSize = uint32(unsafe.Sizeof(info))
-	if ok, _, _ := procGetGUIThreadInfo.Call(uintptr(tid), uintptr(unsafe.Pointer(&info))); ok == 0 {
-		return false
-	}
-	return info.flags&(guiInMenuMode|guiSystemMenuMode|guiPopupMenuMode) != 0
+	return menuOpenOnThread(tid)
 }
 
 // uiThreadInMenu reports whether the overlay's thread runs a popup menu
@@ -143,10 +147,5 @@ func uiThreadInMenu() bool {
 		ownMenus.thread = tid
 		ownMenus.mu.Unlock()
 	}
-	var info guiThreadInfo
-	info.cbSize = uint32(unsafe.Sizeof(info))
-	if ok, _, _ := procGetGUIThreadInfo.Call(uintptr(tid), uintptr(unsafe.Pointer(&info))); ok == 0 {
-		return false
-	}
-	return info.flags&(guiInMenuMode|guiSystemMenuMode|guiPopupMenuMode) != 0
+	return menuOpenOnThread(tid)
 }
