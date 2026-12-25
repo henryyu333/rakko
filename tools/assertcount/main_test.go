@@ -93,3 +93,126 @@ func TestAddedSkipsOnlyFlagsExistingTests(t *testing.T) {
 		t.Fatalf("a new gated test was reported: %v", got)
 	}
 }
+
+func writeCountFixture(t *testing.T, name, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func countFixtureFiles(t *testing.T, files ...string) packageCounts {
+	t.Helper()
+	var counts packageCounts
+	for _, path := range files {
+		c, err := countFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mergeCounts(&counts, c)
+	}
+	return counts
+}
+
+// TestAddedSkipsSeesZeroSkipTestGain: an existing test that used to record
+// zero skips must be tracked too, so adding t.Skip later is flagged.
+func TestAddedSkipsSeesZeroSkipTestGain(t *testing.T) {
+	baseA := writeCountFixture(t, "a_test.go", `package fixture
+
+import "testing"
+
+func TestExisting(t *testing.T) {}
+`)
+	baseB := writeCountFixture(t, "b_test.go", `package fixture
+
+import "testing"
+
+func TestOther(t *testing.T) {}
+`)
+	headA := writeCountFixture(t, "a_test.go", `package fixture
+
+import "testing"
+
+func TestExisting(t *testing.T) { t.Skip("gated now") }
+`)
+	headB := writeCountFixture(t, "b_test.go", `package fixture
+
+import "testing"
+
+func TestOther(t *testing.T) {}
+`)
+
+	base := map[string]packageCounts{"internal/foo": countFixtureFiles(t, baseA, baseB)}
+	head := map[string]packageCounts{"internal/foo": countFixtureFiles(t, headA, headB)}
+	if got := base["internal/foo"].testSkips; len(got) != 2 || got["TestExisting"] != 0 || got["TestOther"] != 0 {
+		t.Fatalf("base testSkips = %v, want both zero-skip tests recorded", got)
+	}
+	added := addedSkips(testSkipsByPackage(base), testSkipsByPackage(head))
+	if len(added) != 1 || !strings.Contains(added[0], "internal/foo.TestExisting") {
+		t.Fatalf("added skips = %v, want internal/foo.TestExisting", added)
+	}
+}
+
+// TestAddedSkipsIgnoresNewSkippedTests: a new gated test may be born
+// skipped; only an existing test gaining skips is a regression.
+func TestAddedSkipsIgnoresNewSkippedTests(t *testing.T) {
+	base := writeCountFixture(t, "base_test.go", `package fixture
+
+import "testing"
+
+func TestExisting(t *testing.T) {}
+`)
+	head := writeCountFixture(t, "head_test.go", `package fixture
+
+import "testing"
+
+func TestExisting(t *testing.T) {}
+
+func TestNewGated(t *testing.T) { t.Skip("not ready") }
+`)
+	baseCounts := map[string]packageCounts{"internal/foo": countFixtureFiles(t, base)}
+	headCounts := map[string]packageCounts{"internal/foo": countFixtureFiles(t, head)}
+	if got := addedSkips(testSkipsByPackage(baseCounts), testSkipsByPackage(headCounts)); len(got) != 0 {
+		t.Fatalf("a new skipped test was reported: %v", got)
+	}
+}
+
+// TestMergeCountsKeepsAndAddsTestSkips: countCommit merges each test file
+// into its package total; every test's skip entry must survive and repeat
+// names must accumulate.
+func TestMergeCountsKeepsAndAddsTestSkips(t *testing.T) {
+	dst := packageCounts{
+		tests:      1,
+		assertions: 2,
+		skips:      1,
+		testSkips:  map[string]int{"TestA": 1},
+	}
+	mergeCounts(&dst, packageCounts{
+		tests:      1,
+		runs:       2,
+		assertions: 3,
+		skips:      2,
+		testSkips:  map[string]int{"TestA": 1, "TestB": 2},
+	})
+	if dst.tests != 2 || dst.runs != 2 || dst.assertions != 5 || dst.skips != 3 {
+		t.Fatalf("merged totals = %+v", dst)
+	}
+	if dst.testSkips["TestA"] != 2 || dst.testSkips["TestB"] != 2 {
+		t.Fatalf("merged testSkips = %v, want TestA=2 TestB=2", dst.testSkips)
+	}
+}
+
+// TestTestSkipsByPackageSeparatesPackages: two packages' TestBar must not
+// share one counter, or one package's gain hides behind another's zero.
+func TestTestSkipsByPackageSeparatesPackages(t *testing.T) {
+	got := testSkipsByPackage(map[string]packageCounts{
+		"internal/foo": {testSkips: map[string]int{"TestBar": 0}},
+		"internal/bar": {testSkips: map[string]int{"TestBar": 1}},
+	})
+	if len(got) != 2 || got["internal/foo.TestBar"] != 0 || got["internal/bar.TestBar"] != 1 {
+		t.Fatalf("testSkipsByPackage = %v, want package-qualified keys", got)
+	}
+}

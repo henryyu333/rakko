@@ -97,13 +97,28 @@ func countCommit(repo, rev string) (map[string]packageCounts, error) {
 		}
 		pkg := filepath.Dir(rel)
 		cur := out[pkg]
-		cur.tests += c.tests
-		cur.runs += c.runs
-		cur.assertions += c.assertions
-		cur.skips += c.skips
+		mergeCounts(&cur, c)
 		out[pkg] = cur
 	}
 	return out, nil
+}
+
+// mergeCounts adds one test file's counts into the package total,
+// including every test's skip count so per-test regressions survive.
+func mergeCounts(dst *packageCounts, src packageCounts) {
+	dst.tests += src.tests
+	dst.runs += src.runs
+	dst.assertions += src.assertions
+	dst.skips += src.skips
+	if len(src.testSkips) == 0 {
+		return
+	}
+	if dst.testSkips == nil {
+		dst.testSkips = map[string]int{}
+	}
+	for name, n := range src.testSkips {
+		dst.testSkips[name] += n
+	}
 }
 
 // checkout puts a commit into a temporary worktree.
@@ -161,7 +176,8 @@ func countFile(path string) (packageCounts, error) {
 			continue
 		}
 		var f packageCounts
-		if strings.HasPrefix(fn.Name.Name, "Test") && fn.Name.Name != "TestMain" {
+		isTest := strings.HasPrefix(fn.Name.Name, "Test") && fn.Name.Name != "TestMain"
+		if isTest {
 			f.tests++
 		}
 		if fn.Body != nil {
@@ -171,7 +187,7 @@ func countFile(path string) (packageCounts, error) {
 		c.runs += f.runs
 		c.assertions += f.assertions
 		c.skips += f.skips
-		if f.skips != 0 {
+		if isTest {
 			if c.testSkips == nil {
 				c.testSkips = map[string]int{}
 			}
@@ -259,6 +275,18 @@ func countCalls(body *ast.BlockStmt, receivers map[string]bool, c *packageCounts
 	})
 }
 
+// testSkipsByPackage flattens per-package test skips with the package in
+// the key, so two packages' TestBar never share one counter.
+func testSkipsByPackage(counts map[string]packageCounts) map[string]int {
+	out := map[string]int{}
+	for pkg, c := range counts {
+		for name, n := range c.testSkips {
+			out[pkg+"."+name] += n
+		}
+	}
+	return out
+}
+
 // addedSkips lists the tests that existed in the base and now skip more:
 // a new gated test may start skipped, but weakening an existing one is the
 // regression this tool exists to catch.
@@ -289,7 +317,7 @@ func compare(base, head string, baseCounts, headCounts map[string]packageCounts)
 
 	var baseTests, headTests, baseRuns, headRuns int
 	var baseAsserts, headAsserts, baseSkips, headSkips int
-	baseTestSkips, headTestSkips := map[string]int{}, map[string]int{}
+	baseTestSkips, headTestSkips := testSkipsByPackage(baseCounts), testSkipsByPackage(headCounts)
 	for _, pkg := range names {
 		before, after := baseCounts[pkg], headCounts[pkg]
 		baseTests += before.tests
@@ -300,12 +328,6 @@ func compare(base, head string, baseCounts, headCounts map[string]packageCounts)
 		headAsserts += after.assertions
 		baseSkips += before.skips
 		headSkips += after.skips
-		for name, n := range before.testSkips {
-			baseTestSkips[name] += n
-		}
-		for name, n := range after.testSkips {
-			headTestSkips[name] += n
-		}
 	}
 	fmt.Printf("%-58s %6s %6s %11s %6s\n", "package", "tests", "runs", "assertions", "skips")
 	for _, pkg := range names {
