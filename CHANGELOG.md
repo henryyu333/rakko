@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.19.15
+
+- macOS 26 及以上：修复自签名版本加载液态玻璃组件被系统拦截、设置中「液态玻璃」开关消失的问题。
+- 灵动岛：修复靠近屏幕底部向上展开时，搜索结果与底部导航栏点击位置偏移的问题。
+- 画板：修复翻转手绘线条可能影响撤销记录的问题，以及读取异常画板文件时可能闪退的问题。
+- 便签与画板：修复保存失败时持续立刻重试的问题，改为短暂等待后再自动重试。
+- 自动更新：修复到达检查时间后后台频繁唤醒的问题。
+- macOS：修复保存超长文件名图片时可能写入失败的问题。
+- 清理多处冗余代码与重复实现，提升整体稳定性。
+
+### English
+
+- macOS 26 and later: fixed the bundled Liquid Glass library being blocked on self-signed builds, which caused the Liquid Glass switch to disappear from settings.
+- Dynamic island: fixed click positions being offset on search results and the bottom navigation bar when the island opens upward near the bottom of the screen.
+- Whiteboard: fixed flipping freehand strokes affecting undo history, and fixed a potential crash when loading a damaged whiteboard file.
+- Notes and whiteboard: fixed failed saves retrying continuously; failed saves now wait briefly before retrying automatically.
+- Updates: fixed the background update scheduler waking repeatedly after a check interval passed.
+- macOS: fixed saving images with very long file names potentially failing.
+- Cleaned up redundant code and duplicate implementations across the app for better stability.
+
 ## 1.19.14
 
 - Agent 完成提醒和审批卡片：修复在截图、复制等提示出现过之后，卡片只显示黑色块、看不到内容的问题。
