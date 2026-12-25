@@ -3,9 +3,7 @@
 package shell
 
 import (
-	"context"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,7 +12,6 @@ import (
 
 	"rakko/internal/aiusage"
 	appusage "rakko/internal/app/usage"
-	"rakko/internal/theme"
 	"rakko/locales"
 )
 
@@ -261,79 +258,4 @@ func TestRefreshSourcesForceQueuesWhileRunning(t *testing.T) {
 	if glmProbes.Load() < 2 || f.SourceOf(aiusage.ToolGLM).Kind != aiusage.SourceSavedKey {
 		t.Fatalf("expected queued force refresh after saveAPIKey: glmProbes=%d source=%v", glmProbes.Load(), f.SourceOf(aiusage.ToolGLM))
 	}
-}
-
-func TestCodexResetBusyAndAfterEvidence(t *testing.T) {
-	dir := shotPath("Rakko-v1170b", "")
-	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
-	codex := aiusage.Quota{
-		Tool: aiusage.ToolCodex, Plan: "Plus", Status: aiusage.QuotaOK, FetchedAt: now,
-		Windows: []aiusage.Window{
-			{Name: "5 hours", UsedPct: 83, Length: 5 * time.Hour, ResetsAt: now.Add(32 * time.Minute)},
-			{Name: "7 days", UsedPct: 68, Length: 7 * 24 * time.Hour, ResetsAt: now.Add(75 * time.Hour)},
-		},
-		ResetCredits: &aiusage.ResetCredits{Count: 2, FirstID: "cr-1"},
-	}
-	var mu sync.Mutex
-	cur := codex
-	hold := false
-	var queue []func()
-	a, _ := makeV1170Rakko(t, "zh-Hans", []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude}, now,
-		func(d *appusage.Deps) {
-			d.FetchCodex = func(context.Context) aiusage.Quota {
-				mu.Lock()
-				defer mu.Unlock()
-				return cur
-			}
-			d.UseCodexReset = func(context.Context) (aiusage.ResetOutcome, error) {
-				return aiusage.ResetOutcome{Code: "reset", Windows: 2}, nil
-			}
-			d.GoWork = func(fn func()) {
-				if hold {
-					queue = append(queue, fn)
-					return
-				}
-				fn()
-			}
-		})
-	view := newRealTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
-	view.SetLocale("zh-Hans")
-	view.SetScale(2)
-
-	codexRect, _ := view.Find("Codex")
-	view.MoveTo(ui.Point{X: codexRect.X + codexRect.W/2, Y: codexRect.Y + codexRect.H/2})
-	view.Frame()
-	view.Frame()
-	hold = true
-	if err := view.Click("使用"); err != nil {
-		t.Fatalf("click 使用: %v", err)
-	}
-	view.Frame()
-	if err := view.Click("确认使用"); err != nil {
-		t.Fatalf("click 确认使用: %v", err)
-	}
-	view.Frame()
-	view.Frame()
-	saveTestPNG(t, dir, "codex-reset-busy.png", view)
-
-	// After post-consume refresh: the count is one and both windows reset.
-	mu.Lock()
-	cur = aiusage.Quota{
-		Tool: aiusage.ToolCodex, Plan: "Plus", Status: aiusage.QuotaOK, FetchedAt: now,
-		Windows: []aiusage.Window{
-			{Name: "5 hours", UsedPct: 0, Length: 5 * time.Hour, ResetsAt: now.Add(5 * time.Hour)},
-			{Name: "7 days", UsedPct: 0, Length: 7 * 24 * time.Hour, ResetsAt: now.Add(7 * 24 * time.Hour)},
-		},
-		ResetCredits: &aiusage.ResetCredits{Count: 1, SoonestAt: now.Add(time.Hour), FirstID: "cr-2"},
-	}
-	mu.Unlock()
-	hold = false
-	for len(queue) > 0 {
-		fn := queue[0]
-		queue = queue[1:]
-		fn()
-	}
-	view.Frame()
-	view.Frame()
-	saveTestPNG(t, dir, "codex-reset-after.png", view)
 }

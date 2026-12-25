@@ -363,29 +363,6 @@ func TestCapsuleClickExpandsThroughTheMonitor(t *testing.T) {
 	}
 }
 
-// TestCapsuleAccentBreathes: a running job's dot breathes between dim and
-// full over fbBreathe; a verdict's accent is steady, and Reduce Motion
-// keeps it steady too.
-func TestCapsuleAccentBreathes(t *testing.T) {
-	now := time.Unix(0, 0)
-	live := feedback{text: "正在解压 · 1/3", live: true}
-	var lo, hi float32 = 1, 0
-	for i := range 40 {
-		v := live.accent(now.Add(time.Duration(i)*fbBreathe/40), false)
-		lo, hi = min(lo, v), max(hi, v)
-	}
-	if lo > 0.5 || hi < 0.9 {
-		t.Fatalf("the breath swings %.2f…%.2f, want about 0.35…1", lo, hi)
-	}
-	if got := live.accent(now, true); got != 0.9 {
-		t.Fatalf("Reduce Motion accent %.2f, want steady 0.9", got)
-	}
-	done := feedback{text: "已完成"}
-	if got := done.accent(now, false); got != 0.9 {
-		t.Fatalf("a verdict's accent %.2f, want steady 0.9", got)
-	}
-}
-
 // TestLiveCapsuleRearmsAfterAToastExpires: a transient toast that interrupts
 // the running job's capsule expires on its own clock; once it is over, the
 // job's progress returns and stays — the toast's deadline must not follow it.
@@ -566,8 +543,11 @@ func TestCapsuleAccentAlphaIsTheSpec(t *testing.T) {
 		v := live.accent(now.Add(time.Duration(i)*fbBreathe/40), false)
 		lo, hi = min(lo, v), max(hi, v)
 	}
-	if lo < 0.28 || lo > 0.32 || hi > 0.901 || hi < 0.85 {
+	if lo < 0.28 || lo > 0.32 || hi > 0.901 || hi < 0.9 {
 		t.Fatalf("the breath swings %.2f…%.2f, want about 0.3…0.9", lo, hi)
+	}
+	if got := live.accent(now, true); got != 0.9 {
+		t.Fatalf("Reduce Motion accent %.2f, want steady 0.9", got)
 	}
 	done := feedback{text: "已完成"}
 	if got := done.accent(now, false); got != 0.9 {

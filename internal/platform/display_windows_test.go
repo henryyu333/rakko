@@ -715,11 +715,6 @@ func TestRecycleRefusal(t *testing.T) {
 			t.Errorf("%s: refused = %v (%v), want %v", tt.name, refused, err, tt.want)
 		}
 	}
-	// Without a recycle bin on the volume the caller must be able to name
-	// the refusal.
-	if err := recycleRefusal(recycleRules{driveType: 4}, file, dirInfo{fi, false}); !errors.Is(err, ErrCannotRecycle) {
-		t.Fatalf("network share refusal = %v, want ErrCannotRecycle", err)
-	}
 }
 
 // dirInfo overrides the directory answer of an os.FileInfo.

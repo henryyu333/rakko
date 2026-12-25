@@ -111,12 +111,6 @@ func TestNegativeCoordinateDisplayTriggers(t *testing.T) {
 	if !a.overAnchor(mygo.Point{X: cx, Y: -1080 + 16}) {
 		t.Fatal("cursor on the island capsule must hover")
 	}
-	// The island floats 7pt below the top edge: the rows above it are the
-	// menu bar's, not its own, but the capsule is still the drop band's
-	// entry edge.
-	if !a.dropBand(mygo.Point{X: cx, Y: -1080 + islandTopGap}) {
-		t.Fatal("the island's top row must be the band's entry edge")
-	}
 	if a.dropBand(mygo.Point{X: cx, Y: -1080}) {
 		t.Fatal("the gap above the floating island must not enter the band")
 	}

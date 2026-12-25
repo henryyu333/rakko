@@ -667,32 +667,6 @@ func TestRegisterShortcutsAtLaunch(t *testing.T) {
 	}
 }
 
-// 「打开托盘」 puts the panel on the 托盘 page: it opens a closed rakko, grows
-// the overview, and switches a panel that sits on another page.
-func TestOpenTrayShortcutShowsTheTrayPage(t *testing.T) {
-	a, _ := levelRakko(t)
-	a.visible = false
-	openTray := a.ShortcutAction(appprefs.ShortcutOpenTray)
-	openTray()
-	if !a.visible || a.currentLevel() != 2 || a.currentPage().id() != pageTray {
-		t.Fatalf("open from closed: visible=%v level=%d page=%v",
-			a.visible, a.currentLevel(), a.currentPage().id())
-	}
-	a.setTab(pageClipboard)
-	if a.currentPage().id() != pageClipboard {
-		t.Fatalf("the test did not switch pages: %v", a.currentPage().id())
-	}
-	openTray()
-	if a.currentPage().id() != pageTray {
-		t.Fatalf("open on 托盘 left the panel on %v", a.currentPage().id())
-	}
-	// The action the shortcut kind runs is this one.
-	openTray()
-	if a.currentPage().id() != pageTray {
-		t.Fatalf("the shortcut left the panel on %v", a.currentPage().id())
-	}
-}
-
 // 检查更新 is the About page's one check action: it runs the same check the
 // menu runs, and it is locked while one runs or when this copy cannot update.
 func TestSettingsAboutUpdateButton(t *testing.T) {

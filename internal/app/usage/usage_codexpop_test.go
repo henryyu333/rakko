@@ -225,25 +225,6 @@ func TestCodexPopWideCrossesColumnGap(t *testing.T) {
 	}
 }
 
-func TestCodexPopTwoCardScreenshots(t *testing.T) {
-	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
-	a, _ := makeCodexPopFixture(t, "zh-Hans", []aiusage.Tool{aiusage.ToolCodex, aiusage.ToolClaude}, now)
-	view := ui.NewTester(a.view, float32(theme.SheetW), float32(theme.SheetH))
-	view.SetLocale("zh-Hans")
-	dir := t.TempDir()
-	view.SetScale(2)
-	view.MoveTo(ui.Point{X: theme.SheetW - 4, Y: theme.SheetH - 4})
-	view.Frame()
-	view.Frame()
-	saveTestPNG(t, dir, "two-normal.png", view)
-	codex, _ := view.Find("Codex")
-	cx, cy := center(codex)
-	view.MoveTo(ui.Point{X: cx, Y: cy})
-	view.Frame()
-	view.Frame()
-	saveTestPNG(t, dir, "two-hover-codex.png", view)
-}
-
 // A single pointer step out of the usage page clears the hover detail:
 // the root's OnHover(false) covers the move even when no OnPointerMove
 // reaches the cards.

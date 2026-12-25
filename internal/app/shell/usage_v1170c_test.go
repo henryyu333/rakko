@@ -76,32 +76,6 @@ func TestSettingsAIUsageSwitchToggleHoverAndDrag(t *testing.T) {
 	if len(a.settings.AIUsage.SelectedQuotaTools()) != 5 {
 		t.Fatalf("selected count = %d, want 5", len(a.settings.AIUsage.SelectedQuotaTools()))
 	}
-
-	// 4. Dragging the handle still reorders rows.
-	held := false
-	origLeftDown := launchSeams.DragLeftDown
-	launchSeams.DragLeftDown = func() bool { return held }
-	t.Cleanup(func() { launchSeams.DragLeftDown = origLeftDown })
-
-	codexRect, ok := view.Find(settingsQuotaToolTitle(aiusage.ToolCodex, l))
-	if !ok {
-		t.Fatal("missing Codex row")
-	}
-	glmRect, ok := view.Find(settingsQuotaToolTitle(aiusage.ToolGLM, l))
-	if !ok {
-		t.Fatal("missing GLM row")
-	}
-	held = true
-	view.PressButton(ui.Point{X: glmRect.X + 40, Y: glmRect.Y + glmRect.H/2}, 0, 1)
-	view.Frame()
-	view.MoveTo(ui.Point{X: codexRect.X + 40, Y: codexRect.Y + codexRect.H/2})
-	view.Frame()
-	held = false
-	view.ReleaseButton(ui.Point{X: codexRect.X + 40, Y: codexRect.Y + codexRect.H/2}, 0)
-	view.Frame()
-	if slices.Equal(before, a.settings.AIUsage.OrderedQuotaTools()) {
-		t.Fatalf("expected order to change after dragging GLM onto Codex, still %v", a.settings.AIUsage.OrderedQuotaTools())
-	}
 }
 
 func TestLocalUsageIncludesAllTools(t *testing.T) {

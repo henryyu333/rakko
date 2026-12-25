@@ -227,8 +227,6 @@ func TestFix1186bAwakeTimerPinsAndPetDragSmoke(t *testing.T) {
 	area := d.WorkArea
 
 	origCreate := func(platform.PowerAssertionKind) (platform.PowerAssertionID, error) { return 42, nil }
-	var released int
-	origRelease := func(platform.PowerAssertionID) { released++ }
 
 	origPinRedraw := launchSeams.PinRedraw
 	redraws := map[string]int{}
@@ -262,7 +260,7 @@ func TestFix1186bAwakeTimerPinsAndPetDragSmoke(t *testing.T) {
 
 	// 1. B-P2-1 + B-P2-4: awake on + panel folded keeps desktop pin countdowns ticking every second without 33Hz spin.
 	onMainCheck(t, func() string {
-		mountAwake(a, apptools.NewAwake(a, &apptools.Cards{}, apptools.AwakeSeams{Create: origCreate, Release: origRelease}))
+		mountAwake(a, apptools.NewAwake(a, &apptools.Cards{}, apptools.AwakeSeams{Create: origCreate, Release: func(platform.PowerAssertionID) {}}))
 		a.playerFeature()
 		a.clockWidget().SetSounds(func() {}, func() {})
 		a.modules = []module{awakeModule{a.awakeWidget()}, clockModule{host: a}, timerChip{a.clockWidget()}, stopwatchChip{a.clockWidget()}}
@@ -389,9 +387,6 @@ func TestFix1186bAwakeTimerPinsAndPetDragSmoke(t *testing.T) {
 		_, after, _ := f.PetFrameForTest()
 		if win := f.PetWindowForTest(); after != before || win.Bounds() != before {
 			return fmt.Sprintf("canceled drag frame=%+v bounds=%+v, want %+v", after, win.Bounds(), before)
-		}
-		if released < 0 {
-			return "unexpected negative release count"
 		}
 		return ""
 	})

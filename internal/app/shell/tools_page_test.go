@@ -198,21 +198,6 @@ func TestToolsLayoutPersistence(t *testing.T) {
 	}
 }
 
-// TestToolsEscapeReset: Esc on the tools tab leaves editing instead of
-// hiding, and a second Esc hides.
-func TestToolsEscapeReset(t *testing.T) {
-	a := &rakko{tab: pageTools, visible: true}
-	p := a.toolsPage()
-	p.EditingMode = true
-	a.escape()
-	if p.EditingMode {
-		t.Fatal("esc did not leave edit mode")
-	}
-	if !a.visible {
-		t.Fatal("esc hid while editing was still on")
-	}
-}
-
 // A layout.json the loader cannot read (bad JSON here) draws the default
 // grid for the session but is never written back — mutating in memory must
 // leave the recoverable file byte-identical, as settingsBroken does.

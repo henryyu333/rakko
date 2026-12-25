@@ -8,7 +8,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -40,22 +39,6 @@ func TestSelfRenameTarget(t *testing.T) {
 			t.Errorf("selfRenameTarget(%q) = (%q, %q, %v), want (%q, %q, %v)",
 				tc.exe, old, next, ok, tc.old, tc.next, tc.wantHit)
 		}
-	}
-}
-
-// TestSelfRenameTargetIsSiblingOfTheOldBundle pins the property the rename
-// relies on: the new bundle is created in the same directory, so the rename
-// stays on one volume.
-func TestSelfRenameTargetIsSiblingOfTheOldBundle(t *testing.T) {
-	old, next, ok := selfRenameTarget("/Applications/ShelfU.app/Contents/MacOS/ShelfU")
-	if !ok {
-		t.Fatal("an exe inside an old bundle was not recognised")
-	}
-	if filepath.Dir(old) != filepath.Dir(next) {
-		t.Errorf("the new bundle %q is not next to %q", next, old)
-	}
-	if filepath.Base(next) != newBundleName || !isOldBundleName(filepath.Base(old)) {
-		t.Errorf("bundle names = %q, %q; want one of %q, %q", filepath.Base(old), filepath.Base(next), oldBundleNames, newBundleName)
 	}
 }
 

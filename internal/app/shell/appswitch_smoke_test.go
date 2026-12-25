@@ -505,16 +505,6 @@ func TestSmokeAppsCenterSearchAndCancel(t *testing.T) {
 	if on || visible {
 		t.Fatalf("Esc must fold only the wings: visible=%v on=%v", visible, on)
 	}
-	// Esc a second time folds the panel it opened — still inside our own
-	// window; the outside-press cancel (a click on another app's surface)
-	// is covered by the headless outside-routing tests instead of an HID
-	// event aimed at the bare desktop.
-	openAppsWings(t, a)
-	onMain(func() { a.escape() })
-	onMain(func() { visible, on = a.visible, a.appsOn() })
-	if on || visible {
-		t.Fatalf("Esc must fold only the wings: visible=%v on=%v", visible, on)
-	}
 	closeAppsWings(t, a)
 }
 

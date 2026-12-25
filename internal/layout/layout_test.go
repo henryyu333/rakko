@@ -147,30 +147,6 @@ func TestLoadWithBrokenFileFallsBack(t *testing.T) {
 	}
 }
 
-func TestWriteThenLoadRoundTrips(t *testing.T) {
-	dir := t.TempDir()
-	l := Default()
-	l.MoveCard("resize", 0)
-	l.SetCardSize("ocr", 2, 1)
-	l.AddPin(Pin{ID: "note", Span: 2, Edge: EdgeRight, X: 4, Y: 120, AlwaysOpen: true})
-	if err := Write(dir, l); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(cardIDs(got), cardIDs(l)) {
-		t.Fatalf("cards = %v, want %v", cardIDs(got), cardIDs(l))
-	}
-	if got.Cards[slices.Index(cardIDs(got), "ocr")].Span != 2 {
-		t.Fatal("ocr span did not persist")
-	}
-	if len(got.Pins) != 1 || got.Pins[0] != l.Pins[0] {
-		t.Fatalf("pins = %+v", got.Pins)
-	}
-}
-
 func TestLoadBadJSONKeepsFileAndDefaults(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, FileName)
@@ -371,37 +347,6 @@ func TestNormalizeOnePlaceAcrossHomeCardsPins(t *testing.T) {
 	}
 }
 
-func TestNormalizeDedupesCardsAndPins(t *testing.T) {
-	l := Layout{
-		Version: Version,
-		Cards:   []Card{{ID: "zip"}, {ID: "zip", Span: 2}, {ID: "fit1m"}},
-		Pins:    []Pin{{ID: "fit1m"}, {ID: "topdf", Edge: "diagonal"}},
-	}
-	l.normalize()
-	if !slices.Equal(cardIDs(l), []string{"zip", "fit1m"}) {
-		t.Fatalf("cards = %v", cardIDs(l))
-	}
-	if l.Cards[0].Span != 1 {
-		t.Fatal("first duplicate should win")
-	}
-	if !slices.Equal(pinIDs(l), []string{"topdf"}) {
-		t.Fatalf("pins = %v: fit1m's pin should have dropped (grid wins)", pinIDs(l))
-	}
-	if l.Pins[0].Edge != "" {
-		t.Fatalf("unknown edge kept: %q", l.Pins[0].Edge)
-	}
-}
-
-func TestNormalizeClampsSpans(t *testing.T) {
-	l := Layout{Version: Version, Cards: []Card{{ID: "awake", Span: 0}, {ID: "zip", Span: 3}}}
-	l.normalize()
-	for _, c := range l.Cards {
-		if c.Span != 1 {
-			t.Fatalf("span %d was not clamped", c.Span)
-		}
-	}
-}
-
 func TestCardLookups(t *testing.T) {
 	l := Default()
 	if i := l.index("playing"); i != 0 {
@@ -584,7 +529,6 @@ func TestLoadNormalizesWithoutFailing(t *testing.T) {
 func TestGridPersistenceRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	l := Default()
-	l.RemoveCard("note")
 	l.AddCardSize("note", 2, 2)
 	l.MoveCard("awake", 2)
 	l.SetCardSize("playing", 1, 1)

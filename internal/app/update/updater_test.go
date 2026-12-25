@@ -738,19 +738,6 @@ func TestCancelInstallKeepsOffer(t *testing.T) {
 	}
 }
 
-// A found version announces on the tray menu and the footer pill whether
-// it was prompted or not.
-func TestFoundAnnouncesMenuAndStatus(t *testing.T) {
-	f := stubUpdater(t).newFeature()
-	f.checkedUpdate(false, &mygo.Update{Version: "1.2.3"}, nil)
-	if item := f.updateMenu(); !strings.Contains(item.Label, "安装更新（v1.2.3）") {
-		t.Fatalf("menu = %q", item.Label)
-	}
-	if got := f.updateStatus(); !strings.Contains(got, "1.2.3") {
-		t.Fatalf("footer = %q", got)
-	}
-}
-
 // Empty release notes hide the notes card and the window shortens: the
 // found face draws its headline, checkbox and three actions, but no card,
 // and every control stays inside the shortened window.

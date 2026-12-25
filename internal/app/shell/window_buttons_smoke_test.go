@@ -59,18 +59,6 @@ func seg2CaptureWindow(t *testing.T, win *mygo.Window, name string) {
 	t.Logf("saved %s", outPath)
 }
 
-func TestWindowButtonsSmokeShotPathUsesEnv(t *testing.T) {
-	t.Setenv("RAKKO_SHOTS", "")
-	if got := shotPath("seg2", "shot.png"); got != "" {
-		t.Fatalf("shotPath without RAKKO_SHOTS = %q, want empty", got)
-	}
-	t.Setenv("RAKKO_SHOTS", "/tmp/custom-shots")
-	want := filepath.Join("/tmp/custom-shots", "seg2", "shot.png")
-	if got := shotPath("seg2", "shot.png"); got != want {
-		t.Fatalf("shotPath with RAKKO_SHOTS = %q, want %q", got, want)
-	}
-}
-
 func TestWindowButtonsMacSmokeAndScreenshots(t *testing.T) {
 	if os.Getenv("RAKKO_BASKET_SMOKE") != "1" {
 		t.Skip("set RAKKO_BASKET_SMOKE=1 to run native window button smoke tests")

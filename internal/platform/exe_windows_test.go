@@ -8,7 +8,6 @@ package platform
 // name the installed one; these cases pin both.
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,11 +22,15 @@ func withInstallDir(t *testing.T, dir string) {
 }
 
 func TestStableExePathAcceptsTheInstalledBinary(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "Programs", "Rakko")
-	withInstallDir(t, dir)
-	exe := filepath.Join(dir, "Rakko.exe")
-	if got, ok := StableExePath(exe); !ok || got != exe {
-		t.Fatalf("StableExePath(%q) = %q, %v; want %q, true", exe, got, ok, exe)
+	for _, parent := range []string{"Programs", "my Programs"} {
+		t.Run(parent, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), parent, "Rakko")
+			withInstallDir(t, dir)
+			exe := filepath.Join(dir, "Rakko.exe")
+			if got, ok := StableExePath(exe); !ok || got != exe {
+				t.Fatalf("StableExePath(%q) = %q, %v; want %q, true", exe, got, ok, exe)
+			}
+		})
 	}
 }
 
@@ -103,19 +106,5 @@ func TestRegistryInstallDir(t *testing.T) {
 	}
 	if dir == "" || !filepath.IsAbs(dir) {
 		t.Fatalf("registryInstallDir() = %q, true; want an absolute directory", dir)
-	}
-}
-
-// The package's own install directory must not depend on the caller's
-// working directory.
-func TestStableExePathKeepsTheInstallSpelling(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "my Programs", "Rakko")
-	withInstallDir(t, dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	exe := filepath.Join(dir, "Rakko.exe")
-	if got, ok := StableExePath(exe); !ok || got != exe {
-		t.Fatalf("StableExePath(%q) = %q, %v", exe, got, ok)
 	}
 }

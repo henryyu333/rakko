@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -144,16 +143,6 @@ func TestSearchPathWanted(t *testing.T) {
 	}
 }
 
-// sortedAppNames is the list's names in order, a stable answer here.
-func sortedAppNames() []string {
-	names := make([]string, 0)
-	for _, e := range appListFresh() {
-		names = append(names, e.Name)
-	}
-	sort.Strings(names)
-	return names
-}
-
 func TestAppsFolderListsEntries(t *testing.T) {
 	entries := appListFresh()
 	if len(entries) == 0 {
@@ -191,10 +180,6 @@ func TestAppsFolderListsEntries(t *testing.T) {
 	}
 	if named == 0 {
 		t.Fatal("no entry carries a display name")
-	}
-	names := sortedAppNames()
-	if len(names) != len(entries) {
-		t.Fatalf("sortedAppNames returned %d names for %d entries", len(names), len(entries))
 	}
 }
 
