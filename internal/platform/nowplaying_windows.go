@@ -193,14 +193,7 @@ func npSameSnapshot(a, b NowPlayingState) bool {
 	return a.Playing == b.Playing && a.Title == b.Title && a.Artist == b.Artist &&
 		a.Album == b.Album && a.Duration == b.Duration && a.App == b.App &&
 		a.ArtID == b.ArtID && len(a.Art) == len(b.Art) && a.ArtMissing == b.ArtMissing &&
-		abs64(a.Elapsed-b.Elapsed) < 1.5
-}
-
-func abs64(v float64) float64 {
-	if v < 0 {
-		return -v
-	}
-	return v
+		math.Abs(a.Elapsed-b.Elapsed) < 1.5
 }
 
 // run polls until Stop closes stop. All WinRT objects live on this
@@ -338,7 +331,7 @@ func (p *npPoller) smtcSnapshot(now time.Time) (NowPlayingState, bool) {
 	}
 	// The merge rule needs to know when this source last did something: a
 	// playing session, or one whose position moved.
-	if st.Playing || (p.smtcOK && abs64(st.Elapsed-p.smtcLast.Elapsed) > 0.3) {
+	if st.Playing || (p.smtcOK && math.Abs(st.Elapsed-p.smtcLast.Elapsed) > 0.3) {
 		p.smtcActive = now
 	}
 	p.smtcOK, p.smtcLast = true, st

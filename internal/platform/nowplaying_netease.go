@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -522,13 +523,6 @@ func neGuardDecide(wasIconic, iconic, foreground, prevKnown bool, armed, input u
 	return neGuardPlan{Minimize: wasIconic && !iconic}
 }
 
-func neAbs(v float64) float64 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
 // neSampleOK reports whether a memory sample can be believed for the track the
 // card is about to draw. The offsets are per client version, so a sample that
 // disagrees with the track the queue files name is a stale or moved field, not
@@ -537,7 +531,7 @@ func neSampleOK(pos, dur float64, track neTrack, haveTrack bool) bool {
 	if !(dur > 1) || !(pos >= 0) || pos > dur+1 {
 		return false
 	}
-	if haveTrack && track.Duration > 0 && neAbs(dur-track.Duration) > 2 {
+	if haveTrack && track.Duration > 0 && math.Abs(dur-track.Duration) > 2 {
 		return false
 	}
 	return true

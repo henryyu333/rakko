@@ -960,14 +960,6 @@ func roundHalf(v float64) float64 {
 	return float64(-int(-v + 0.5))
 }
 
-// abs32 returns the magnitude of v.
-func abs32(v int32) int32 {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
-
 // monitorForPixels picks the display a physical rectangle belongs to: the
 // one it overlaps most, as MonitorFromRect and mygo's pixelDisplay do, else
 // the nearest by the gap between the edges (overlapOrder, the same rule as

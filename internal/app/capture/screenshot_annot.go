@@ -200,7 +200,7 @@ func shotDrawAnnotation(p *ui.Painter, an shotAnnotation, origin mygo.Point, sca
 	case shotToolRect:
 		x0, y0 := px(an.a)
 		x1, y1 := px(an.b)
-		r := ui.Rect{X: min(x0, x1), Y: min(y0, y1), W: absF(x1 - x0), H: absF(y1 - y0)}
+		r := ui.Rect{X: min(x0, x1), Y: min(y0, y1), W: float32(math.Abs(float64(x1 - x0))), H: float32(math.Abs(float64(y1 - y0)))}
 		p.Border(r, an.color, w, 0)
 	case shotToolArrow:
 		// Painter.Line fills an axis-aligned box, so a slanted arrow came
@@ -340,12 +340,4 @@ func shotFillTriangle(p *ui.Painter, a, b, c [2]float32, col s.Color) {
 			p.Fill(ui.Rect{X: x0, Y: y, W: x1 - x0, H: 0.5}, col, 0)
 		}
 	}
-}
-
-// absF is the float32 absolute value.
-func absF(v float32) float32 {
-	if v < 0 {
-		return -v
-	}
-	return v
 }

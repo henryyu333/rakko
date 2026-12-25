@@ -191,11 +191,11 @@ func (w AppWindow) ArrangementError(target Rect, resize bool) error {
 // ErrAppWindowResize when only the size differs, a move error when the
 // position does, and nil when the arrangement landed.
 func arrangementError(got, want winRect, resize bool) error {
-	if abs32(got.Left-want.Left) > 2 || abs32(got.Top-want.Top) > 2 {
+	if max(got.Left-want.Left, want.Left-got.Left) > 2 || max(got.Top-want.Top, want.Top-got.Top) > 2 {
 		return fmt.Errorf("windows: the window refused the move (at %d,%d, want %d,%d)",
 			got.Left, got.Top, want.Left, want.Top)
 	}
-	if resize && (abs32(got.width()-want.width()) > 2 || abs32(got.height()-want.height()) > 2) {
+	if resize && (max(got.width()-want.width(), want.width()-got.width()) > 2 || max(got.height()-want.height(), want.height()-got.height()) > 2) {
 		return ErrAppWindowResize
 	}
 	return nil

@@ -362,7 +362,7 @@ func TestArrangementErrorReportsAForeignResizeRefusal(t *testing.T) {
 		if !ok {
 			t.Fatal("the constrained window went away")
 		}
-		if abs32(got.Left-want.Left) <= 2 && abs32(got.Top-want.Top) <= 2 {
+		if max(got.Left-want.Left, want.Left-got.Left) <= 2 && max(got.Top-want.Top, want.Top-got.Top) <= 2 {
 			if err := arrangementError(got, want, true); !errors.Is(err, ErrAppWindowResize) {
 				t.Fatalf("after the move landed the verdict is %v, want ErrAppWindowResize", err)
 			}

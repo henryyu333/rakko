@@ -12,12 +12,13 @@ package platform
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"rakko/internal/atomicfile"
 )
 
 var (
@@ -135,27 +136,6 @@ func encodeImageData(img uintptr, uti id, format ImageFormat, quality float64) (
 	return out, nil
 }
 
-// writeDataAtomic writes data to dst via a temp file in the same directory.
-func writeDataAtomic(dst string, data []byte) (err error) {
-	tmpPath, err := atomicTemp(filepath.Dir(dst))
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			os.Remove(tmpPath)
-		}
-	}()
-	if err = os.WriteFile(tmpPath, data, 0o600); err != nil {
-		return err
-	}
-	if err = os.Rename(tmpPath, dst); err != nil {
-		os.Remove(tmpPath)
-		return err
-	}
-	return nil
-}
-
 // FitImage writes src to dst in format, upright, at most limit bytes.
 // JPEG/HEIC binary-search quality down to fitQuality at each size, then
 // shrink the longer side 0.85× per step down to fitMinPx; PNG skips
@@ -226,7 +206,7 @@ func FitImage(src, dst string, format ImageFormat, limit int64) (over bool, err 
 		return false, fmt.Errorf("mac: cannot encode image %s", src)
 	}
 	over = int64(len(best)) > limit
-	if err := writeDataAtomic(dst, best); err != nil {
+	if err := atomicfile.WriteFile(filepath.Dir(dst), filepath.Base(dst), best, 0o600); err != nil {
 		return false, err
 	}
 	return over, nil

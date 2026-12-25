@@ -29,6 +29,7 @@ package platform
 import (
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -770,7 +771,7 @@ func (s *neSource) advancing(pos float64, now time.Time) bool {
 	case d > 0.5*dt && d < 3*dt+2:
 		s.still = 0
 		return true
-	case neAbs(d) < 0.02:
+	case math.Abs(d) < 0.02:
 		s.still++
 		return s.still < 2 && s.playing
 	default:

@@ -176,14 +176,14 @@ func (p *picker) pointer(ev ui.PointerEvent, di int) {
 		if p.owner != di {
 			return
 		}
-		if abs(local.X-p.press.X)+abs(local.Y-p.press.Y) >= 3 {
+		if max(local.X-p.press.X, p.press.X-local.X)+max(local.Y-p.press.Y, p.press.Y-local.Y) >= 3 {
 			p.dragging = true
 		}
 		if p.dragging {
 			p.hasSel = true
 			p.sel = clampToRect(mygo.Rectangle{
 				X: min(p.press.X, local.X), Y: min(p.press.Y, local.Y),
-				Width: abs(local.X - p.press.X), Height: abs(local.Y - p.press.Y),
+				Width: max(local.X-p.press.X, p.press.X-local.X), Height: max(local.Y-p.press.Y, p.press.Y-local.Y),
 			}, d.bounds)
 			p.invalidate()
 		}
@@ -320,12 +320,4 @@ func clampToRect(r, b mygo.Rectangle) mygo.Rectangle {
 		y1 = y0
 	}
 	return mygo.Rectangle{X: x0, Y: y0, Width: x1 - x0, Height: y1 - y0}
-}
-
-// abs is |v|.
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
