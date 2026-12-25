@@ -47,6 +47,52 @@ func assertNoTempFiles(t *testing.T, dir string) {
 	}
 }
 
+// A target file name near the filesystem's 255-byte limit still writes:
+// the temporary file's ".<name>.tmp-<random>" wrapper is capped, cut on a
+// UTF-8 boundary, and still recognized by IsTempName and CleanTempFiles.
+func TestWriteFileLongNames(t *testing.T) {
+	cases := []struct {
+		label string
+		name  string
+	}{
+		{"244-byte ASCII", strings.Repeat("a", 244)},
+		{"long Chinese", "a" + strings.Repeat("中", 80)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := WriteFile(dir, tc.name, []byte("payload"), 0o600); err != nil {
+				t.Fatalf("WriteFile(%d-byte name): %v", len(tc.name), err)
+			}
+			got, err := os.ReadFile(filepath.Join(dir, tc.name))
+			if err != nil || string(got) != "payload" {
+				t.Fatalf("target = %q, %v; want payload", got, err)
+			}
+			assertNoTempFiles(t, dir)
+
+			pattern := tempPattern(tc.name)
+			tmp, err := os.CreateTemp(dir, pattern)
+			if err != nil {
+				t.Fatalf("os.CreateTemp(%q): %v", pattern, err)
+			}
+			tmpName := filepath.Base(tmp.Name())
+			if err := tmp.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !IsTempName(tmpName) {
+				t.Fatalf("IsTempName(%q) = false, want true", tmpName)
+			}
+			CleanTempFiles(dir)
+			if _, err := os.Stat(filepath.Join(dir, tmpName)); !os.IsNotExist(err) {
+				t.Fatalf("CleanTempFiles left temporary file %q (err=%v)", tmpName, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, tc.name)); err != nil {
+				t.Fatalf("CleanTempFiles removed the target: %v", err)
+			}
+		})
+	}
+}
+
 // WriteFileNoSync replaces the target the same way, without the sync and
 // without changing the temporary file's mode — the write a rebuildable
 // cache has always done.

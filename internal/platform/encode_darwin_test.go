@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -99,6 +100,25 @@ func TestFitImageJPEG(t *testing.T) {
 	}
 	if fi, _ := os.Stat(small); fi.Size() == 0 {
 		t.Fatal("the smallest result must still be written")
+	}
+}
+
+// A 244-byte target name — 240 ASCII bytes plus ".jpg" — still fits: the
+// temporary file's prefix is capped so the ".tmp-<random>" suffix cannot
+// push the directory entry over the filesystem's name limit.
+func TestFitImageLongTargetName(t *testing.T) {
+	if err := loadTest(); err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "n.png")
+	noiseImage(t, src, 200, 100, "public.png", 0)
+	dst := filepath.Join(dir, strings.Repeat("a", 240)+".jpg")
+	if _, err := FitImage(src, dst, FormatJPEG, 500_000); err != nil {
+		t.Fatalf("FitImage with a 244-byte target name: %v", err)
+	}
+	if fi, err := os.Stat(dst); err != nil || fi.Size() == 0 {
+		t.Fatalf("fitted output missing or empty: %v", err)
 	}
 }
 

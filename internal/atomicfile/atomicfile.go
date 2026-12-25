@@ -13,7 +13,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
+
+// tempNameMaxBytes caps the target name embedded in a temporary file's
+// pattern: ".<name>.tmp-<random>" has to fit the 255-byte file name limit.
+const tempNameMaxBytes = 120
+
+// tempPattern returns os.CreateTemp's pattern for writing name: the target's
+// last path element capped on a UTF-8 boundary, then wrapped as
+// ".<name>.tmp-*" so IsTempName recognizes every temporary file it creates.
+func tempPattern(name string) string {
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	if len(name) > tempNameMaxBytes {
+		name = name[:tempNameMaxBytes]
+		for len(name) > 0 && !utf8.ValidString(name) {
+			name = name[:len(name)-1]
+		}
+	}
+	if name == "" {
+		name = "file"
+	}
+	return "." + name + ".tmp-*"
+}
 
 // WriteFile writes data to dir/name atomically, through a temporary file
 // in dir. perm is the temporary file's mode; on Windows only its
@@ -36,7 +60,7 @@ func WriteFileNoSync(dir, name string, data []byte) error {
 // writeFile replaces the target through a temporary file. A zero perm keeps
 // the mode CreateTemp gave the file.
 func writeFile(dir, name string, data []byte, perm os.FileMode, sync bool) error {
-	tmp, err := os.CreateTemp(dir, "."+name+".tmp-*")
+	tmp, err := os.CreateTemp(dir, tempPattern(name))
 	if err != nil {
 		return err
 	}
