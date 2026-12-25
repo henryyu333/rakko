@@ -33,8 +33,9 @@ type packageCounts struct {
 	runs       int
 	assertions int
 	skips      int
-	// testSkips is the skip count of each test function, so a new gated
-	// test may add skips while an existing test may not.
+	// testSkips is the skip count of each test function and each shared
+	// testing helper, so a new gated test may add skips while an existing
+	// test or helper may not.
 	testSkips map[string]int
 }
 
@@ -180,14 +181,15 @@ func countFile(path string) (packageCounts, error) {
 		if isTest {
 			f.tests++
 		}
+		receivers := paramReceivers(fn.Type)
 		if fn.Body != nil {
-			countCalls(fn.Body, paramReceivers(fn.Type), &f)
+			countCalls(fn.Body, receivers, &f)
 		}
 		c.tests += f.tests
 		c.runs += f.runs
 		c.assertions += f.assertions
 		c.skips += f.skips
-		if isTest {
+		if (isTest || len(receivers) > 0) && fn.Name.Name != "TestMain" {
 			if c.testSkips == nil {
 				c.testSkips = map[string]int{}
 			}

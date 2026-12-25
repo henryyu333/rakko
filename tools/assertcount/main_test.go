@@ -156,6 +156,37 @@ func TestOther(t *testing.T) {}
 	}
 }
 
+// TestAddedSkipsCatchesSharedHelperSkip: a shared testing helper carries the
+// skip for every test that calls it; adding t.Skip to it must be tracked under
+// its own name even though it is not a Test* function.
+func TestAddedSkipsCatchesSharedHelperSkip(t *testing.T) {
+	baseSrc := writeCountFixture(t, "helper_test.go", `package fixture
+
+import "testing"
+
+func fixture(t *testing.T) {}
+
+func TestUsesFixture(t *testing.T) { fixture(t) }
+`)
+	headSrc := writeCountFixture(t, "helper_test.go", `package fixture
+
+import "testing"
+
+func fixture(t *testing.T) { t.Skip("off") }
+
+func TestUsesFixture(t *testing.T) { fixture(t) }
+`)
+	base := map[string]packageCounts{"internal/foo": countFixtureFiles(t, baseSrc)}
+	head := map[string]packageCounts{"internal/foo": countFixtureFiles(t, headSrc)}
+	if got := base["internal/foo"].testSkips; got["fixture"] != 0 {
+		t.Fatalf("base testSkips = %v, want fixture recorded with 0 skips", got)
+	}
+	added := addedSkips(testSkipsByPackage(base), testSkipsByPackage(head))
+	if len(added) != 1 || !strings.Contains(added[0], "internal/foo.fixture") {
+		t.Fatalf("added skips = %v, want internal/foo.fixture", added)
+	}
+}
+
 // TestAddedSkipsIgnoresNewSkippedTests: a new gated test may be born
 // skipped; only an existing test gaining skips is a regression.
 func TestAddedSkipsIgnoresNewSkippedTests(t *testing.T) {
