@@ -308,7 +308,7 @@ func (a *rakko) overBelow(p mygo.Point) bool {
 	if !a.visible || a.fx.w <= 0 {
 		return false
 	}
-	top := float32(a.frameTop() + a.sheetTop())
+	top := float32(a.frameTop()) + a.shellTopLocal(a.fx.h, a.fx.openK)
 	left := float32(a.shellCentreX(a.fx.openK)) - a.fx.w/2
 	results, nav := a.belowBoxes(a.fx.w, a.fx.h, a.fx.resultsH)
 	x, y := float32(p.X)-left, float32(p.Y)-top
