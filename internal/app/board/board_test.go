@@ -134,6 +134,170 @@ func TestBoardSaveDebounceAndFlush(t *testing.T) {
 	}
 }
 
+// waitBackgroundSaveError blocks until the save worker records a failed
+// background write, without consuming the error the next tick must report.
+func waitBackgroundSaveError(t *testing.T, b *Feature) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		b.saveMu.Lock()
+		err := b.saveErr
+		b.saveMu.Unlock()
+		if err != nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background save did not fail")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestBoardSaveFailureBacksOffAndRetries: a failed background save reports
+// once and waits boardSaveRetryDelay before trying again; ticks inside the
+// window neither write nor report, a new edit clears the backoff and follows
+// the normal debounce, and the retry at the deadline lands the board.
+func TestBoardSaveFailureBacksOffAndRetries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod does not make a directory unwritable on Windows")
+	}
+	h, b := boardTestRakko(t)
+	dir := b.store.Dir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	base := time.Now()
+	b.ed.CreateText(geo.Vec{X: 10, Y: 10}, "退避测试")
+	if !b.dirtyFlag || b.ed.ItemCount() != 1 {
+		t.Fatalf("edit marked dirty=%v count=%d, want true/1", b.dirtyFlag, b.ed.ItemCount())
+	}
+	if b.tick(base) {
+		t.Fatal("wrote before the debounce elapsed")
+	}
+	due := base.Add(boardSaveDelay)
+	if got := b.NextTick(base); !got.Equal(due) {
+		t.Fatalf("NextTick before failure = %v, want %v", got, due)
+	}
+	if !b.tick(due) {
+		t.Fatal("debounced save did not enqueue")
+	}
+	waitBackgroundSaveError(t, b)
+	if b.tick(due) {
+		t.Fatal("failed save reported success")
+	}
+	if len(h.reported) != 1 {
+		t.Fatalf("reported %d failures, want 1", len(h.reported))
+	}
+	retryAt := due.Add(boardSaveRetryDelay)
+	if got := b.NextTick(due); !got.Equal(retryAt) {
+		t.Fatalf("NextTick after failure = %v, want %v", got, retryAt)
+	}
+
+	// Inside the backoff window nothing retries, writes or reports again.
+	mid := due.Add(10 * time.Second)
+	if b.tick(mid) {
+		t.Fatal("wrote inside the backoff window")
+	}
+	if len(h.reported) != 1 {
+		t.Fatalf("backoff retried early: %d reports", len(h.reported))
+	}
+	if got := b.NextTick(mid); !got.Equal(retryAt) {
+		t.Fatalf("NextTick inside backoff = %v, want %v", got, retryAt)
+	}
+	if d, err := b.store.Read(); err != nil || len(d.Shapes) != 0 {
+		t.Fatalf("backoff wrote the board early: shapes=%d err=%v", len(d.Shapes), err)
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if b.tick(retryAt.Add(-time.Millisecond)) {
+		t.Fatal("wrote before the backoff deadline")
+	}
+	if !b.tick(retryAt) {
+		t.Fatal("retry at the backoff deadline did not save")
+	}
+	if err := b.WaitSaves(); err != nil {
+		t.Fatalf("WaitSaves after retry: %v", err)
+	}
+	if b.dirtyFlag {
+		t.Fatal("successful retry left the board dirty")
+	}
+	if got := b.NextTick(retryAt); !got.IsZero() {
+		t.Fatalf("NextTick after successful retry = %v, want zero", got)
+	}
+	if len(h.reported) != 1 {
+		t.Fatalf("successful retry reported again: %d", len(h.reported))
+	}
+	reloaded, err := b.store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reloaded.Shapes) != 1 {
+		t.Fatalf("reloaded shapes after retry = %d, want 1", len(reloaded.Shapes))
+	}
+
+	// A new edit inside a later backoff clears the wait and follows the
+	// normal debounce again.
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	b.ed.CreateText(geo.Vec{X: 40, Y: 40}, "第二次失败")
+	t1 := retryAt.Add(time.Second)
+	if b.tick(t1) {
+		t.Fatal("wrote before the second debounce elapsed")
+	}
+	t2 := t1.Add(boardSaveDelay)
+	if !b.tick(t2) {
+		t.Fatal("second debounced save did not enqueue")
+	}
+	waitBackgroundSaveError(t, b)
+	if b.tick(t2) {
+		t.Fatal("failed second save reported success")
+	}
+	if len(h.reported) != 2 {
+		t.Fatalf("reported %d failures after second failure, want 2", len(h.reported))
+	}
+	secondRetry := t2.Add(boardSaveRetryDelay)
+	if got := b.NextTick(t2); !got.Equal(secondRetry) {
+		t.Fatalf("NextTick after second failure = %v, want %v", got, secondRetry)
+	}
+
+	b.ed.CreateText(geo.Vec{X: 80, Y: 80}, "退避期内新编辑")
+	newInputAt := t2.Add(5 * time.Second)
+	if b.tick(newInputAt) {
+		t.Fatal("wrote on new input inside backoff")
+	}
+	if got := b.NextTick(newInputAt); !got.Equal(newInputAt.Add(boardSaveDelay)) {
+		t.Fatalf("new input did not reset the debounce: NextTick = %v, want %v",
+			got, newInputAt.Add(boardSaveDelay))
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !b.tick(newInputAt.Add(boardSaveDelay)) {
+		t.Fatal("new input did not save after its own debounce")
+	}
+	if err := b.WaitSaves(); err != nil {
+		t.Fatalf("WaitSaves after new input: %v", err)
+	}
+	if b.dirtyFlag {
+		t.Fatal("new-input save left the board dirty")
+	}
+	if len(h.reported) != 2 {
+		t.Fatalf("reports after successful new-input save = %d, want 2", len(h.reported))
+	}
+	reloaded, err = b.store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reloaded.Shapes) != 3 {
+		t.Fatalf("reloaded shapes after new input = %d, want 3", len(reloaded.Shapes))
+	}
+}
+
 // TestBoardShutdownLandsTheLastEdit stops the writer the way quit does: the
 // pending change reaches disk, the channel is closed, and a second shutdown
 // is harmless.

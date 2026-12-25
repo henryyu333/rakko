@@ -35,17 +35,18 @@ import (
 )
 
 const (
-	boardSaveDelay    = 400 * time.Millisecond
-	boardImageMaxByte = 32 << 20
-	boardImageMaxPx   = 100_000_000
-	boardImageDisplay = 2048
-	boardW            = 1040
-	boardH            = 680
-	boardBarH         = 30
-	boardMinW         = 480
-	boardMinH         = 360
-	boardDarkBg       = "#1C1C1E"
-	boardLightBg      = "#F9FAFB"
+	boardSaveDelay      = 400 * time.Millisecond
+	boardSaveRetryDelay = 30 * time.Second
+	boardImageMaxByte   = 32 << 20
+	boardImageMaxPx     = 100_000_000
+	boardImageDisplay   = 2048
+	boardW              = 1040
+	boardH              = 680
+	boardBarH           = 30
+	boardMinW           = 480
+	boardMinH           = 360
+	boardDarkBg         = "#1C1C1E"
+	boardLightBg        = "#F9FAFB"
 )
 
 var (
@@ -100,6 +101,7 @@ type Feature struct {
 	rev       uint64
 	seenRev   uint64
 	since     time.Time
+	retryAt   time.Time // earliest retry after a failed background save; zero = none
 	dirtyFlag bool
 	locked    bool
 
@@ -240,6 +242,9 @@ func (b *Feature) Tick(now time.Time) { b.tick(now) }
 func (b *Feature) NextTick(now time.Time) time.Time {
 	if b == nil || b.locked || !b.dirtyFlag {
 		return time.Time{}
+	}
+	if !b.retryAt.IsZero() {
+		return b.retryAt
 	}
 	if b.since.IsZero() {
 		return now
@@ -554,26 +559,36 @@ func (b *Feature) markDirty() {
 	b.invalidate()
 }
 
-// tick persists dirty board changes after boardSaveDelay of inactivity.
+// tick persists dirty board changes after boardSaveDelay of inactivity, and
+// backs off boardSaveRetryDelay after a failed write before trying again.
 func (b *Feature) tick(now time.Time) bool {
 	if err := b.takeSaveErr(); err != nil {
 		b.host.Report(err)
 		b.dirtyFlag = true
+		b.retryAt = now.Add(boardSaveRetryDelay)
+		b.since = time.Time{}
 		return false
 	}
 	if b.locked || !b.dirtyFlag {
 		b.since = time.Time{}
+		b.retryAt = time.Time{}
 		b.seenRev = b.rev
 		return false
 	}
 	if b.rev != b.seenRev {
 		b.seenRev, b.since = b.rev, now
+		b.retryAt = time.Time{}
 	}
-	if b.since.IsZero() || now.Sub(b.since) < boardSaveDelay {
+	if !b.retryAt.IsZero() {
+		if now.Before(b.retryAt) {
+			return false
+		}
+	} else if b.since.IsZero() || now.Sub(b.since) < boardSaveDelay {
 		return false
 	}
 	if err := b.Save(); err != nil {
 		b.host.Report(err)
+		b.retryAt = now.Add(boardSaveRetryDelay)
 		return false
 	}
 	b.refreshChrome()
@@ -599,6 +614,7 @@ func (b *Feature) Save() error {
 		b.dirtyFlag = false
 		b.seenRev = b.rev
 		b.since = time.Time{}
+		b.retryAt = time.Time{}
 	default:
 		// The worker is still busy with an older snapshot; keep dirty and try on
 		// the next tick rather than queueing a backlog.
@@ -628,6 +644,7 @@ func (b *Feature) Flush() error {
 		b.dirtyFlag = false
 		b.seenRev = b.rev
 		b.since = time.Time{}
+		b.retryAt = time.Time{}
 		b.refreshChrome()
 	}
 	return b.WaitSaves()
