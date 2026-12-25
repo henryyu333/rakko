@@ -15,6 +15,7 @@
   "macos": {
     "minimumSystemVersion": "13.0",
     "signingIdentity": "-",
+    "entitlements": "installer/macos.entitlements.plist",
     "infoPlist": {
       "LSUIElement": true,
       "NSHighResolutionCapable": true,
