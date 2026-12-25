@@ -261,3 +261,53 @@ func TestNavigationFitContentVisibleAndMultiPage(t *testing.T) {
 		t.Fatalf("expected ToolGeo preserved when ToolLocked=true, got %s", e.Tool)
 	}
 }
+
+// TestFlipSelectedDoesNotMutateSharedPoints: flipping a polyline must not
+// write through the Points slice shared with snapshots or undo history.
+func TestFlipSelectedDoesNotMutateSharedPoints(t *testing.T) {
+	e := newTestEditor()
+	id := doc.NewRecordID("shape")
+	s := doc.NewShape(id, doc.TypeLine)
+	s.Parent = e.Page
+	s.X, s.Y = 20, 30
+	s.W, s.H = 120, 80
+	s.Index = e.topIndex(e.Page)
+	orig := []doc.LinePoint{
+		{ID: "p1", Index: "a1", X: 0, Y: 0},
+		{ID: "p2", Index: "a2", X: 55, Y: 25},
+		{ID: "p3", Index: "a3", X: 120, Y: 80},
+	}
+	s.Points = slices.Clone(orig)
+	e.transact(func() { e.put(s) })
+
+	snap := e.Doc.Snapshot()
+	e.Select(id)
+	if !e.FlipSelected("x") {
+		t.Fatal("FlipSelected x failed")
+	}
+	if !e.FlipSelected("y") {
+		t.Fatal("FlipSelected y failed")
+	}
+	gotSnap := snap.Shapes[id].Points
+	if len(gotSnap) != len(orig) {
+		t.Fatalf("snapshot points length = %d, want %d", len(gotSnap), len(orig))
+	}
+	for i, want := range orig {
+		if gotSnap[i].X != want.X || gotSnap[i].Y != want.Y {
+			t.Fatalf("snapshot point %d = (%v,%v), want (%v,%v); FlipSelected mutated a shared slice",
+				i, gotSnap[i].X, gotSnap[i].Y, want.X, want.Y)
+		}
+	}
+	e.Undo()
+	e.Undo()
+	restored := e.Doc.Shapes[id].Points
+	if len(restored) != len(orig) {
+		t.Fatalf("restored points length = %d, want %d", len(restored), len(orig))
+	}
+	for i, want := range orig {
+		if restored[i].X != want.X || restored[i].Y != want.Y {
+			t.Fatalf("Undo restored point %d = (%v,%v), want (%v,%v)",
+				i, restored[i].X, restored[i].Y, want.X, want.Y)
+		}
+	}
+}

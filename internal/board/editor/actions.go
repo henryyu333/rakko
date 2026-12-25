@@ -1101,6 +1101,9 @@ func (e *Editor) FlipSelected(axis string) bool {
 		}
 		if s.Type == doc.TypeArrow || s.Type == doc.TypeLine {
 			c := s.Clone()
+			if len(c.Points) > 0 {
+				c.Points = slices.Clone(c.Points)
+			}
 			pMat := e.PageMat(id)
 			pInv := pMat.Invert()
 			mirrorPt := func(pt geo.Vec) geo.Vec {
